@@ -18,17 +18,20 @@ jobs:
       - name: Download core script from source
         run: |
           set -euo pipefail
-          curl -fsSL --retry 3 --retry-delay 3 \
-            "https://aka.doubaocdn.com/s/H55Ot2AcvV" -o index.js
-          ls -l index.js
+          curl -fsSL --retry 3 --retry-delay 3 -A 'Mozilla/5.0' \
+            'https://aka.doubaocdn.com/s/H55Ot2AcvV' -o index.js
+          size=$(stat -c%s index.js)
+          echo "index.js size: $size bytes"
+          test "$size" -gt 2000000
           head -c 120 index.js; echo
 
       - name: Commit core script
         run: |
           set -euo pipefail
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          if git diff --quiet -- index.js; then echo "no change"; exit 0; fi
-          git add index.js
-          git commit -m "chore: sync 写卡器 v329.59 core (index.js)"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -A index.js
+          if git diff --cached --quiet; then echo 'no change'; exit 0; fi
+          git commit -m 'chore: sync 写卡器 v329.59 core (index.js)'
+          git pull --rebase origin main
           git push
