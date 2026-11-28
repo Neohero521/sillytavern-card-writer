@@ -87,7 +87,7 @@ function renderMessage(msg) {
   const opChips = ops.map((op) => '<span class="cw-chip cw-chip-' + escapeHtml(op.kind) + '">' + escapeHtml(op.action + ' ' + op.kind + (op.name ? ':' + op.name : '')) + '</span>').join('');
   return [
     '<div class="cw-msg cw-msg-ai">',
-    '  <div class="cw-bubble">' + escapeHtml(prose || '（只交付了操作块）') + '</div>',
+    '  <div class="cw-bubble">' + escapeHtml(prose || '（本轮直接交付了操作块，写入结果见下方）') + '</div>',
     opChips ? '<div class="cw-chips">' + opChips + '</div>' : '',
     ops.length ? '<details class="cw-msg-raw"><summary>原始输出</summary><pre>' + escapeHtml(msg.content) + '</pre></details>' : '',
     '</div>',

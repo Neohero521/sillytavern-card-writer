@@ -2,7 +2,18 @@
 
 写在酒馆里的 AI 写卡 Agent：一句需求进去，角色卡字段、世界书条目、正则、脚本各自落到酒馆真正的位置，而不是先攒一堆 JSON 再手动粘贴。
 
-> 版本 **2.9.0**，完全重写。旧 v329 单文件版留作归档，不再从这个仓库加载。
+> 版本 **2.10.0**，完全重写。旧 v329 单文件版留作归档，不再从这个仓库加载。
+
+## v2.10 修复：Agent 生成半天却没写进去
+
+这版专门处理「点发送后转很久、卡上什么都没变」：
+
+- **整卡一个操作块**：`::: upsert character:角色名` 下面直接跟 `name / description / personality / scenario / first_mes / mes_example / tags`，一轮就能把卡写完；不再要求一个字段一轮。
+- **解析器放宽**：全角冒号 `：`、中文动作 `创建/更新/添加`、中文类型 `角色/世界书/正则/脚本`、省略 action、`content` 后不带缩进、YAML `|` / `|-`、`### 完成` 截断正文，都能认。
+- **空转熔断**：连续两轮解析不到操作块就停，不再把 `maxSteps` 跑满；流式返回空正文会自动改走整段生成重试。
+- **生成链路不再依赖当前聊天**：优先用连接配置非流式（和流式同一套 profile），再退 `generateRaw()`，最后才 `generateQuietPrompt()`；没开角色卡也能写。
+- **流式 150 秒超时**：超时直接中止并提示，不会无限转圈。
+- **写完自动切预览**：本轮只要有成功写入，收工后自动跳到「预览」，不用自己找。
 
 ## 安装
 
@@ -26,10 +37,10 @@ git clone https://github.com/Neohero521/sillytavern-card-writer.git \
 | 事项 | 旧脚本做法 | v2 扩展做法 |
 | --- | --- | --- |
 | 运行环境 | 沙箱 iframe + 父窗口探测 | 酒馆同一页面，直接用 `SillyTavern.getContext()` |
-| 生成 | 自己拼 fetch / 多级兜底 / TavernHelper 桥 | `ctx.generateQuietPrompt()`，走酒馆连接配置 |
+| 生成 | 自己拼 fetch / 多级兜底 / TavernHelper 桥 | 连接配置非流式 → `ctx.generateRaw()` → `generateQuietPrompt()` |
 | 世界书 | 写进卡数据或自建副本 | `/api/worldinfo/get` → 改 → `/api/worldinfo/edit` |
 | 正则 | 自建格式再转换 | 直接写 `extensionSettings.regex`（酒馆正则扩展真实结构） |
-| 角色卡 | 手搓 PNG / JSON 导入 | `createOrEditCharacter`，失败退 REST，再退导出 JSON |
+| 角色卡 | 手搓 PNG / JSON 导入 | 直连 `/api/characters/create`（multipart，自动刷新角色列表），失败退导出 JSON |
 | 样式 | `teleportStyle` 注入 head | 扩展自带 `style.css`，吃酒馆主题变量 |
 | 配置 | 自维护 localStorage 键 | `extensionSettings.cardWriter`，随酒馆设置保存 |
 | 大存档 | 塞 localStorage | IndexedDB `card_writer_v2` |

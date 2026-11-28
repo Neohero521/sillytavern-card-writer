@@ -139,6 +139,8 @@ export async function boot({ base, version }) {
     refresh();
 
     const maxSteps = Math.max(1, Math.min(8, app.settings.maxSteps || 4));
+    let emptyStreak = 0;
+    let wroteAny = false;
 
     try {
       for (let step = 0; step < maxSteps; step += 1) {
@@ -175,6 +177,12 @@ export async function boot({ base, version }) {
             const liveIdx = app.session.history.findIndex((m) => m.streaming);
             if (liveIdx >= 0) app.session.history.splice(liveIdx, 1);
             if (app.stopRequested) { app.ui.setStatus('已停止'); break; }
+            if (err && err.code === 'CW_TIMEOUT') {
+              app.session.history.push({ role: 'system', content: '流式生成超时，已中止这一轮。可以调低单轮预算，或关掉流式后用整段生成。' });
+              app.ui.setStatus('生成超时');
+              app.ui.setPhase('已停止', 'stop');
+              break;
+            }
             app.session.history.push({ role: 'system', content: '流式不可用，改用整段生成：' + (err.message || err) });
             try {
               reply = await generate(prompt);
@@ -187,6 +195,16 @@ export async function boot({ base, version }) {
           }
           const tail = app.session.history[app.session.history.length - 1];
           if (tail && tail.streaming) { tail.streaming = false; tail.content = reply; }
+          if (!String(reply || '').trim()) {
+            app.session.history.push({ role: 'system', content: '流式没有拿到正文，自动改用整段生成重试。' });
+            try {
+              reply = await generate(prompt);
+              if (tail && !tail.streaming) tail.content = reply;
+            } catch (err) {
+              app.session.history.push({ role: 'system', content: '整段生成也失败：' + (err.message || err) });
+              break;
+            }
+          }
         } else {
           try {
             reply = await generate(prompt);
@@ -207,16 +225,39 @@ export async function boot({ base, version }) {
         void prose;
 
         if (!ops.length) {
+          emptyStreak += 1;
           stepTrace.phase = isFinished(reply) ? 'done' : 'empty';
           stepTrace.endedAt = Date.now();
-          if (isFinished(reply)) { app.ui.setStatus(''); app.ui.setPhase('已完成', 'done'); break; }
+          if (isFinished(reply)) {
+            app.ui.setPhase('已完成', 'done');
+            if (wroteAny) {
+              app.ui.setStatus('已写入，切到预览');
+              setTimeout(() => {
+                try { document.querySelector('#cw-tabs [data-tab="preview"]')?.click(); } catch (_) { /* ignore */ }
+              }, 600);
+            } else {
+              app.ui.setStatus('');
+            }
+            break;
+          }
+          if (emptyStreak >= 2) {
+            app.session.history.push({
+              role: 'system',
+              content: '连续两轮没有解析到 ::: 操作块，已停止空转。请检查模型是否在正文里输出了 ::: upsert …；也可以把需求拆小一点再发。',
+            });
+            app.ui.setStatus('未产生写入');
+            app.ui.setPhase('已停止', 'stop');
+            refresh();
+            break;
+          }
           app.session.history.push({
             role: 'system',
-            content: '这一轮没有 ::: 操作块，什么都没写进卡。要么按协议补操作块，要么输出「### 完成」。',
+            content: '这一轮没有 ::: 操作块，什么都没写进卡。下一轮必须直接交付操作块，例如：\n::: upsert character:角色名\nname: 角色名\ndescription: …\nfirst_mes: …\n\n::: upsert worldinfo:条目名\nkeys: …\ncontent: …\n不要只写计划或解释；真的做完了才输出「### 完成」。',
           });
           continue;
         }
 
+        emptyStreak = 0;
         stepTrace.phase = 'acting';
         app.ui.setPhase('执行写入', 'tool');
         let lastPaint = 0;
@@ -245,6 +286,7 @@ export async function boot({ base, version }) {
         });
         stepTrace.phase = 'done';
         stepTrace.endedAt = Date.now();
+        if (lines.some((l) => l.includes('✅'))) wroteAny = true;
         app.session.history.push({ role: 'system', content: buildObservation(ops, lines) });
         if (ask) {
           app.session.history.push({ role: 'ask', content: ask.question, ask });
@@ -256,7 +298,18 @@ export async function boot({ base, version }) {
         }
         refresh();
 
-        if (isFinished(reply)) { app.ui.setStatus(''); app.ui.setPhase('已完成', 'done'); break; }
+        if (isFinished(reply)) {
+          app.ui.setPhase('已完成', 'done');
+          if (wroteAny) {
+            app.ui.setStatus('已写入，切到预览');
+            setTimeout(() => {
+              try { document.querySelector('#cw-tabs [data-tab="preview"]')?.click(); } catch (_) { /* ignore */ }
+            }, 600);
+          } else {
+            app.ui.setStatus('');
+          }
+          break;
+        }
       }
     } finally {
       app.running = false;

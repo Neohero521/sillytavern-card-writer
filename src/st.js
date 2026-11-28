@@ -88,17 +88,51 @@ export function toast(kind, message) {
 export async function generate(prompt) {
   const ctx = getCtx();
   if (!ctx) throw new Error('拿不到酒馆上下文（SillyTavern.getContext 不可用）');
-  const fn = ctx.generateQuietPrompt;
-  if (typeof fn !== 'function') throw new Error('当前酒馆版本没有 generateQuietPrompt，无法生成');
 
+  const systemPrompt = '你是「我的写卡器」Agent。严格按用户消息里的 ::: 操作块协议输出，不要寒暄，不要用 ``` 代码块包脚本。';
   let lastError = null;
-  try {
-    return await fn.call(ctx, { quietPrompt: prompt, quietName: '写卡器', responseLength: 4096 });
-  } catch (e) { lastError = e; }
-  try {
-    return await fn.call(ctx, prompt);
-  } catch (e) { lastError = e; }
-  throw new Error('生成失败：' + (lastError && lastError.message ? lastError.message : String(lastError || '未知错误')));
+
+  // 1) 连接配置非流式：和扩展的流式同一套连接，不依赖当前聊天/角色
+  const profile = getStreamProfile();
+  if (profile && ctx.ConnectionManagerRequestService) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 180000);
+    try {
+      const res = await ctx.ConnectionManagerRequestService.sendRequest(
+        profile.id,
+        prompt,
+        4096,
+        { stream: false, extractData: true, includePreset: true, includeInstruct: true, signal: controller.signal },
+      );
+      const text = res && (res.content || res.text || (typeof res === 'string' ? res : ''));
+      if (String(text || '').trim()) return String(text);
+      lastError = new Error('连接配置返回了空内容');
+    } catch (e) {
+      lastError = e;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  // 2) generateRaw：不依赖当前聊天/角色，没开卡也能写卡
+  const raw = ctx.generateRaw;
+  if (typeof raw === 'function') {
+    try {
+      return await raw.call(ctx, { prompt, systemPrompt, responseLength: 4096, trimNames: false });
+    } catch (e) { lastError = e; }
+  }
+
+  const quiet = ctx.generateQuietPrompt;
+  if (typeof quiet === 'function') {
+    try {
+      return await quiet.call(ctx, { quietPrompt: prompt, quietName: '写卡器', responseLength: 4096, removeReasoning: true });
+    } catch (e) { lastError = e; }
+  }
+
+  if (typeof raw !== 'function' && typeof quiet !== 'function' && !profile) {
+    throw new Error('当前酒馆版本没有 generateRaw / generateQuietPrompt / 连接配置，无法生成');
+  }
+  throw new Error('生成失败：' + describeError(lastError));
 }
 
 /* ------------------------- 流式生成（连接配置） ------------------------- */
@@ -119,6 +153,17 @@ export function streamSupported() {
   return !!getStreamProfile();
 }
 
+function describeError(err) {
+  if (!err) return '未知错误';
+  const own = err.message || String(err);
+  const cause = err.cause;
+  if (cause) {
+    const c = cause.message || String(cause);
+    if (c && c !== own) return own + '：' + c;
+  }
+  return own;
+}
+
 /**
  * 走 ConnectionManagerRequestService 的流式接口。
  * sendRequest(..., {stream:true, extractData:false}) 返回一个生成器工厂，
@@ -131,25 +176,54 @@ export async function generateStream(prompt, onDelta, signal) {
   const profile = getStreamProfile();
   if (!profile) throw new Error('没有可用的连接配置（先装并启用 Connection Manager 扩展）');
 
-  const started = await svc.sendRequest(profile.id, prompt, 4096, {
-    stream: true,
-    extractData: false,
-    includePreset: true,
-    includeInstruct: true,
-    signal: signal || null,
-  });
-  if (typeof started !== 'function') throw new Error('连接配置没有返回流');
-
-  let last = '';
-  for await (const chunk of started()) {
-    const text = chunk && typeof chunk.text === 'string' ? chunk.text : last;
-    if (text.length > last.length) {
-      const delta = text.slice(last.length);
-      last = text;
-      if (onDelta) onDelta(delta, last);
-    }
+  const timeoutMs = 150000;
+  const controller = new AbortController();
+  let timedOut = false;
+  const timer = setTimeout(() => { timedOut = true; controller.abort(); }, timeoutMs);
+  const onOuterAbort = () => controller.abort();
+  if (signal && typeof signal.addEventListener === 'function') {
+    if (signal.aborted) controller.abort();
+    else signal.addEventListener('abort', onOuterAbort, { once: true });
   }
-  return last;
+  const timeoutError = () => {
+    const err = new Error('流式生成超过 ' + Math.round(timeoutMs / 1000) + ' 秒没有完成，已中止');
+    err.code = 'CW_TIMEOUT';
+    return err;
+  };
+
+  try {
+    const started = await svc.sendRequest(profile.id, prompt, 4096, {
+      stream: true,
+      extractData: false,
+      includePreset: true,
+      includeInstruct: true,
+      signal: controller.signal,
+    });
+    if (typeof started !== 'function') throw new Error('连接配置没有返回流');
+
+    let last = '';
+    try {
+      for await (const chunk of started()) {
+        if (timedOut) throw timeoutError();
+        const text = chunk && typeof chunk.text === 'string' ? chunk.text : last;
+        if (text.length > last.length) {
+          const delta = text.slice(last.length);
+          last = text;
+          if (onDelta) onDelta(delta, last);
+        }
+      }
+    } catch (err) {
+      if (timedOut) throw timeoutError();
+      throw err;
+    }
+    return last;
+  } catch (err) {
+    if (timedOut) throw timeoutError();
+    throw new Error('流式请求失败：' + describeError(err));
+  } finally {
+    clearTimeout(timer);
+    if (signal && typeof signal.removeEventListener === 'function') signal.removeEventListener('abort', onOuterAbort);
+  }
 }
 
 export function userName() {

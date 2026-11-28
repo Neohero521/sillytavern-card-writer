@@ -20,14 +20,15 @@
  * 兼容：散装 ```javascript 代码块不会被当脚本执行，只提示用户改格式。
  */
 
-const HEAD = /^\s*:::\s*(upsert|delete|patch|remove|read|search|replace|insert|append|plan|todo|ask)\s*(?:\s+([A-Za-z_\u4e00-\u9fff]+))?\s*(?::\s*(.*?))?\s*$/;
+const HEAD = /^\s*:::\s*(upsert|create|add|set|update|write|delete|patch|remove|read|search|replace|insert|append|plan|todo|ask|创建|新建|添加|更新|修改|删除|写入|计划|待办|询问)(?:\s+([A-Za-z_\u4e00-\u9fff]+))?(?:\s*[:：]\s*|\s+)?(.*?)\s*$/;
+const BARE_HEAD = /^\s*:::\s*(character|char|card|worldinfo|world|wi|lore|regex|script|vars|mvu|goal|plan|todo|ask|avatar|角色|人物|世界书|正则|脚本|变量|头像|计划|待办|提问)\s*(?:[:：]\s*|\s+)?(.*?)\s*$/;
 
 export const KIND_ALIAS = {
-  char: 'character', card: 'character', character: 'character',
-  wi: 'worldinfo', world: 'worldinfo', lore: 'worldinfo', worldinfo: 'worldinfo',
-  regex: 'regex', regexp: 'regex', regex_script: 'regex',
-  script: 'script', scripts: 'script', js: 'script',
-  vars: 'vars', variable: 'vars', mvu: 'vars',
+  char: 'character', card: 'character', character: 'character', 角色: 'character', 人物: 'character',
+  wi: 'worldinfo', world: 'worldinfo', lore: 'worldinfo', worldinfo: 'worldinfo', 世界书: 'worldinfo',
+  regex: 'regex', regexp: 'regex', regex_script: 'regex', 正则: 'regex',
+  script: 'script', scripts: 'script', js: 'script', 脚本: 'script',
+  vars: 'vars', variable: 'vars', mvu: 'vars', 变量: 'vars',
   goal: 'goal', objective: 'goal',
   plan: 'plan', 计划: 'plan',
   todo: 'todo', task: 'todo', 待办: 'todo',
@@ -63,24 +64,42 @@ function dedent(lines) {
   return lines.map((l) => (l.trim() === '' ? '' : l.slice(min))).join('\n');
 }
 
+const FIELD_KEYS = new Set(Object.keys(FIELD_ALIAS).concat([
+  'name', 'content', 'keys', 'keys2', 'secondary', 'find', 'replace', 'flags', 'placement',
+  'position', 'order', 'constant', 'depth', 'probability', 'role', 'enabled', 'comment',
+  'scriptName', 'script_name', 'markdownOnly', 'promptOnly', 'runOnEdit', 'minDepth', 'maxDepth',
+  'value', 'id', 'avatar', 'tags', 'world', 'title', 'body', 'text', 'pattern', 'trigger',
+  'description', 'personality', 'scenario', 'first_mes', 'mes_example', 'creator_notes',
+  'system_prompt', 'post_history_instructions', 'alternate_greetings', 'character_version',
+  '描述', '性格', '场景', '首条消息', '对话示例', '作者注释', '系统提示', '标签', '卡名',
+]));
+
+function looksLikeField(line) {
+  const m = String(line || '').match(/^\s*([A-Za-z_\u4e00-\u9fff][\w\u4e00-\u9fff-]*)\s*[:：]\s*/);
+  if (!m) return false;
+  return FIELD_KEYS.has(m[1].toLowerCase()) || FIELD_KEYS.has(m[1]);
+}
+
 function parseFields(lines) {
   const fields = {};
   let i = 0;
   while (i < lines.length) {
     const line = lines[i];
     if (!line.trim()) { i += 1; continue; }
-    const m = line.match(/^\s*([A-Za-z_\u4e00-\u9fff][\w\u4e00-\u9fff-]*)\s*:\s*(.*)$/);
+    const m = line.match(/^\s*([A-Za-z_\u4e00-\u9fff][\w\u4e00-\u9fff-]*)\s*[:：]\s*(.*)$/);
     if (!m) { i += 1; continue; }
     const key = (FIELD_ALIAS[m[1].toLowerCase()] || m[1].toLowerCase());
     const inline = m[2];
-    if (inline.trim() === '|' || inline.trim() === '') {
-      // 块式取值：吃掉后续所有缩进行
+    if (inline.trim() === '' || /^\|[-+]?$/.test(inline.trim())) {
+      // 块式取值：兼容缩进块、无缩进正文、YAML 的 | / |- 写法
       const block = [];
       i += 1;
       while (i < lines.length) {
         const cur = lines[i];
         if (cur.trim() === '') { block.push(''); i += 1; continue; }
-        if (!/^[ \t]/.test(cur)) break;
+        if (/^\s*:::/.test(cur)) break;
+        if (/^#{2,}\s*(完成|done)(\s|$)/i.test(cur.trim()) && block.some((x) => x.trim())) break;
+        if (block.some((x) => x.trim()) && looksLikeField(cur)) break;
         block.push(cur);
         i += 1;
       }
@@ -95,27 +114,48 @@ function parseFields(lines) {
 }
 
 function normalizeAction(action) {
-  return action === 'remove' ? 'delete' : action;
+  if (['create', 'add', 'set', 'update', 'write', '创建', '新建', '添加', '更新', '修改', '写入'].includes(action)) return 'upsert';
+  if (['remove', '删除'].includes(action)) return 'delete';
+  if (action === '计划') return 'plan';
+  if (action === '待办') return 'todo';
+  if (action === '询问') return 'ask';
+  return action;
 }
 
 export function parseOps(rawText) {
-  const text = String(rawText || '').replace(/\r\n?/g, '\n');
+  let text = String(rawText || '').replace(/\r\n?/g, '\n');
+  text = text.replace(
+    /^(\s*:::\s*)(创建|新建|添加|更新|修改|删除|写入)(角色|人物|世界书|正则|脚本|变量|头像|计划|待办|提问)/gm,
+    '$1$2 $3',
+  );
   const lines = text.split('\n');
   const ops = [];
   let current = null;
 
   for (let i = 0; i < lines.length; i += 1) {
     const m = lines[i].match(HEAD);
-    if (m) {
+    const bare = m ? null : lines[i].match(BARE_HEAD);
+    if (m || bare) {
       if (current) ops.push(finalize(current));
-      const kindRaw = String(m[2] || m[1]).toLowerCase();
-      current = {
-        action: normalizeAction(m[1].toLowerCase()),
-        kind: KIND_ALIAS[kindRaw] || kindRaw,
-        name: String(m[3] || '').trim(),
-        body: [],
-        line: i + 1,
-      };
+      if (bare) {
+        const kindRaw = String(bare[1]).toLowerCase();
+        current = {
+          action: 'upsert',
+          kind: KIND_ALIAS[kindRaw] || kindRaw,
+          name: String(bare[2] || '').trim(),
+          body: [],
+          line: i + 1,
+        };
+      } else {
+        const kindRaw = String(m[2] || m[1]).toLowerCase();
+        current = {
+          action: normalizeAction(m[1].toLowerCase()),
+          kind: KIND_ALIAS[kindRaw] || kindRaw,
+          name: String(m[3] || '').trim(),
+          body: [],
+          line: i + 1,
+        };
+      }
       continue;
     }
     if (current) current.body.push(lines[i]);
@@ -171,7 +211,10 @@ export function validateOp(op) {
   switch (op.kind) {
     case 'character': {
       if (op.action === 'delete') return { ok: false, reason: 'character 不支持 delete，只能改写字段' };
-      if (!f.content && !f.value) return { ok: false, reason: 'character 缺少 content（要写入该字段的正文）' };
+      const cardKeys = Object.keys(f).filter((k) => !String(k).startsWith('_'));
+      if (!cardKeys.length && !op.body.some((x) => String(x || '').trim())) {
+        return { ok: false, reason: 'character 缺少可写字段（content/description/personality/first_mes…）' };
+      }
       return { ok: true };
     }
     case 'worldinfo': {

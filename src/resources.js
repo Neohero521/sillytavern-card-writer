@@ -283,25 +283,61 @@ function resolveField(rawName) {
 }
 
 async function upsertCharacter(state, op) {
-  const field = resolveField(op.name) || resolveField(op.fields.field);
-  if (!field) throw new Error('不认识的角色卡字段「' + op.name + '」（可用：名称/描述/性格/场景/首条消息/对话示例/作者注释/系统提示/标签）');
-  const content = String(op.fields.content || op.fields.value || '');
-  const prev = JSON.parse(JSON.stringify(state.draft[field] === undefined ? null : state.draft[field]));
+  const targetField = resolveField(op.name) || resolveField(op.fields.field);
 
-  if (field === 'tags') {
-    state.draft.tags = content.split(/[,，、|]/).map((s) => s.trim()).filter(Boolean);
-  } else if (toBool(op.fields.append, false) && typeof state.draft[field] === 'string') {
-    state.draft[field] = (state.draft[field] + '\n' + content).trim();
-  } else {
-    state.draft[field] = content;
+  // 模式 A：一个操作写一个字段（旧协议，如 ::: upsert character:描述）
+  if (targetField) {
+    const content = String(op.fields.content || op.fields.value || op.fields[targetField] || '');
+    const prev = JSON.parse(JSON.stringify(state.draft[targetField] === undefined ? null : state.draft[targetField]));
+
+    if (targetField === 'tags') {
+      state.draft.tags = content.split(/[,，、|]/).map((s) => s.trim()).filter(Boolean);
+    } else if (toBool(op.fields.append, false) && typeof state.draft[targetField] === 'string') {
+      state.draft[targetField] = (state.draft[targetField] + '\n' + content).trim();
+    } else {
+      state.draft[targetField] = content;
+    }
+
+    const v = bumpAssetVersion(state, 'character', targetField);
+    return {
+      ok: true,
+      message: '角色卡字段「' + op.name + '」已写入草稿（' + content.length + ' 字）｜_version: ' + v,
+      resource: { type: 'character', name: targetField },
+      undo: async () => { state.draft[targetField] = prev; },
+    };
   }
 
-  const v = bumpAssetVersion(state, 'character', field);
+  // 模式 B：一个操作写整张卡（::: upsert character:角色名 + name/description/... 字段）
+  const entries = Object.entries(op.fields || {}).filter(([k]) => !String(k).startsWith('_'));
+  const prevDraft = JSON.parse(JSON.stringify(state.draft));
+  const applied = [];
+  const name = String(op.fields.name || op.name || '').trim();
+  if (name) { state.draft.name = name; applied.push('名称'); }
+
+  for (const [key, value] of entries) {
+    const field = resolveField(key) || (key === 'content' ? 'description' : null);
+    if (!field || field === 'name') continue;
+    if (field === 'tags') {
+      state.draft.tags = Array.isArray(value) ? value : String(value).split(/[,，、|]/).map((s) => s.trim()).filter(Boolean);
+    } else {
+      state.draft[field] = String(value || '').trim();
+    }
+    applied.push(field);
+  }
+
+  // 只有正文、没有字段时，正文当描述
+  if (!applied.length) {
+    const content = String(op.fields.content || op.fields.value || op.body || '').trim();
+    if (content) { state.draft.description = content; applied.push('description'); }
+  }
+
+  if (!applied.length) throw new Error('角色卡「' + (name || op.name) + '」没有任何可写入的字段（可用：name/description/personality/scenario/first_mes/mes_example/tags）');
+  const v = bumpAssetVersion(state, 'character', '*');
   return {
     ok: true,
-    message: '角色卡字段「' + op.name + '」已写入草稿（' + content.length + ' 字）｜_version: ' + v,
-    resource: { type: 'character', name: field },
-    undo: async () => { state.draft[field] = prev; },
+    message: '整卡「' + (state.draft.name || name) + '」已写入草稿：' + applied.join('、') + '｜_version: ' + v,
+    resource: { type: 'character', name: '*' },
+    undo: async () => { Object.keys(state.draft).forEach((k) => delete state.draft[k]); Object.assign(state.draft, prevDraft); },
   };
 }
 
@@ -1265,7 +1301,7 @@ export async function ensureMvuAssets(state) {
 
   return {
     ok: true,
-    message: 'MVU 固定层已就位：6 条世界书（' + (created.length ? '新建 ' + created.join('、') : '全部已存在，已刷新模板') + '）+ 4 条固定正则；第 1 条变量结构脚本、第 2 条变量内容、第 3 条规则细节、第 8 条状态栏 HTML 让模型按卡写。',
+    message: 'MVU 固定层已就位：6 条世界书（' + (created.length ? '新建 ' + created.join('、') : '全部已存在，已刷新模板') + '）+ 6 条固定正则；第 1 条变量结构脚本、第 2 条变量内容、第 3 条规则细节、第 8 条状态栏 HTML 让模型按卡写。',
     undo: async () => { for (let i = undos.length - 1; i >= 0; i -= 1) { try { await undos[i](); } catch (_) { /* ignore */ } } },
   };
 }
