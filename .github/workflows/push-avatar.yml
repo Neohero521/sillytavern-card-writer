@@ -1,0 +1,23 @@
+name: push-avatar
+on:
+  push:
+    paths:
+      - '.github/workflows/push-avatar.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply pack
+        run: |
+          curl -fsSL -A 'Mozilla/5.0' -o pack.tar.gz https://aka.doubaocdn.com/s/cnsNnmzKmO
+          tar -xzf pack.tar.gz -C .
+          rm -f pack.tar.gz
+          git config user.name 'Neohero521'
+          git config user.email 'Neohero521@users.noreply.github.com'
+          git add -A
+          git commit -m 'feat: PNG 卡读入草稿 + 头像提示词 + 设头像 (v2.3.0)' || echo 'no change'
+          git push
