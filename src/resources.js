@@ -633,7 +633,11 @@ export function listHelperScripts(scope) {
 
 async function upsertScript(state, op) {
   const name = op.name;
-  const content = String(op.fields.content || '');
+  // 模型爱把脚本包进 Markdown 代码围栏；入库前拆掉，否则 new Function 会报 Invalid token
+  const content = String(op.fields.content || '')
+    .replace(/^\s*```[a-zA-Z0-9_-]*\s*\r?\n?/, '')
+    .replace(/\r?\n?```\s*$/, '')
+    .trim();
   assertScriptSyntax(content, name);
   const prev = state.scripts.findIndex((s) => s.name === name);
   const before = prev >= 0 ? state.scripts[prev] : null;
@@ -1364,6 +1368,57 @@ export async function executeOp(op, state) {
     default:
       throw new Error('不支持的操作类型 ' + op.kind);
   }
+}
+
+/** 预览用的资源快照：世界书条目正文、脚本正文、正则 find/replace 都带上，供右栏展开查看 */
+export async function collectResourcePreview(state) {
+  const book = resolveBookName(state);
+  const entries = [];
+  try {
+    const data = await readBook(book);
+    Object.keys(data.entries || {}).forEach((k) => {
+      const e = data.entries[k] || {};
+      entries.push({
+        id: k,
+        comment: String(e.comment || e.name || ('条目 ' + k)),
+        keys: Array.isArray(e.key) ? e.key : [],
+        content: String(e.content || ''),
+        position: Number(e.position || 0),
+        order: Number(e.order || 0),
+        enabled: !e.disable,
+        constant: !!e.constant,
+      });
+    });
+  } catch (_) { /* 世界书还没建 */ }
+  entries.sort((a, b) => (a.position - b.position) || (a.order - b.order) || a.comment.localeCompare(b.comment));
+
+  const scripts = [];
+  if (scriptHelperAvailable()) {
+    const scope = (state.settings && state.settings.scriptScope) || 'character';
+    try {
+      const walk = (list) => list.forEach((t) => {
+        if (!t) return;
+        if (t.type === 'script') scripts.push({ name: t.name || '未命名', content: String(t.content || ''), source: '脚本库 · ' + (SCRIPT_SCOPE_LABEL[scope] || scope), enabled: t.enabled !== false });
+        if (t.type === 'folder') walk(t.scripts || []);
+      });
+      walk(window.TavernHelper.getScriptTrees({ type: scope }) || []);
+    } catch (_) { /* ignore */ }
+  }
+  (state.scripts || []).forEach((s) => {
+    if (scripts.some((x) => x.name === s.name)) return;
+    scripts.push({ name: s.name || '未命名', content: String(s.content || ''), source: '草稿', enabled: true });
+  });
+
+  const scope = (state.settings && state.settings.regexScope) === 'global' ? 'global' : 'character';
+  const regexes = (scope === 'global' ? getRegexList() : getScopedRegexList(state)).map((r) => ({
+    name: String(r.scriptName || '未命名'),
+    find: String(r.findRegex || ''),
+    replace: String(r.replaceString || ''),
+    placement: Array.isArray(r.placement) ? r.placement : [],
+    enabled: !r.disabled,
+  }));
+
+  return { book, entries, scripts, regexes, scope };
 }
 
 export function describeResources(state) {

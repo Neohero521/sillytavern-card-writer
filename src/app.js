@@ -9,7 +9,7 @@ import { executeOps, buildObservation, isFinished, ChangeSet } from './agent.js'
 import {
   describeResources, resolveBookName, buildCardSpec, saveCharacterToTavern,
   downloadJson, importCardFile, exportPng, uploadAvatar,
-  ensureMvuAssets, inspectRegexes,
+  ensureMvuAssets, inspectRegexes, collectResourcePreview,
 } from './resources.js';
 import { createShell } from './ui/shell.js';
 
@@ -70,8 +70,11 @@ export async function boot({ base, version }) {
     if (app.ui) app.ui.renderSessions({ sessions: slots, currentId: app.session.id });
   }
 
+  let resourceDetails = null;
+
   function refresh() {
     const resources = describeResources(app.state());
+    resources.details = resourceDetails;
     app.ui.renderInspector({
       sections: sectionStats(app.state(), app.settings.enabled),
       promptText: buildPrompt({ state: app.state(), demand: '', enabled: app.settings.enabled, budget: app.settings.budget || 6000, resources }),
@@ -87,6 +90,22 @@ export async function boot({ base, version }) {
       pendingAsk: app.session.pendingAsk || null,
     });
     app.ui.renderChat(app.session.history, app.session.trace);
+
+    const sessionId = app.session.id;
+    collectResourcePreview(app.state()).then((details) => {
+      if (app.session.id !== sessionId) return;
+      resourceDetails = details;
+      if (!app.ui) return;
+      app.ui.renderPreview({
+        draft: app.session.draft,
+        changes: app.changes,
+        resources: Object.assign({}, describeResources(app.state()), { details }),
+        scripts: app.session.scripts,
+        plan: app.session.plan || [],
+        todos: app.session.todos || [],
+        pendingAsk: app.session.pendingAsk || null,
+      });
+    }).catch(() => { /* 世界书/脚本读不到时静默，预览里用草稿列表兜底 */ });
   }
 
   function pushFloor() {

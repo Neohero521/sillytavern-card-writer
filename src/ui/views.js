@@ -162,6 +162,65 @@ export function renderChat(container, messages, trace) {
 }
 
 /* -------------------------------- 预览 -------------------------------- */
+function renderResItem(kind, item) {
+  const body = kind === 'worldinfo'
+    ? (item.content || '')
+    : kind === 'script'
+      ? (item.content || '')
+      : [item.find || '', '', item.replace || ''].join('\n');
+  const meta = kind === 'worldinfo'
+    ? ((item.enabled ? '启用' : '禁用') + ' · ' + (item.constant ? '常驻' : '触发') + ' · order ' + item.order + (item.keys && item.keys.length ? ' · 关键词 ' + item.keys.join('、') : ''))
+    : kind === 'script'
+      ? (item.source || '草稿') + (item.enabled === false ? ' · 已停用' : '')
+      : ('位置 ' + ((item.placement || []).join('/') || '—') + (item.enabled === false ? ' · 已停用' : ''));
+  return [
+    '<details class="cw-res-item" data-kind="' + escapeHtml(kind) + '">',
+    '  <summary>',
+    '    <span class="cw-res-dot"></span>',
+    '    <b>' + escapeHtml(item.name || item.comment || '未命名') + '</b>',
+    '    <em>' + escapeHtml(meta) + '</em>',
+    '  </summary>',
+    '  <div class="cw-res-body">',
+    '    <pre class="cw-res-pre">' + (String(body).trim() ? escapeHtml(String(body).trim()) : '<span class="cw-muted">（空）</span>') + '</pre>',
+    '    <button class="cw-res-copy" data-copy="' + escapeHtml(String(body)) + '">复制正文</button>',
+    '  </div>',
+    '</details>',
+  ].join('');
+}
+
+function renderResourceBrowser(resources) {
+  const d = resources && resources.details;
+  if (!d) {
+    return [
+      '<div class="cw-preview-sec cw-res-sec">',
+      '  <div class="cw-preview-sec-head">资源内容<span class="cw-count">读取中…</span></div>',
+      '  <div class="cw-muted">世界书条目、脚本、正则正文正在从酒馆读取</div>',
+      '</div>',
+    ].join('');
+  }
+  const entries = d.entries || [];
+  const scripts = d.scripts || [];
+  const regexes = d.regexes || [];
+  const groups = [
+    ['worldinfo', '世界书条目', entries, true],
+    ['script', '脚本', scripts, false],
+    ['regex', '正则', regexes, false],
+  ];
+  return [
+    '<div class="cw-preview-sec cw-res-sec">',
+    '  <div class="cw-preview-sec-head">资源内容<span class="cw-count">' + (entries.length + scripts.length + regexes.length) + '</span></div>',
+    groups.map(([kind, label, list, open]) => [
+      '<details class="cw-res-group" data-kind="' + kind + '"' + (open ? ' open' : '') + '>',
+      '  <summary><span>' + label + '</span><b>' + list.length + '</b></summary>',
+      '  <div class="cw-res-list">',
+      list.length ? list.map((it) => renderResItem(kind, kind === 'regex' ? Object.assign({}, it, { name: it.name }) : (kind === 'script' ? it : Object.assign({}, it, { name: it.comment })))).join('') : '<div class="cw-muted">暂无</div>',
+      '  </div>',
+      '</details>',
+    ].join('')).join(''),
+    '</div>',
+  ].join('');
+}
+
 const FIELD_LABELS = [
   ['name', '名称'], ['description', '描述'], ['personality', '性格'],
   ['scenario', '场景'], ['first_mes', '首条消息'], ['mes_example', '对话示例'],
@@ -265,7 +324,20 @@ export function renderPreview(container, data, opts) {
     '</div>',
   ].join('');
 
-  container.innerHTML = '<div class="cw-preview-inner">' + statGrid + auditBlock + rows + avatarBlock + planBlock + metaBlock + changeBlock + actions + '</div>';
+  container.innerHTML = '<div class="cw-preview-inner">' + statGrid + auditBlock + renderResourceBrowser(resources) + rows + avatarBlock + planBlock + metaBlock + changeBlock + actions + '</div>';
+
+  container.querySelectorAll('.cw-res-copy').forEach((btn) => {
+    btn.addEventListener('click', async (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      try {
+        await navigator.clipboard.writeText(btn.dataset.copy || '');
+        const old = btn.textContent;
+        btn.textContent = '已复制';
+        setTimeout(() => { btn.textContent = old; }, 1200);
+      } catch (_) { btn.textContent = '复制失败'; }
+    });
+  });
 
   container.querySelectorAll('[data-pv]').forEach((btn) => {
     btn.addEventListener('click', () => {
