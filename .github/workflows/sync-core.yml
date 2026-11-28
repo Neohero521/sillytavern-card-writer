@@ -1,37 +1,52 @@
 name: Sync core script
 
+# 大文件（>1MB）无法通过 API 直接写入，改由 Actions 从直链拉取后提交。
+# 用法：Actions → Sync core script → Run workflow，填入新版本直链与目标路径。
 on:
-  push:
-    paths:
-      - '.github/workflows/sync-core.yml'
   workflow_dispatch:
+    inputs:
+      url:
+        description: '写卡器 JS 直链（https 开头）'
+        required: true
+      path:
+        description: '仓库内目标路径（仅 .js）'
+        required: false
+        default: 'index.js'
 
 permissions:
   contents: write
 
 jobs:
-  fetch:
+  sync:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
-      - name: Download core script from source
+      - name: Download script
+        env:
+          SRC_URL: ${{ inputs.url }}
+          TARGET: ${{ inputs.path }}
         run: |
           set -euo pipefail
-          curl -fsSL --retry 3 --retry-delay 3 -A 'Mozilla/5.0' \
-            'https://aka.doubaocdn.com/s/H55Ot2AcvV' -o index.js
-          size=$(stat -c%s index.js)
-          echo "index.js size: $size bytes"
-          test "$size" -gt 2000000
-          head -c 120 index.js; echo
+          case "$TARGET" in
+            *.js) ;;
+            *) echo "只允许写入 .js 文件，收到：$TARGET"; exit 1 ;;
+          esac
+          [[ "$SRC_URL" == https://* ]] || { echo "URL 必须是 https"; exit 1; }
+          curl -fsSL --retry 3 --retry-delay 3 -A 'Mozilla/5.0' "$SRC_URL" -o "$TARGET"
+          size=$(stat -c%s "$TARGET")
+          echo "$TARGET: $size bytes"
+          test "$size" -gt 100000
+          node --check "$TARGET"
 
-      - name: Commit core script
+      - name: Commit
+        env:
+          TARGET: ${{ inputs.path }}
         run: |
           set -euo pipefail
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add -A index.js
+          git add -A "$TARGET"
           if git diff --cached --quiet; then echo 'no change'; exit 0; fi
-          git commit -m 'chore: sync 写卡器 v329.59 core (index.js)'
-          git pull --rebase origin main
+          git commit -m "chore: sync $TARGET"
           git push
