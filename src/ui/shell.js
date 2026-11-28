@@ -76,6 +76,10 @@ export function createShell(opts) {
         const inp = root.querySelector('#cw-file');
         if (inp) inp.click();
       }
+      if (act === 'avatar') {
+        const inp = root.querySelector('#cw-avatar');
+        if (inp) inp.click();
+      }
       if (act === 'reset') opts.onReset();
       if (act === 'send') doSend();
       if (act === 'stop') opts.onStop();
@@ -87,10 +91,14 @@ export function createShell(opts) {
 
     // 预览区每次重渲染都会换掉 input，事件必须走委托
     root.addEventListener('change', (e) => {
-      if (!e.target || e.target.id !== 'cw-file') return;
+      const id = e.target && e.target.id;
+      if (id !== 'cw-file' && id !== 'cw-avatar') return;
       const inp = e.target;
       const file = inp.files && inp.files[0];
-      if (file && opts.onImportCard) opts.onImportCard(file);
+      if (file) {
+        if (id === 'cw-file' && opts.onImportCard) opts.onImportCard(file);
+        if (id === 'cw-avatar' && opts.onUploadAvatar) opts.onUploadAvatar(file);
+      }
       inp.value = '';
     });
 

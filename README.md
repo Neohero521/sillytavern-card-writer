@@ -2,7 +2,7 @@
 
 写在酒馆里的 AI 写卡 Agent：一句需求进去，角色卡字段、世界书条目、正则、脚本各自落到酒馆真正的位置，而不是先攒一堆 JSON 再手动粘贴。
 
-> 版本 **2.2.0**，完全重写。旧 v329 单文件版留作归档，不再从这个仓库加载。
+> 版本 **2.3.0**，完全重写。旧 v329 单文件版留作归档，不再从这个仓库加载。
 
 ## 安装
 
@@ -103,7 +103,7 @@ style.css              面板样式
 ## 卡导入导出
 
 - **导入 JSON 卡**：客户端解析 `chara_card_v2` / V1 / 裸 data，直接替换当前草稿，可接着改；兼容 `creator_notes`、`ch_name` 等字段回退
-- **导入 PNG 卡**：走酒馆原生 `POST /api/characters/import`（FormData `avatar` + `file_type=png`），进角色列表
+- **导入 PNG 卡**：走酒馆原生 `POST /api/characters/import`（FormData `avatar` + `file_type=png`）进角色列表；同时自己解 PNG 的 `tEXt`/`iTXt` 块，读 `ccv3`（优先）或 `chara` 的 base64 卡数据，UTF-8 解码后直接灌进草稿
 - **导出 JSON**：`chara_card_v2` 结构，直接可导入
 - **导出 PNG**：`POST /api/characters/export`（`{name, format:'png'}`）拿回 blob 下载，卡必须先「建卡进酒馆」
 
@@ -125,6 +125,11 @@ style.css              面板样式
 - 写入范围在扩展设置里选：角色脚本 / 预设脚本 / 全局脚本
 - 同名脚本是覆盖（保留原 id），不新建；`::: delete script:` 会连脚本库一起删
 - 每次写入前快照整棵脚本树，回滚本轮用 `replaceScriptTrees` 还原；没装酒馆助手时退回旧行为（只存草稿并随卡交付）
+
+## 头像
+
+- **头像提示词**：勾上「头像提示词」段后，模型交 `::: upsert avatar:头像提示词`，内容存进草稿 `avatar_prompt`，预览区单独一栏展示，可一键复制去喂生图模型；导出 JSON 时带在 `data.extensions.cw_avatar_prompt`
+- **设头像**：选一张本地图（png/jpg/webp），走原生 `POST /api/characters/edit-avatar`（FormData `avatar` + `avatar_url: <卡名>.png`），直接换掉当前角色头像；角色必须已经在酒馆里
 
 ## 变更集与回滚
 

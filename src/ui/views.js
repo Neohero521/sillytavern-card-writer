@@ -119,6 +119,16 @@ export function renderPreview(container, data, opts) {
     ].join('');
   }).join('');
 
+  const avatarPrompt = draft.avatar_prompt || '';
+  const avatarBlock = [
+    '<div class="cw-preview-sec">',
+    '  <div class="cw-preview-sec-head">头像提示词</div>',
+    avatarPrompt
+      ? '<div class="cw-avatar-prompt">' + escapeHtml(avatarPrompt) + '</div><button class="cw-btn cw-ghost" data-pv="copyAvatar">复制提示词</button>'
+      : '<div class="cw-muted">还没生成，勾上「头像提示词」段再对话</div>',
+    '</div>',
+  ].join('');
+
   const changeItems = changes && changes.items ? changes.items : [];
   const changeBlock = [
     '<div class="cw-preview-sec">',
@@ -146,11 +156,13 @@ export function renderPreview(container, data, opts) {
     '  <button class="cw-btn" data-pv="export">导出 JSON</button>',
     '  <button class="cw-btn" data-pv="exportPng">导出 PNG</button>',
     '  <button class="cw-btn" data-act="import">导入卡</button>',
+    '  <button class="cw-btn" data-act="avatar">设头像</button>',
     '  <input type="file" id="cw-file" accept=".json,.png,application/json,image/png" hidden>',
+    '  <input type="file" id="cw-avatar" accept="image/png,image/jpeg,image/webp" hidden>',
     '</div>',
   ].join('');
 
-  container.innerHTML = '<div class="cw-preview-inner">' + rows + metaBlock + changeBlock + actions + '</div>';
+  container.innerHTML = '<div class="cw-preview-inner">' + rows + avatarBlock + metaBlock + changeBlock + actions + '</div>';
 
   container.querySelectorAll('[data-pv]').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -159,6 +171,7 @@ export function renderPreview(container, data, opts) {
       if (act === 'save' && opts.onSaveCard) opts.onSaveCard();
       if (act === 'export' && opts.onExport) opts.onExport();
       if (act === 'exportPng' && opts.onExportPng) opts.onExportPng();
+      if (act === 'copyAvatar' && opts.onCopyAvatar) opts.onCopyAvatar(avatarPrompt);
     });
   });
 }

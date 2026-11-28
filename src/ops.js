@@ -28,9 +28,10 @@ export const KIND_ALIAS = {
   regex: 'regex', regexp: 'regex', regex_script: 'regex',
   script: 'script', scripts: 'script', js: 'script',
   vars: 'vars', variable: 'vars', mvu: 'vars',
+  avatar: 'avatar', 头像: 'avatar', visual: 'avatar', image: 'avatar', avatar_prompt: 'avatar',
 };
 
-export const KINDS = ['character', 'worldinfo', 'regex', 'script', 'vars'];
+export const KINDS = ['character', 'worldinfo', 'regex', 'script', 'vars', 'avatar'];
 
 const FIELD_ALIAS = {
   key: 'keys', keyword: 'keys', keywords: 'keys', triggers: 'keys', 触发词: 'keys',
@@ -141,6 +142,11 @@ export function validateOp(op) {
     case 'script': {
       if (op.action === 'delete') return { ok: true };
       if (!f.content) return { ok: false, reason: 'script 缺少 content（脚本正文）' };
+      return { ok: true };
+    }
+    case 'avatar': {
+      if (op.action === 'delete') return { ok: false, reason: 'avatar 不支持 delete，改成 upsert avatar:新提示词 覆盖' };
+      if (!f.content && !f.value) return { ok: false, reason: 'avatar 缺少 content（英文生图提示词）' };
       return { ok: true };
     }
     case 'vars': {

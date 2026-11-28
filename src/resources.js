@@ -2,7 +2,7 @@
  * 资源读写层：世界书 / 正则 / 角色卡 / 脚本
  * 全部走酒馆原生存储与接口，不自己维护"影子文件"。
  */
-import { getCtx, postJson, getJson, saveSettings, uuid, toast } from './st.js';
+import { getCtx, getHeaders, postJson, getJson, saveSettings, uuid, toast } from './st.js';
 
 /* ------------------------------ 世界书 ------------------------------ */
 
@@ -300,7 +300,7 @@ export function buildCardSpec(draft) {
     tags: draft.tags || [],
     creator: 'Neohero521',
     character_version: '1.0',
-    extensions: draft.extensions || {},
+    extensions: Object.assign({}, draft.extensions || {}, draft.avatar_prompt ? { cw_avatar_prompt: draft.avatar_prompt } : {}),
   };
   return {
     spec: 'chara_card_v2',
@@ -538,6 +538,102 @@ export function parseCardToDraft(input) {
  * JSON 卡：直接读进草稿，可继续编辑
  * PNG 卡：交给酒馆原生 /api/characters/import（它自己会解 tEXt 里的 chara 数据）
  */
+/* --------------------------- PNG 卡内的角色数据 --------------------------- */
+
+function decodePngText(chunkType, bytes) {
+  if (chunkType === 'tEXt') {
+    const nul = bytes.indexOf(0);
+    if (nul < 0) return null;
+    const keyword = latin1(bytes.subarray(0, nul));
+    const text = latin1(bytes.subarray(nul + 1));
+    return { keyword, text };
+  }
+  if (chunkType === 'iTXt') {
+    const nul = bytes.indexOf(0);
+    if (nul < 0) return null;
+    const keyword = latin1(bytes.subarray(0, nul));
+    let i = nul + 1;
+    const compressed = bytes[i];
+    i += 2; // compression flag + method
+    const langEnd = bytes.indexOf(0, i); if (langEnd < 0) return null;
+    i = langEnd + 1;
+    const transEnd = bytes.indexOf(0, i); if (transEnd < 0) return null;
+    i = transEnd + 1;
+    const text = latin1(bytes.subarray(i));
+    if (compressed) return { keyword, text, compressed: true };
+    return { keyword, text };
+  }
+  return null;
+}
+
+function base64ToUtf8(b64) {
+  const bin = atob(String(b64 || '').replace(/\s+/g, ''));
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
+  return new TextDecoder('utf-8').decode(bytes);
+}
+
+function latin1(bytes) {
+  let out = '';
+  for (let i = 0; i < bytes.length; i += 1) out += String.fromCharCode(bytes[i]);
+  return out;
+}
+
+/** 从 PNG 的 tEXt/iTXt 里抠出 chara / ccv3 的 base64 卡数据 */
+export async function readPngCardData(file) {
+  const buf = new Uint8Array(await file.arrayBuffer());
+  const sig = '89504e470d0a1a0a';
+  if (latin1(buf.subarray(0, 8)).split('').map((c) => c.charCodeAt(0).toString(16).padStart(2, '0')).join('') !== sig) {
+    throw new Error('不是有效的 PNG 文件');
+  }
+  let off = 8;
+  const found = {};
+  while (off + 8 <= buf.length) {
+    const len = (buf[off] << 24) | (buf[off + 1] << 16) | (buf[off + 2] << 8) | buf[off + 3];
+    const type = latin1(buf.subarray(off + 4, off + 8));
+    if (type === 'IEND') break;
+    const data = buf.subarray(off + 8, off + 8 + len);
+    const parsed = decodePngText(type, data);
+    if (parsed) {
+      const kw = String(parsed.keyword || '').toLowerCase();
+      if (!found[kw]) found[kw] = parsed;
+    }
+    off += len + 12;
+  }
+
+  const pick = found.ccv3 || found.chara;
+  if (!pick) throw new Error('这张 PNG 里没有角色卡数据');
+  if (pick.compressed) throw new Error('这张 PNG 用了压缩文本块，暂不支持');
+  let jsonText = '';
+  try { jsonText = base64ToUtf8(String(pick.text)); } catch (_) { throw new Error('卡数据 base64 解不开'); }
+  const data = JSON.parse(jsonText);
+  return parseCardToDraft(data);
+}
+
+/* ------------------------------ 头像 ------------------------------ */
+
+/** 把本地图片设成当前角色的头像，走原生 /api/characters/edit-avatar */
+export async function uploadAvatar(file, name) {
+  const ctx = getCtx();
+  const chName = name || charNameFallback(ctx);
+  if (!chName) throw new Error('没有卡名，无法定头像归属');
+  if (!file) throw new Error('没有图片');
+  const form = new FormData();
+  form.append('avatar', file, chName + '.png');
+  form.append('avatar_url', chName + '.png');
+  const res = await fetch('/api/characters/edit-avatar', { method: 'POST', headers: getHeaders(), body: form });
+  const text = await res.text();
+  if (!res.ok) throw new Error('/api/characters/edit-avatar ' + res.status + ' ' + String(text || '').slice(0, 140));
+  return { ok: true };
+}
+
+function charNameFallback(ctx) {
+  const chars = (ctx && ctx.characters) || [];
+  const idx = typeof (ctx && ctx.characterId) === 'number' ? ctx.characterId : -1;
+  const cur = chars[idx];
+  return (cur && (cur.name || cur.ch_name)) || '';
+}
+
 export async function importCardFile(file) {
   const isJson = /json/i.test(file.type || '') || /\.json$/i.test(file.name || '');
   if (isJson) {
@@ -552,7 +648,9 @@ export async function importCardFile(file) {
   const res = await fetch('/api/characters/import', { method: 'POST', headers, body: fd });
   if (!res.ok) throw new Error('/api/characters/import ' + res.status);
   const out = await res.json().catch(() => ({}));
-  return { kind: 'png', result: out, name: out.file_name || out.name || file.name };
+  let draft = null;
+  try { draft = await readPngCardData(file); } catch (_) { draft = null; }
+  return { kind: 'png', result: out, draft, name: (draft && draft.name) || out.file_name || out.name || file.name };
 }
 
 function saveBlob(blob, filename) {
@@ -589,6 +687,16 @@ export async function executeOp(op, state) {
       return action === 'delete' ? deleteRegex(state, op) : upsertRegex(state, op);
     case 'script':
       return action === 'delete' ? deleteScript(state, op) : upsertScript(state, op);
+    case 'avatar': {
+      const content = String(op.fields.content || op.fields.value || '');
+      const before = state.draft.avatar_prompt || '';
+      state.draft.avatar_prompt = content;
+      return {
+        ok: true,
+        message: '头像提示词已写入（' + content.length + ' 字）',
+        undo: async () => { state.draft.avatar_prompt = before; },
+      };
+    }
     case 'vars': {
       const raw = String(op.fields.content || op.fields.value || '');
       try {

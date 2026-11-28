@@ -8,7 +8,7 @@ import { parseOps, splitOps } from './ops.js';
 import { executeOps, buildObservation, isFinished, ChangeSet } from './agent.js';
 import {
   describeResources, resolveBookName, buildCardSpec, saveCharacterToTavern,
-  downloadJson, importCardFile, exportPng,
+  downloadJson, importCardFile, exportPng, uploadAvatar,
 } from './resources.js';
 import { createShell } from './ui/shell.js';
 
@@ -232,8 +232,16 @@ export async function boot({ base, version }) {
           refresh();
           await refreshSlots();
           toast('success', 'JSON 卡已读进草稿，可以接着改');
+        } else if (out.draft) {
+          app.session.draft = out.draft;
+          app.session.history = [];
+          app.changes = null;
+          await persist();
+          refresh();
+          await refreshSlots();
+          toast('success', 'PNG 卡已导入酒馆，数据也读进草稿了');
         } else {
-          toast('success', 'PNG 卡已导入酒馆：' + (out.name || ''));
+          toast('success', 'PNG 卡已导入酒馆：' + (out.name || '') + '（这张图里没读到卡数据，只有图）');
           await refreshSlots();
         }
       } catch (err) {
@@ -259,6 +267,22 @@ export async function boot({ base, version }) {
       }
       refresh();
       await refreshSlots();
+    },
+    onUploadAvatar: async (file) => {
+      try {
+        await uploadAvatar(file, app.session.draft.name);
+        toast('success', '头像已换上（角色卡必须已经在酒馆里）');
+      } catch (err) {
+        toast('error', '设头像失败：' + (err.message || err));
+      }
+    },
+    onCopyAvatar: async (text) => {
+      try {
+        await navigator.clipboard.writeText(String(text || ''));
+        toast('success', '头像提示词已复制');
+      } catch (_) {
+        toast('warning', '复制被浏览器拦了，手动从预览里选吧');
+      }
     },
     onToggleSection: (id, value) => {
       app.settings.enabled[id] = value;

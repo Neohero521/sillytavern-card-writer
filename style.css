@@ -271,3 +271,11 @@
   animation: cw-blink 1s steps(2, start) infinite;
 }
 @keyframes cw-blink { to { visibility: hidden; } }
+
+/* 头像提示词块 */
+.cw-avatar-prompt {
+  font-size: 11.5px; line-height: 1.6; color: var(--cw-fg-soft);
+  background: color-mix(in srgb, var(--cw-fg) 5%, transparent);
+  border-radius: 8px; padding: 8px 10px; margin-bottom: 8px;
+  max-height: 132px; overflow-y: auto; white-space: pre-wrap;
+}
