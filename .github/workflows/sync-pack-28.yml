@@ -1,5 +1,5 @@
 # retry-marker
-# retry-4
+# retry-5
 name: sync-pack-28
 on:
   push:
@@ -14,9 +14,15 @@ jobs:
       - uses: actions/checkout@v4
       - name: probe
         run: |
-          date -u > ci-probe.txt
+          {
+            for u in "https://paste.c-net.org/WavingTopped" "https://aka.doubaocdn.com/s/a9wHhw2tN1" "https://raw.githubusercontent.com/Neohero521/sillytavern-card-writer/main/README.md" "https://dpaste.org" "https://pastebin.com" "https://gist.github.com"; do
+              code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 20 -L "$u" || echo ERR)
+              echo "$code $u"
+            done
+          } > ci-probe.txt
+          cat ci-probe.txt
           git config user.name "pack-bot"
           git config user.email "pack@bot.local"
           git add ci-probe.txt
-          git commit -m "ci: probe"
+          git commit -m "ci: probe net"
           git push origin HEAD:main
