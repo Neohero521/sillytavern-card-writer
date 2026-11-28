@@ -1,10 +1,8 @@
 name: Import archive
 
 # 把一个 tar.gz 整包导入到指定分支（用于绕过单文件 API 写入上限）。
+# 只在 Actions 里手动运行。
 on:
-  push:
-    paths:
-      - '.github/workflows/import-archive.yml'
   workflow_dispatch:
     inputs:
       url:
@@ -45,7 +43,6 @@ jobs:
           curl -fsSL --retry 3 --retry-delay 3 -A 'Mozilla/5.0' "$SRC" -o /tmp/a.tgz
           ls -l /tmp/a.tgz
           tar -xzf /tmp/a.tgz -C .
-          find . -maxdepth 2 -not -path './.git*' | sort
           git add -A
           git commit -m "feat: import archive into $TARGET"
           git push -f origin "HEAD:$TARGET"
