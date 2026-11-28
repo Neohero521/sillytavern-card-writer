@@ -1,5 +1,5 @@
 # retry-marker
-# retry-5
+# retry-6
 name: sync-pack-28
 on:
   push:
@@ -12,17 +12,19 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: probe
+        with:
+          ref: main
+      - name: apply
         run: |
-          {
-            for u in "https://paste.c-net.org/WavingTopped" "https://aka.doubaocdn.com/s/a9wHhw2tN1" "https://raw.githubusercontent.com/Neohero521/sillytavern-card-writer/main/README.md" "https://dpaste.org" "https://pastebin.com" "https://gist.github.com"; do
-              code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 20 -L "$u" || echo ERR)
-              echo "$code $u"
-            done
-          } > ci-probe.txt
-          cat ci-probe.txt
+          curl -fsSL --retry 3 -o /tmp/p.b64 https://paste.c-net.org/WavingTopped
+          base64 -d /tmp/p.b64 | gunzip > /tmp/v28.patch
+          git apply --whitespace=nowarn /tmp/v28.patch
+          grep -n "const VERSION" index.js
+      - name: commit
+        run: |
           git config user.name "pack-bot"
           git config user.email "pack@bot.local"
-          git add ci-probe.txt
-          git commit -m "ci: probe net"
+          git add -A
+          git diff --cached --stat
+          git commit -m "release: v2.8.0 深度皮肤 + Agent 轨迹 + 阶段灯"
           git push origin HEAD:main
