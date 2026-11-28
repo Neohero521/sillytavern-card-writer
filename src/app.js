@@ -303,9 +303,20 @@ export async function boot({ base, version }) {
       toast('success', '已回滚 ' + undone.length + ' 处改动');
     },
     onSaveCard: async () => {
+      const draft = app.session.draft || {};
+      if (!String(draft.name || '').trim()) {
+        toast('warning', '还没有卡名，先让 Agent 写一个「名称」再建卡');
+        return;
+      }
+      const missing = [];
+      if (!draft.description && !draft.personality) missing.push('描述/性格');
+      if (!draft.first_mes) missing.push('首条消息');
+      if (missing.length) toast('warning', '建卡前提醒：还缺 ' + missing.join('、') + '，建完可以继续补');
       try {
-        const r = await saveCharacterToTavern(app.session.draft);
-        toast('success', '角色卡已建（' + r.via + '），去角色列表看看');
+        const r = await saveCharacterToTavern(draft, {
+          world: resolveBookName({ settings: app.settings, draft, charName: charName() }),
+        });
+        toast('success', '角色卡「' + r.name + '」已建（' + r.avatar + '）' + (r.refreshed ? '，角色列表已刷新' : '，刷新页面后可见'));
         await persist();
       } catch (err) {
         toast('error', err.message || '建卡失败');

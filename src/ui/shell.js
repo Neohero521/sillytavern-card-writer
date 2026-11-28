@@ -32,6 +32,7 @@ export function createShell(opts) {
         '    <div class="cw-phase" id="cw-phase" data-state="idle"><span class="cw-phase-dot"></span><span id="cw-phase-text">待命</span></div>',
         '    <div class="cw-status" id="cw-status"></div>',
         '    <div class="cw-actions">',
+        '      <button class="cw-btn cw-icon-btn" data-act="settings" title="写卡器设置">⚙</button>',
         '      <button class="cw-btn" data-act="slots" title="查看本地草稿存档">存档</button>',
         '      <button class="cw-btn" data-act="floors" title="按楼层回到之前的版本">楼层</button>',
         '      <button class="cw-btn" data-act="reset" title="清空当前草稿，开一张新卡">新卡</button>',
@@ -59,6 +60,11 @@ export function createShell(opts) {
         '  </div>',
         '  <div class="cw-slots" id="cw-slots" hidden></div>',
         '  <div class="cw-slots" id="cw-floors" hidden></div>',
+        '  <div class="cw-settings-mask" id="cw-settings-mask" data-act="settingsClose" hidden></div>',
+        '  <aside class="cw-settings-drawer" id="cw-settings-drawer" hidden>',
+        '    <div class="cw-sd-head"><b>写卡器设置</b><button class="cw-btn" data-act="settingsClose" title="关闭">×</button></div>',
+        '    <div class="cw-sd-body">' + settingsRowsHTML() + '</div>',
+        '  </aside>',
         '  <div class="cw-resize" title="拖动调整大小"></div>',
       '</div>',
     ].join('\n');
@@ -77,6 +83,8 @@ export function createShell(opts) {
     bindFloat(root.querySelector('#cw-float'));
     bindPanel(root.querySelector('.cw-head'));
     bindResize(root.querySelector('.cw-resize'));
+    const drawer = root.querySelector('#cw-settings-drawer');
+    if (drawer) drawer.addEventListener('change', applySettingChange);
 
     root.addEventListener('click', (e) => {
       const tab = e.target.closest('.cw-tab');
@@ -90,6 +98,8 @@ export function createShell(opts) {
       if (!btn) return;
       const act = btn.dataset.act;
       if (act === 'close') close();
+      if (act === 'settings') openSettings();
+      if (act === 'settingsClose') closeSettings();
       if (act === 'slots') toggleSlots();
       if (act === 'floors') {
         if (floorsEl) floorsEl.hidden = !floorsEl.hidden;
@@ -307,16 +317,8 @@ export function createShell(opts) {
     registerSettingsPanel();
   }
 
-  function registerSettingsPanel() {
-    const host = document.getElementById('extensions_settings2') || document.getElementById('extensions_settings');
-    if (!host) return;
-    if (host.querySelector('#cw-settings-block')) return;
-
-    const block = document.createElement('div');
-    block.id = 'cw-settings-block';
-    block.className = 'cw-settings-block';
-    block.innerHTML = [
-      '<div class="cw-settings-title">我的写卡器</div>',
+  function settingsRowsHTML() {
+    return [
       '<label class="cw-settings-row">Agent 最大轮次',
       '  <input type="number" min="1" max="8" step="1" data-set="maxSteps" value="' + (settings.maxSteps || 4) + '">',
       '</label>',
@@ -339,16 +341,57 @@ export function createShell(opts) {
       '<label class="cw-settings-row">目标世界书（留空按卡名新建）',
       '  <input type="text" data-set="bookName" value="' + String(settings.bookName || '') + '">',
       '</label>',
-      '<div class="cw-settings-hint">世界书写入走 /api/worldinfo/edit；单次读取预算控制 read/search 回灌长度；正则写进酒馆正则扩展设置；脚本走酒馆助手脚本库（没装则留草稿）；角色卡走 createOrEditCharacter。</div>',
+      '<div class="cw-settings-hint">世界书走 /api/worldinfo/edit；正则进酒馆正则；脚本进酒馆助手脚本库（没装则留草稿）；建卡走 /api/characters/create 并自动刷新角色列表。</div>',
     ].join('');
-    block.addEventListener('change', (e) => {
-      const key = e.target.dataset.set;
+  }
+
+  function applySettingChange(e) {
+    const key = e.target.dataset.set;
+    if (!key) return;
+    let value = e.target.type === 'checkbox' ? e.target.checked : e.target.value;
+    if (e.target.type === 'number') value = Number.parseInt(value, 10) || 0;
+    settings[key] = value;
+    opts.onSettingsChange({ [key]: value });
+  }
+
+  function syncSettingsDrawer() {
+    if (!root) return;
+    const defaults = { maxSteps: 4, budget: 6000, readBudget: 2000, stream: true, scriptScope: 'character', bookName: '' };
+    root.querySelectorAll('#cw-settings-drawer [data-set]').forEach((el) => {
+      const key = el.dataset.set;
       if (!key) return;
-      let value = e.target.type === 'checkbox' ? e.target.checked : e.target.value;
-      if (e.target.type === 'number') value = Number.parseInt(value, 10) || 0;
-      settings[key] = value;
-      opts.onSettingsChange({ [key]: value });
+      const value = settings[key] == null ? defaults[key] : settings[key];
+      if (el.type === 'checkbox') el.checked = value !== false;
+      else el.value = value == null ? '' : value;
     });
+  }
+
+  function openSettings() {
+    if (!root) return;
+    syncSettingsDrawer();
+    const mask = root.querySelector('#cw-settings-mask');
+    const drawer = root.querySelector('#cw-settings-drawer');
+    if (mask) mask.hidden = false;
+    if (drawer) drawer.hidden = false;
+  }
+
+  function closeSettings() {
+    if (!root) return;
+    const mask = root.querySelector('#cw-settings-mask');
+    const drawer = root.querySelector('#cw-settings-drawer');
+    if (mask) mask.hidden = true;
+    if (drawer) drawer.hidden = true;
+  }
+
+  function registerSettingsPanel() {
+    const host = document.getElementById('extensions_settings2') || document.getElementById('extensions_settings');
+    if (!host) return;
+    if (host.querySelector('#cw-settings-block')) return;
+
+    const block = document.createElement('div');
+    block.id = 'cw-settings-block';
+    block.className = 'cw-settings-block';
+    block.innerHTML = '<div class="cw-settings-title">我的写卡器</div>' + settingsRowsHTML();
     host.appendChild(block);
   }
 

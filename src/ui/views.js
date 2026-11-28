@@ -248,7 +248,23 @@ export function renderPreview(container, data, opts) {
     '</div>',
   ].join('');
 
-  container.innerHTML = '<div class="cw-preview-inner">' + statGrid + rows + avatarBlock + planBlock + metaBlock + changeBlock + actions + '</div>';
+  const auditItems = [
+    ['名称', !!String(draft.name || '').trim()],
+    ['描述', !!String(draft.description || '').trim()],
+    ['性格/场景', !!String(draft.personality || draft.scenario || '').trim()],
+    ['首条消息', !!String(draft.first_mes || '').trim()],
+    ['对话示例', !!String(draft.mes_example || '').trim()],
+    ['MVU 美化', (resources.regex || []).some((r) => String(r).includes('MVU状态栏') || String(r).includes('变量完成'))],
+  ];
+  const auditOk = auditItems.filter((x) => x[1]).length;
+  const auditBlock = [
+    '<div class="cw-audit">',
+    '  <div class="cw-audit-head"><span>成品体检</span><b class="' + (auditOk === auditItems.length ? 'cw-audit-perfect' : '') + '">' + auditOk + '/' + auditItems.length + '</b></div>',
+    '  <div class="cw-audit-grid">' + auditItems.map(([label, ok]) => '<span class="cw-audit-item' + (ok ? ' cw-audit-ok' : '') + '">' + (ok ? '✓' : '○') + ' ' + label + '</span>').join('') + '</div>',
+    '</div>',
+  ].join('');
+
+  container.innerHTML = '<div class="cw-preview-inner">' + statGrid + auditBlock + rows + avatarBlock + planBlock + metaBlock + changeBlock + actions + '</div>';
 
   container.querySelectorAll('[data-pv]').forEach((btn) => {
     btn.addEventListener('click', () => {

@@ -305,7 +305,8 @@ async function upsertCharacter(state, op) {
   };
 }
 
-export function buildCardSpec(draft) {
+export function buildCardSpec(draft, opts) {
+  const world = (opts && opts.world) || draft.world || '';
   const data = {
     name: draft.name || '未命名角色',
     description: draft.description || '',
@@ -320,7 +321,8 @@ export function buildCardSpec(draft) {
     tags: draft.tags || [],
     creator: 'Neohero521',
     character_version: '1.0',
-    extensions: Object.assign({}, draft.extensions || {}, draft.avatar_prompt ? { cw_avatar_prompt: draft.avatar_prompt } : {}),
+    extensions: Object.assign({}, draft.extensions || {}, draft.avatar_prompt ? { cw_avatar_prompt: draft.avatar_prompt } : {}, world ? { world } : {}),
+    world: world || undefined,
   };
   return {
     spec: 'chara_card_v2',
@@ -337,39 +339,58 @@ export function buildCardSpec(draft) {
   };
 }
 
-/** 直接落进酒馆角色列表：优先官方 createOrEditCharacter，退到 REST */
-export async function saveCharacterToTavern(draft) {
-  const spec = buildCardSpec(draft);
-  const data = spec.data;
-  const fn = window.createOrEditCharacter || window.createCharacter || window.createOrEditCharacterData;
-  if (typeof fn === 'function') {
-    try { await fn({ avatar: null, data }); return { via: 'createOrEditCharacter' }; } catch (_) { /* 试位置参数 */ }
-    try { await fn(data); return { via: 'createOrEditCharacter(data)' }; } catch (_) { /* 继续兜底 */ }
-  }
+/** 直接落进酒馆角色列表：走 /api/characters/create，成功后刷新酒馆角色列表 */
+export async function saveCharacterToTavern(draft, opts) {
+  const world = (opts && opts.world) || draft.world || '';
+  const data = buildCardSpec(draft, { world }).data;
+  const ctx = getCtx();
+  if (!ctx) throw new Error('还没连上酒馆，无法建卡');
+
+  const fd = new FormData();
+  fd.append('ch_name', data.name);
+  fd.append('description', data.description || '');
+  fd.append('personality', data.personality || '');
+  fd.append('scenario', data.scenario || '');
+  fd.append('first_mes', data.first_mes || '');
+  fd.append('mes_example', data.mes_example || '');
+  fd.append('creator_notes', data.creator_notes || '');
+  fd.append('system_prompt', data.system_prompt || '');
+  fd.append('post_history_instructions', data.post_history_instructions || '');
+  fd.append('creator', data.creator || '');
+  fd.append('character_version', data.character_version || '');
+  fd.append('tags', (data.tags || []).join(','));
+  fd.append('talkativeness', '0.5');
+  fd.append('fav', 'false');
+  fd.append('world', world);
+  fd.append('extensions', JSON.stringify(data.extensions || {}));
+  // 把完整 V2 卡塞进 json_data，保留扩展字段（头像提示词等）不丢
+  fd.append('json_data', JSON.stringify(buildCardSpec(draft, { world })));
+  (data.alternate_greetings || []).forEach((g) => fd.append('alternate_greetings', g));
 
   try {
+    // 建卡接口只接受 multipart，必须去掉 Content-Type 让浏览器自己带 boundary
+    const headers = typeof ctx.getRequestHeaders === 'function'
+      ? ctx.getRequestHeaders({ omitContentType: true })
+      : {};
     const res = await fetch('/api/characters/create', {
       method: 'POST',
-      headers: (getCtx() && getCtx().getRequestHeaders) ? getCtx().getRequestHeaders() : {},
-      body: (() => {
-        const fd = new FormData();
-        fd.append('ch_name', data.name);
-        fd.append('description', data.description);
-        fd.append('personality', data.personality);
-        fd.append('scenario', data.scenario);
-        fd.append('first_mes', data.first_mes);
-        fd.append('mes_example', data.mes_example);
-        fd.append('creator_notes', data.creator_notes);
-        fd.append('system_prompt', data.system_prompt);
-        fd.append('post_history_instructions', data.post_history_instructions);
-        fd.append('tags', (data.tags || []).join(','));
-        return fd;
-      })(),
+      headers,
+      body: fd,
+      cache: 'no-cache',
     });
-    if (!res.ok) throw new Error('characters/create ' + res.status);
-    return { via: 'rest' };
+    if (!res.ok) throw new Error('角色创建接口返回 ' + res.status);
+    const avatar = String(await res.text()).trim().replace(/^"|"$/g, '');
+    if (!avatar) throw new Error('角色创建接口没有返回文件名');
+    if (!/\.png$/i.test(avatar)) throw new Error('角色创建返回异常：' + avatar.slice(0, 80));
+
+    let refreshed = false;
+    if (typeof ctx.getCharacters === 'function') {
+      try { await ctx.getCharacters(); refreshed = true; }
+      catch (err) { console.warn('[写卡器] 角色列表刷新失败，可手动刷新页面', err); }
+    }
+    return { via: 'rest', avatar, name: data.name, world, refreshed };
   } catch (err) {
-    throw new Error('自动建卡不可用（' + (err.message || err) + '），请用「导出卡 JSON」后手动导入');
+    throw new Error('建卡失败（' + (err.message || err) + '）。已保留草稿，可先「导出 JSON」再手动导入。');
   }
 }
 

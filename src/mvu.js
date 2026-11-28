@@ -180,7 +180,14 @@ export function defaultStatusBarHtml() {
   ].join('\n');
 }
 
-/** 固定正则 1/2/5/6（3/4 美化面板交给模型或后续版本） */
+/** 变量完成 / 更新中：v329 同款折叠面板，用于 markdown 展示层 */
+const BEAUTIFY_COMPLETE_HTML = "<div style=\"text-align:center;margin:10px 0;width:100%;max-width:680px\">\n<div style=\"display:inline-block;width:100%;text-align:left\">\n  <details class=\"status-notice\" style=\"border:none;background:none;margin:0\">\n    <summary style=\"list-style:none;cursor:pointer;display:flex;align-items:center;gap:0;padding:0;width:100%\">\n      <span style=\"flex:1;display:flex;align-items:center;height:34px;padding:0 18px;background:linear-gradient(135deg,var(--accent-soft) 0%,var(--accent-soft-strong) 100%);border:1px solid var(--accent-border);border-radius:14px;box-shadow:0 2px 8px rgba(65,118,230,0.12);position:relative;z-index:2\">\n        <span style=\"flex:1;font-size:0.92em;font-weight:600;color:var(--ink)\">变量完成</span>\n        <small style=\"font-size:0.78em;color:var(--muted);margin-left:10px\"><span class=\"toggle-btn\" data-close=\"展开 ▶\" data-open=\"收起 ▼\"></span></small>\n      </span>\n    </summary>\n    <!-- 内容面板：高对比浅灰蓝底+深灰字，确保括号/列表/JSON全部清晰 -->\n    <div style=\"width:100%;max-height:360px;overflow-y:auto;margin:7px 0 0 0;padding:12px 18px;color:var(--ink);line-height:1.78;white-space:pre-wrap;background:var(--surface-soft);border:1px solid var(--line);border-radius:12px;font-size:0.92em;box-shadow:var(--shadow-soft)\">\n    $1\n    </div>\n  </details>\n</div>\n</div>\n\n<style>\n  .status-notice summary::marker { display: none; }\n  .status-notice[open] > div { animation: slideUp 0.35s ease forwards; }\n  .status-notice[open] .toggle-btn::after { content: attr(data-open); }\n  .status-notice:not([open]) .toggle-btn::after { content: attr(data-close); }\n  /* 内容区嵌套元素增强：列表、括号、JSON代码块全部加强对比度 */\n  .status-notice ul, .status-notice ol { padding-left: 22px; color: var(--ink); }\n  .status-notice li { margin: 3px 0; color: var(--ink); }\n  .status-notice code, .status-notice pre { font-size: 0.88em; color: var(--ink); background: var(--surface-sink); border: 1px solid var(--line); border-radius: 5px; padding: 2px 5px; }\n  .status-notice pre { padding: 8px 12px; overflow-x: auto; }\n  .status-notice strong, .status-notice b { color: #0f172a; }\n  @keyframes slideUp {\n    from { opacity: 0; transform: translateY(-6px); }\n    to { opacity: 1; transform: translateY(0); }\n  }\n</style>";
+const BEAUTIFY_THINKING_HTML = "<div style=\"text-align:center;margin:10px 0;width:100%;max-width:680px\">\n<div style=\"display:inline-block;width:100%;text-align:left\">\n  <details class=\"loading-notice\" style=\"border:none;background:none;margin:0\">\n    <summary style=\"list-style:none;cursor:pointer;display:flex;align-items:center;gap:0;padding:0;width:100%\">\n      <span style=\"flex:1;display:flex;align-items:center;height:34px;padding:0 18px;background:linear-gradient(135deg,var(--accent-soft) 0%,var(--accent-soft-strong) 100%);border:1px solid var(--accent-border);border-radius:14px;box-shadow:0 2px 8px rgba(65,118,230,0.12);position:relative;overflow:hidden;z-index:2\">\n        <span style=\"flex:1;font-size:0.92em;font-weight:600;color:var(--ink)\">正在变量更新</span>\n        <small style=\"font-size:0.78em;color:var(--muted);margin-left:10px\"><span class=\"toggle-btn\" data-close=\"展开 ▶\" data-open=\"收起 ▼\"></span></small>\n        <span class=\"flow-light\" style=\"position:absolute;top:0;left:0;width:100%;height:100%;background:linear-gradient(90deg,transparent,var(--accent-soft-strong),transparent);animation:slide-flow 3s linear infinite;pointer-events:none\"></span>\n      </span>\n    </summary>\n    <div style=\"width:100%;max-height:360px;overflow-y:auto;margin:7px 0 0 0;padding:12px 18px;color:var(--ink);line-height:1.78;white-space:pre-wrap;background:var(--surface-soft);border:1px solid var(--line);border-radius:12px;font-size:0.92em;box-shadow:var(--shadow-soft)\">\n    $1\n    </div>\n  </details>\n</div>\n</div>\n\n<style>\n  .loading-notice summary::marker { display: none; }\n  .loading-notice[open] .flow-light { animation: none; opacity: 0; }\n  .loading-notice[open] > div { animation: slideUp 0.35s ease forwards; }\n  .loading-notice[open] .toggle-btn::after { content: attr(data-open); }\n  .loading-notice:not([open]) .toggle-btn::after { content: attr(data-close); }\n  /* 内容区嵌套元素增强 */\n  .loading-notice ul, .loading-notice ol { padding-left: 22px; color: var(--ink); }\n  .loading-notice li { margin: 3px 0; color: var(--ink); }\n  .loading-notice code, .loading-notice pre { font-size: 0.88em; color: var(--ink); background: var(--surface-sink); border: 1px solid var(--line); border-radius: 5px; padding: 2px 5px; }\n  .loading-notice pre { padding: 8px 12px; overflow-x: auto; }\n  .loading-notice strong, .loading-notice b { color: #0f172a; }\n  @keyframes slide-flow {\n    0% { transform: translateX(-100%); }\n    100% { transform: translateX(100%); }\n  }\n  @keyframes slideUp {\n    from { opacity: 0; transform: translateY(-6px); }\n    to { opacity: 1; transform: translateY(0); }\n  }\n</style>";
+
+export function beautifyCompleteHtml() { return BEAUTIFY_COMPLETE_HTML; }
+export function beautifyThinkingHtml() { return BEAUTIFY_THINKING_HTML; }
+
+/** 固定正则 1-6：思维链 / 最新2楼 / 变量完成 / 变量更新中 / 隐藏标记 / 状态栏美化 */
 export function fixedRegexes(statusBarHtml) {
   return [
     {
@@ -203,6 +210,28 @@ export function fixedRegexes(statusBarHtml) {
       promptOnly: true,
       markdownOnly: false,
       minDepth: 4,
+    },
+    {
+      id: '6fb572ae-a9ea-436d-9779-ad100f1ff7f5',
+      name: '[美化]变量完成',
+      find: '<UpdateVariable(?:variable)?>\\s*([\\s\\S]*?)\\s*<\\/UpdateVariable(?:variable)?>',
+      flags: 'gsi',
+      replace: BEAUTIFY_COMPLETE_HTML,
+      placement: 'ai',
+      promptOnly: false,
+      markdownOnly: true,
+      runOnEdit: true,
+    },
+    {
+      id: 'bf1b7441-5cf1-426d-bd6c-911332be9923',
+      name: '[美化]变量更新中',
+      find: '<UpdateVariable(?:variable)?>(?!.*<\\/UpdateVariable(?:variable)?>)\\s*(.*)\\s*$',
+      flags: 'gsi',
+      replace: BEAUTIFY_THINKING_HTML,
+      placement: 'ai',
+      promptOnly: false,
+      markdownOnly: true,
+      runOnEdit: true,
     },
     {
       id: 'mvu-status-hide',
