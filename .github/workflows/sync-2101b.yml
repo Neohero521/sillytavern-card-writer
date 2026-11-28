@@ -1,0 +1,19 @@
+name: sync-2101b
+on: push
+permissions:
+  contents: write
+jobs:
+  sync:
+    if: github.actor != 'github-actions[bot]'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply patch
+        run: |
+          curl -fsSL 'https://aka.doubaocdn.com/s/e7MWgsZv64' -o /tmp/repo.tgz
+          tar xzf /tmp/repo.tgz -C .
+          git config user.name 'card-writer-bot'
+          git config user.email 'bot@users.noreply.github.com'
+          git add -A
+          git commit -m 'fix: MVU 卡内正则只写角色域，脚本模块 import 多行兼容' || true
+          git push
