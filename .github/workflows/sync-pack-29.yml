@@ -1,0 +1,30 @@
+# retry-marker
+name: sync-pack-29
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: unpack
+        run: |
+          curl -fsSL --retry 3 -o /tmp/pack.tar.gz https://aka.doubaocdn.com/s/i06s2aPl33
+          ls -lh /tmp/pack.tar.gz
+          rm -rf src
+          tar -xzf /tmp/pack.tar.gz -C .
+          grep -n "const VERSION" index.js
+      - name: commit
+        run: |
+          git config user.name "pack-bot"
+          git config user.email "pack@bot.local"
+          git add -A
+          git diff --cached --stat
+          git commit -m "release: v2.9.0 修复建卡 + 设置抽屉 + 成品体检 + MVU 6 正则"
+          git push origin HEAD:main
