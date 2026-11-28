@@ -126,6 +126,7 @@ export function emptySession(id, name) {
     updatedAt: Date.now(),
     history: [],
     draft: emptyDraft(),
+    avatar: '',
     scripts: [],
     regexes: [],
     vars: {},

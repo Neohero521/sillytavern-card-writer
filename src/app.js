@@ -145,6 +145,24 @@ export async function boot({ base, version }) {
     toast('success', '已回到 ' + new Date(snap.ts).toLocaleTimeString() + ' 的楼层');
   }
 
+  function demandNeedsMvu(text) {
+    const s = String(text || '');
+    if (/不要\s*MVU|关闭\s*MVU|不用\s*MVU/i.test(s)) return false;
+    return /MVU|变量系统|八件套|变量结构|初始变量|变量更新|状态栏/i.test(s);
+  }
+
+  // 用户一提 MVU，先把确定性固定层补齐；Agent 再只改内容，不再从“读不到资产”开始打转。
+  async function preflightMvu(demand) {
+    if (!demandNeedsMvu(demand)) return;
+    try {
+      const r = await ensureMvuAssets(app.state());
+      app.session.history.push({ role: 'system', content: 'MVU 固定层预检完成：' + ((r && r.message) || '资产已齐') + ' 接下来只补内容和状态栏，不要重复铺固定层。' });
+    } catch (err) {
+      app.session.history.push({ role: 'system', content: 'MVU 固定层预检失败：' + (err.message || err) + '。先修这个错误，再继续。' });
+    }
+    refresh();
+  }
+
   async function runLoop(demand) {
     if (app.running) return;
     app.running = true;
@@ -154,6 +172,20 @@ export async function boot({ base, version }) {
     app.ui.setBusy(true);
 
     app.session.history.push({ role: 'user', content: demand });
+    const ctx = getCtx();
+    const current = (ctx && ctx.characters && ctx.characters[ctx.characterId]) || null;
+    const draftName = String((app.session.draft && app.session.draft.name) || '').trim();
+    const wantsNewCard = /新卡|新建|建卡|做一张|创建|另一张|重做/i.test(String(demand || ''));
+    let mvuDeferred = false;
+    if (demandNeedsMvu(demand)) {
+      if (current && !draftName && wantsNewCard) {
+        // 还停在旧卡上、这一轮又要新建卡：先等草稿定名，否则 MVU 会写进旧卡的世界书。
+        mvuDeferred = true;
+        app.session.history.push({ role: 'system', content: '这轮先给新卡定名（::: upsert character:名称），定名后再自动铺 MVU 固定层；现在不要先读旧卡的 MVU 资产。' });
+      } else {
+        await preflightMvu(demand);
+      }
+    }
     app.session.opCounts = {};
     app.session.pendingAsk = null;
     app.session.trace = [];
@@ -309,6 +341,10 @@ export async function boot({ base, version }) {
         stepTrace.phase = 'done';
         stepTrace.endedAt = Date.now();
         if (lines.some((l) => l.includes('✅'))) wroteAny = true;
+        if (mvuDeferred && String((app.session.draft && app.session.draft.name) || '').trim()) {
+          mvuDeferred = false;
+          await preflightMvu('MVU');
+        }
         app.session.history.push({ role: 'system', content: buildObservation(ops, lines) });
         if (ask) {
           app.session.history.push({ role: 'ask', content: ask.question, ask });
@@ -392,9 +428,11 @@ export async function boot({ base, version }) {
           world: resolveBookName({ settings: app.settings, draft, charName: charName() }),
           scripts: app.session.scripts || [],
           regexes: app.session.regexes || [],
+          avatar: app.session.avatar || '',
         });
         app.session.avatar = r.avatar;
-        toast('success', '角色卡「' + r.name + '」已建（' + r.avatar + '）' + (r.refreshed ? '，角色列表已刷新' : '，刷新页面后可见'));
+        if (r.world) app.session.draft.world = r.world;
+        toast('success', '角色卡「' + r.name + '」' + (r.updated ? '已更新到原卡' : '已建') + '（' + r.avatar + '）' + (r.refreshed ? '，角色列表已刷新' : '，刷新页面后可见'));
         await persist();
       } catch (err) {
         toast('error', err.message || '建卡失败');

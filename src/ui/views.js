@@ -217,8 +217,8 @@ function renderResourceBrowser(resources) {
   const regexes = d.regexes || [];
   const groups = [
     ['worldinfo', '世界书条目', entries, true],
-    ['script', '脚本', scripts, false],
-    ['regex', '正则', regexes, false],
+    ['script', '脚本', scripts, true],
+    ['regex', '正则', regexes, true],
   ];
   return [
     '<div class="cw-preview-sec cw-res-sec">',

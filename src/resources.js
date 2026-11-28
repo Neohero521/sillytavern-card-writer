@@ -80,10 +80,12 @@ function resolveBookName(state) {
   if (boundWorld) return boundWorld;
   const ch = characterForState(state);
   const chWorld = (ch && ch.data && ch.data.extensions && ch.data.extensions.world) || (ch && (ch.world || (ch.data && ch.data.world))) || '';
-  if (chWorld) return chWorld;
-  // 卡名优先于全局「世界书名」设置：新卡不该被上一张卡固定的书名带走
   const cardName = (state.draft && state.draft.name) || '';
   const charName = state.charName || '';
+  // 新卡优先用自己的卡名：当前聊天还停在旧卡上时，不能被旧卡绑定的世界书带走。
+  // 同一张卡（卡名 == 当前角色名）继续沿用已经绑定的世界书。
+  if (cardName && (!ch || ch.name !== cardName)) return cardName;
+  if (chWorld) return chWorld;
   if (cardName) return cardName;
   const explicit = (state.settings && state.settings.bookName) || '';
   if (explicit) return explicit;
@@ -477,14 +479,83 @@ export function buildCardSpec(draft, opts) {
   };
 }
 
-/** 直接落进酒馆角色列表：走 /api/characters/create，成功后刷新酒馆角色列表 */
+function mergeByName(existing, incoming, key) {
+  const out = (existing || []).map((x) => JSON.parse(JSON.stringify(x)));
+  (incoming || []).forEach((x) => {
+    const k = String((x && x[key]) || '').trim();
+    if (!k) return;
+    const at = out.findIndex((y) => String((y && y[key]) || '').trim() === k);
+    if (at >= 0) out[at] = JSON.parse(JSON.stringify(x));
+    else out.push(JSON.parse(JSON.stringify(x)));
+  });
+  return out;
+}
+
+function allowCharacterRegex(ctx, avatar, regexes) {
+  if (!regexes.length || !avatar) return;
+  const ext = ctx && ctx.extensionSettings;
+  if (!ext) return;
+  if (!Array.isArray(ext.character_allowed_regex)) ext.character_allowed_regex = [];
+  if (!ext.character_allowed_regex.includes(avatar)) ext.character_allowed_regex.push(avatar);
+  try {
+    if (typeof ctx.saveSettingsDebounced === 'function') ctx.saveSettingsDebounced();
+    else saveSettings();
+  } catch (_) { /* ignore */ }
+}
+
+/** 找到这一稿已经对应的角色卡：优先 session.avatar，其次同名的当前角色。
+ *  找到就更新，找不到才新建——“执行写入”不再每点一次多一张卡。 */
+function findExistingCharacter(ctx, draft, opts) {
+  if (!ctx) return null;
+  const avatar = String((opts && opts.avatar) || '').trim();
+  const chars = Array.isArray(ctx.characters) ? ctx.characters : [];
+  if (avatar) {
+    const hit = chars.find((c) => c && (c.avatar === avatar || c.avatar_url === avatar));
+    if (hit) return hit;
+  }
+  const name = String((draft && draft.name) || '').trim();
+  const current = (ctx.characters && ctx.characters[ctx.characterId]) || null;
+  if (name && current && String(current.name || '').trim() === name) return current;
+  return null;
+}
+
+/** 直接落进酒馆角色列表：有对应卡就 merge-attributes 更新，没有才 create */
 export async function saveCharacterToTavern(draft, opts) {
   const world = (opts && opts.world) || draft.world || '';
   const scripts = (opts && opts.scripts) || [];
   const regexes = (opts && opts.regexes) || [];
-  const data = buildCardSpec(draft, { world, scripts, regexes }).data;
+  const spec = buildCardSpec(draft, { world, scripts, regexes });
+  const data = spec.data;
   const ctx = getCtx();
   if (!ctx) throw new Error('还没连上酒馆，无法建卡');
+
+  const existing = findExistingCharacter(ctx, draft, opts);
+  if (existing && existing.avatar) {
+    const oldData = existing.data || existing;
+    const oldExt = (oldData && oldData.extensions) || {};
+    if (data.extensions && data.extensions.tavern_helper) {
+      const oldScripts = (oldExt.tavern_helper && oldExt.tavern_helper.scripts) || [];
+      data.extensions.tavern_helper.scripts = mergeByName(oldScripts, data.extensions.tavern_helper.scripts, 'name');
+    }
+    if (data.extensions && data.extensions.regex_scripts) {
+      const oldRegex = Array.isArray(oldExt.regex_scripts) ? oldExt.regex_scripts : [];
+      data.extensions.regex_scripts = mergeByName(oldRegex, data.extensions.regex_scripts, 'scriptName');
+    }
+    // 更新时也把世界书绑定写回卡上，避免还挂在旧卡的世界书
+    data.world = world || data.world;
+    if (data.world) data.extensions.world = data.world;
+    try {
+      await postJson('/api/characters/merge-attributes', { avatar: existing.avatar, data });
+      allowCharacterRegex(ctx, existing.avatar, regexes);
+      let refreshed = false;
+      if (typeof ctx.getCharacters === 'function') {
+        try { await ctx.getCharacters(); refreshed = true; } catch (_) { /* ignore */ }
+      }
+      return { via: 'merge', updated: true, avatar: existing.avatar, name: data.name, world, refreshed };
+    } catch (err) {
+      throw new Error('更新角色卡失败（' + (err.message || err) + '）。草稿还在，可重试或导出 JSON。');
+    }
+  }
 
   const fd = new FormData();
   fd.append('ch_name', data.name);
@@ -523,16 +594,7 @@ export async function saveCharacterToTavern(draft, opts) {
     if (!avatar) throw new Error('角色创建接口没有返回文件名');
     if (!/\.png$/i.test(avatar)) throw new Error('角色创建返回异常：' + avatar.slice(0, 80));
 
-    if (regexes.length) {
-      const ext = ctx.extensionSettings;
-      if (ext) {
-        if (!Array.isArray(ext.character_allowed_regex)) ext.character_allowed_regex = [];
-        if (!ext.character_allowed_regex.includes(avatar)) {
-          ext.character_allowed_regex.push(avatar);
-          try { if (typeof ctx.saveSettingsDebounced === 'function') ctx.saveSettingsDebounced(); } catch (_) { /* ignore */ }
-        }
-      }
-    }
+    allowCharacterRegex(ctx, avatar, regexes);
     let refreshed = false;
     if (typeof ctx.getCharacters === 'function') {
       try { await ctx.getCharacters(); refreshed = true; }
@@ -1499,12 +1561,11 @@ export async function ensureMvuAssets(state) {
     kept.push('变量结构脚本');
   }
 
-  // 正则默认进角色卡：先把旧的全局固定条迁移进卡内，再补缺失
+  // MVU 固定正则必须进角色卡，不能落全局：旧存档如果选了 global，先把固定条迁回卡内，再补缺失。
   if (!state.settings) state.settings = {};
-  if (!state.settings.regexScope) state.settings.regexScope = 'character';
   const fixed = fixedRegexes(defaultStatusBarHtml());
   const fixedNames = new Set(fixed.map((r) => r.name));
-  if (state.settings.regexScope !== 'global') {
+  if (state.settings.regexScope !== 'character') {
     const scoped = getScopedRegexList(state);
     const globals = getRegexList();
     let migrated = 0;
@@ -1518,6 +1579,7 @@ export async function ensureMvuAssets(state) {
       globals.splice(i, 1);
       migrated += 1;
     }
+    state.settings.regexScope = 'character';
     if (migrated) saveSettings();
   }
 
