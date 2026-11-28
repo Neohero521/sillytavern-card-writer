@@ -139,7 +139,10 @@ export function renderPreview(container, data, opts) {
   const actions = [
     '<div class="cw-preview-actions">',
     '  <button class="cw-btn cw-primary" data-pv="save">建卡进酒馆</button>',
-    '  <button class="cw-btn" data-pv="export">导出卡 JSON</button>',
+    '  <button class="cw-btn" data-pv="export">导出 JSON</button>',
+    '  <button class="cw-btn" data-pv="exportPng">导出 PNG</button>',
+    '  <button class="cw-btn" data-act="import">导入卡</button>',
+    '  <input type="file" id="cw-file" accept=".json,.png,application/json,image/png" hidden>',
     '</div>',
   ].join('');
 
@@ -151,6 +154,43 @@ export function renderPreview(container, data, opts) {
       if (act === 'rollback' && opts.onRollback) opts.onRollback();
       if (act === 'save' && opts.onSaveCard) opts.onSaveCard();
       if (act === 'export' && opts.onExport) opts.onExport();
+      if (act === 'exportPng' && opts.onExportPng) opts.onExportPng();
+    });
+  });
+}
+
+
+/* ------------------------------ 存档槽位 ------------------------------ */
+export function renderSessions(container, data, opts) {
+  const { sessions = [], currentId = '' } = data || {};
+  if (!sessions.length) {
+    container.innerHTML = '<div class="cw-slots-head">本地草稿</div><div class="cw-muted">还没有存档，对话一次会自动存</div>';
+    return;
+  }
+  const items = sessions.map((s) => {
+    const name = escapeHtml(s.name || (s.draft && s.draft.name) || '未命名草稿');
+    const time = new Date(s.updatedAt || Date.now());
+    const stamp = (time.getMonth() + 1) + '/' + time.getDate() + ' ' + String(time.getHours()).padStart(2, '0') + ':' + String(time.getMinutes()).padStart(2, '0');
+    const active = s.id === currentId ? ' cw-slot-active' : '';
+    return [
+      '<div class="cw-slot' + active + '">',
+      '  <button class="cw-slot-main" data-load="' + escapeHtml(s.id) + '">',
+      '    <b>' + name + '</b><span>' + stamp + ' · ' + ((s.history || []).length) + ' 条</span>',
+      '  </button>',
+      '  <button class="cw-slot-del" data-del="' + escapeHtml(s.id) + '" title="删除这份草稿">×</button>',
+      '</div>',
+    ].join('');
+  }).join('');
+
+  container.innerHTML = '<div class="cw-slots-head">本地草稿<span class="cw-slots-tip">点开切换</span></div>' + items;
+
+  container.querySelectorAll('[data-load]').forEach((btn) => {
+    btn.addEventListener('click', () => { if (opts.onLoadSession) opts.onLoadSession(btn.dataset.load); });
+  });
+  container.querySelectorAll('[data-del]').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (opts.onDeleteSession) opts.onDeleteSession(btn.dataset.del);
     });
   });
 }

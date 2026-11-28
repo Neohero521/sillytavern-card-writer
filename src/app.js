@@ -1,12 +1,15 @@
 /**
- * 应用编排：把状态、提示词、Agent 循环、UI 串起来
+ * 应用编排：状态、Agent 循环、存档槽位、卡导入导出
  */
 import { getCtx, generate, toast, charName } from './st.js';
-import { loadSettings, persistSettings, getSession, putSession, emptySession, DEFAULT_SETTINGS } from './store.js';
+import { loadSettings, persistSettings, getSession, putSession, listSessions, removeSession, emptySession } from './store.js';
 import { buildPrompt, defaultEnabled, sectionStats } from './prompt.js';
 import { parseOps, splitOps } from './ops.js';
 import { executeOps, buildObservation, isFinished, ChangeSet } from './agent.js';
-import { describeResources, resolveBookName, buildCardSpec, saveCharacterToTavern, downloadJson } from './resources.js';
+import {
+  describeResources, resolveBookName, buildCardSpec, saveCharacterToTavern,
+  downloadJson, importCardFile, exportPng,
+} from './resources.js';
 import { createShell } from './ui/shell.js';
 
 export async function boot({ base, version }) {
@@ -18,13 +21,12 @@ export async function boot({ base, version }) {
   const settings = loadSettings();
   if (!settings.enabled || !Object.keys(settings.enabled).length) settings.enabled = defaultEnabled();
 
-  let session = emptySession();
-  try {
-    const saved = await getSession('current');
-    if (saved && saved.draft) session = Object.assign(emptySession(), saved);
-  } catch (err) {
-    console.warn('[写卡器] 读存档失败，用新会话', err);
-  }
+  let slots = [];
+  try { slots = await listSessions(); } catch (err) { console.warn('[写卡器] 读存档列表失败', err); }
+
+  let session = slots[0] || null;
+  if (!session) session = emptySession();
+  else if (!session.draft) session = Object.assign(emptySession(session.id, session.name), session);
 
   const app = {
     version,
@@ -47,9 +49,15 @@ export async function boot({ base, version }) {
   });
 
   async function persist() {
+    app.session.name = (app.session.draft && app.session.draft.name) || app.session.name || '未命名草稿';
     app.session.updatedAt = Date.now();
     try { await putSession(app.session); } catch (err) { console.warn('[写卡器] 存档失败', err); }
     persistSettings(app.settings);
+  }
+
+  async function refreshSlots() {
+    try { slots = await listSessions(); } catch (_) { /* 忽略 */ }
+    if (app.ui) app.ui.renderSessions({ sessions: slots, currentId: app.session.id });
   }
 
   function refresh() {
@@ -64,7 +72,6 @@ export async function boot({ base, version }) {
       changes: app.changes,
       resources,
       scripts: app.session.scripts,
-_debug: false,
     });
     app.ui.renderChat(app.session.history);
   }
@@ -83,10 +90,7 @@ _debug: false,
 
     try {
       for (let step = 0; step < maxSteps; step += 1) {
-        if (app.stopRequested) {
-          app.ui.setStatus('已停止');
-          break;
-        }
+        if (app.stopRequested) { app.ui.setStatus('已停止'); break; }
         app.ui.setStatus('生成中 · 第 ' + (step + 1) + '/' + maxSteps + ' 轮');
 
         const resources = describeResources(app.state());
@@ -115,12 +119,10 @@ _debug: false,
         app.session.history.push({ role: 'assistant', content: reply });
         const ops = parseOps(reply);
         const { prose } = splitOps(reply);
+        void prose;
 
         if (!ops.length) {
-          if (isFinished(reply)) {
-            app.ui.setStatus('完成');
-            break;
-          }
+          if (isFinished(reply)) { app.ui.setStatus('完成'); break; }
           app.session.history.push({
             role: 'system',
             content: '这一轮没有 ::: 操作块，什么都没写进卡。要么按协议补操作块，要么输出「### 完成」。',
@@ -139,6 +141,7 @@ _debug: false,
       app.ui.setBusy(false);
       await persist();
       refresh();
+      refreshSlots();
     }
   }
 
@@ -148,10 +151,13 @@ _debug: false,
     onSend: (text) => runLoop(text),
     onStop: () => { app.stopRequested = true; app.ui.setStatus('正在收尾…'); },
     onReset: async () => {
+      await persist();
       app.session = emptySession();
       app.changes = null;
       await persist();
       refresh();
+      await refreshSlots();
+      toast('success', '已开新草稿，旧草稿留在存档里');
     },
     onRollback: async () => {
       if (!app.changes || app.changes.isEmpty) return;
@@ -165,12 +171,59 @@ _debug: false,
       try {
         const r = await saveCharacterToTavern(app.session.draft);
         toast('success', '角色卡已建（' + r.via + '），去角色列表看看');
+        await persist();
       } catch (err) {
         toast('error', err.message || '建卡失败');
       }
     },
     onExport: () => {
       downloadJson(buildCardSpec(app.session.draft), (app.session.draft.name || 'character') + '.json');
+    },
+    onExportPng: async () => {
+      const name = app.session.draft.name;
+      if (!name) { toast('warning', '先有卡名再导出 PNG'); return; }
+      try { await exportPng(name); toast('success', '已导出 PNG 卡'); }
+      catch (err) { toast('error', err.message || '导出失败，先建卡再试'); }
+    },
+    onImportCard: async (file) => {
+      if (!file) return;
+      try {
+        const out = await importCardFile(file);
+        if (out.kind === 'json') {
+          app.session.draft = out.draft;
+          app.session.history = [];
+          app.changes = null;
+          await persist();
+          refresh();
+          await refreshSlots();
+          toast('success', 'JSON 卡已读进草稿，可以接着改');
+        } else {
+          toast('success', 'PNG 卡已导入酒馆：' + (out.name || ''));
+          await refreshSlots();
+        }
+      } catch (err) {
+        toast('error', '导入失败：' + (err.message || err));
+      }
+    },
+    onLoadSession: async (id) => {
+      if (id === app.session.id) return;
+      await persist();
+      const next = await getSession(id);
+      if (!next) { toast('error', '存档读不出来'); return; }
+      app.session = Object.assign(emptySession(next.id, next.name), next);
+      app.changes = null;
+      refresh();
+      await refreshSlots();
+    },
+    onDeleteSession: async (id) => {
+      await removeSession(id);
+      if (id === app.session.id) {
+        const rest = (await listSessions())[0];
+        app.session = rest ? Object.assign(emptySession(rest.id, rest.name), rest) : emptySession();
+        app.changes = null;
+      }
+      refresh();
+      await refreshSlots();
     },
     onToggleSection: (id, value) => {
       app.settings.enabled[id] = value;
@@ -187,6 +240,7 @@ _debug: false,
 
   app.ui = ui;
   ui.mount();
+  await refreshSlots();
   refresh();
   console.log('[写卡器] v' + version + ' 已就绪');
 }

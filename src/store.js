@@ -55,6 +55,30 @@ export async function getSession(id) {
   });
 }
 
+export async function listSessions() {
+  const db = await openDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE, 'readonly');
+    const req = tx.objectStore(STORE).getAll();
+    req.onsuccess = () => {
+      const all = (req.result || []).slice();
+      all.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+      resolve(all);
+    };
+    req.onerror = () => reject(req.error);
+  });
+}
+
+export async function removeSession(id) {
+  const db = await openDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE, 'readwrite');
+    tx.objectStore(STORE).delete(id);
+    tx.oncomplete = () => resolve(true);
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
 export function loadSettings() {
   const ctx = getCtx();
   const raw = (ctx && ctx.extensionSettings && ctx.extensionSettings.cardWriter) || {};
@@ -92,9 +116,10 @@ export function emptyDraft() {
   };
 }
 
-export function emptySession() {
+export function emptySession(id, name) {
   return {
-    id: 'current',
+    id: id || ('slot-' + Date.now().toString(36)),
+    name: name || '未命名草稿',
     updatedAt: Date.now(),
     history: [],
     draft: emptyDraft(),

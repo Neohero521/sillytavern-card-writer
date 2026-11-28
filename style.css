@@ -234,3 +234,31 @@
   .cw-chip-regex { color: #8a5a12; }
   .cw-chip-script { color: #6a3fa0; }
 }
+
+/* ---------------- 存档槽位下拉 ---------------- */
+.cw-slots {
+  position: absolute;
+  top: 54px; right: 14px;
+  width: 300px; max-height: 62%;
+  padding: 10px 10px 8px;
+  overflow-y: auto;
+  background: var(--cw-panel);
+  border: 1px solid var(--cw-line);
+  border-radius: 12px;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, .3);
+  z-index: 5;
+}
+.cw-slots[hidden] { display: none; }
+.cw-slots-head { display: flex; justify-content: space-between; align-items: baseline; font-size: 12px; font-weight: 700; margin-bottom: 8px; }
+.cw-slots-tip { font-weight: 400; font-size: 10.5px; color: var(--cw-fg-soft); }
+.cw-slot { display: flex; align-items: center; gap: 4px; border-radius: 8px; border: 1px solid transparent; }
+.cw-slot:hover { background: color-mix(in srgb, var(--cw-fg) 7%, transparent); }
+.cw-slot-active { border-color: var(--cw-accent); }
+.cw-slot-main {
+  flex: 1; display: flex; flex-direction: column; align-items: flex-start; gap: 1px;
+  padding: 5px 6px; background: transparent; border: 0; color: inherit; cursor: pointer; font: inherit;
+}
+.cw-slot-main b { font-size: 12.5px; font-weight: 600; }
+.cw-slot-main span { font-size: 10.5px; color: var(--cw-fg-soft); }
+.cw-slot-del { background: transparent; border: 0; padding: 2px 7px; color: var(--cw-fg-soft); cursor: pointer; font-size: 14px; line-height: 1; }
+.cw-slot-del:hover { color: #e06c6c; }

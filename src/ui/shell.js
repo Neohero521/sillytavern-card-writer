@@ -2,7 +2,7 @@
  * 界面骨架：悬浮入口 + 主面板 + 扩展设置抽屉
  * 只用酒馆页面自己的 DOM，不做 iframe。
  */
-import { renderChat, renderInspector, renderPreview } from './views.js';
+import { renderChat, renderInspector, renderPreview, renderSessions } from './views.js';
 
 const SVG = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M13 2L3 14h6l-1 8 10-12h-6l1-8z" fill="currentColor"/></svg>';
 
@@ -13,6 +13,7 @@ export function createShell(opts) {
   let logEl = null;
   let inputEl = null;
   let statusEl = null;
+  let slotsEl = null;
   let sendBtn = null;
   let stopBtn = null;
   let busy = false;
@@ -28,6 +29,7 @@ export function createShell(opts) {
         '    <div class="cw-title"><span class="cw-dot"></span>我的写卡器<span class="cw-ver">v' + version + '</span></div>',
         '    <div class="cw-status" id="cw-status"></div>',
         '    <div class="cw-actions">',
+        '      <button class="cw-btn" data-act="slots" title="查看本地草稿存档">存档</button>',
         '      <button class="cw-btn" data-act="reset" title="清空当前草稿，开一张新卡">新卡</button>',
         '      <button class="cw-btn" data-act="close" title="关闭面板">×</button>',
         '    </div>',
@@ -46,6 +48,7 @@ export function createShell(opts) {
         '    </main>',
         '    <aside class="cw-col cw-preview"></aside>',
         '  </div>',
+        '  <div class="cw-slots" id="cw-slots" hidden></div>',
         '  <div class="cw-resize" title="拖动调整大小"></div>',
       '</div>',
     ].join('\n');
@@ -55,6 +58,7 @@ export function createShell(opts) {
     logEl = root.querySelector('#cw-log');
     inputEl = root.querySelector('#cw-input');
     statusEl = root.querySelector('#cw-status');
+    slotsEl = root.querySelector('#cw-slots');
     sendBtn = root.querySelector('[data-act="send"]');
     stopBtn = root.querySelector('[data-act="stop"]');
 
@@ -67,6 +71,11 @@ export function createShell(opts) {
       if (!btn) return;
       const act = btn.dataset.act;
       if (act === 'close') close();
+      if (act === 'slots') toggleSlots();
+      if (act === 'import') {
+        const inp = root.querySelector('#cw-file');
+        if (inp) inp.click();
+      }
       if (act === 'reset') opts.onReset();
       if (act === 'send') doSend();
       if (act === 'stop') opts.onStop();
@@ -74,6 +83,15 @@ export function createShell(opts) {
 
     inputEl.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); doSend(); }
+    });
+
+    // 预览区每次重渲染都会换掉 input，事件必须走委托
+    root.addEventListener('change', (e) => {
+      if (!e.target || e.target.id !== 'cw-file') return;
+      const inp = e.target;
+      const file = inp.files && inp.files[0];
+      if (file && opts.onImportCard) opts.onImportCard(file);
+      inp.value = '';
     });
 
     document.addEventListener('keydown', (e) => {
@@ -187,6 +205,11 @@ export function createShell(opts) {
     if (p.height) panel.style.height = p.height + 'px';
   }
 
+  function toggleSlots() {
+    if (!slotsEl) return;
+    slotsEl.hidden = !slotsEl.hidden;
+  }
+
   function open() {
     ensureRoot();
     panel.hidden = false;
@@ -264,6 +287,9 @@ export function createShell(opts) {
     renderPreview(data) {
       const el = root && root.querySelector('.cw-preview');
       if (el) renderPreview(el, data, opts);
+    },
+    renderSessions(data) {
+      if (slotsEl) renderSessions(slotsEl, data, opts);
     },
   };
 }

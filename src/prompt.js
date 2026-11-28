@@ -97,6 +97,16 @@ export const SECTIONS = [
     ].join('\n'),
   },
   {
+    id: 'mvu', group: '专项规范', title: 'MVU 变量与状态栏', weight: 2,
+    desc: '要生成变量系统/状态栏时才开，平时关掉省 token。',
+    build: () => [
+      '需要变量系统时（存档、好感度、时间、物品栏），用 ::: upsert vars:变量清单 交付，content 写 JSON 对象，键名用英文小写下划线，值给初始值。',
+      '变量只能通过酒馆助手（MVU）读写，不要写成 {{getvar}} 这类未定义的宏；输出给用户看的模板里用 {{变量名}} 占位，交给 MVU 注入。',
+      '状态栏属于「脚本」：用 ::: upsert script:状态栏 交付，脚本里用 getAllVariables() + eventOn(Mvu.events.VARIABLE_UPDATE_ENDED) 驱动刷新，不要 setInterval 轮询。',
+      '变量值不要包 XML / YAML 外壳，直接 JSON；中文内容保留中文，不要转拼音。',
+    ].join('\n'),
+  },
+  {
     id: 'style', group: '写作内容', title: '写作偏好', weight: 3,
     desc: '你平时的文风要求，关了按默认。',
     build: () => [

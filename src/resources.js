@@ -390,6 +390,75 @@ async function upsertScript(state, op) {
   };
 }
 
+/* ---------------------------- 卡文件导入导出 ---------------------------- */
+
+const CARD_FIELD_KEYS = ['name', 'description', 'personality', 'scenario', 'first_mes', 'mes_example',
+  'creator_notes', 'system_prompt', 'post_history_instructions', 'tags', 'alternate_greetings', 'extensions'];
+
+/** 兼容 V2 / V1 / 纯 data 对象 */
+export function parseCardToDraft(input) {
+  const obj = typeof input === 'string' ? JSON.parse(input) : input;
+  const data = (obj && obj.data && obj.spec) ? obj.data : obj;
+  const draft = {
+    name: data.name || data.ch_name || '',
+    description: data.description || '',
+    personality: data.personality || '',
+    scenario: data.scenario || '',
+    first_mes: data.first_mes || data.first_message || '',
+    mes_example: data.mes_example || '',
+    creator_notes: data.creator_notes || data.creatorcomment || '',
+    system_prompt: data.system_prompt || '',
+    post_history_instructions: data.post_history_instructions || '',
+    tags: Array.isArray(data.tags) ? data.tags : [],
+    alternate_greetings: Array.isArray(data.alternate_greetings) ? data.alternate_greetings : [],
+    extensions: data.extensions && typeof data.extensions === 'object' ? data.extensions : {},
+  };
+  CARD_FIELD_KEYS.forEach(() => {});
+  return draft;
+}
+
+/**
+ * JSON 卡：直接读进草稿，可继续编辑
+ * PNG 卡：交给酒馆原生 /api/characters/import（它自己会解 tEXt 里的 chara 数据）
+ */
+export async function importCardFile(file) {
+  const isJson = /json/i.test(file.type || '') || /\.json$/i.test(file.name || '');
+  if (isJson) {
+    const text = await file.text();
+    return { kind: 'json', draft: parseCardToDraft(text) };
+  }
+  const fd = new FormData();
+  fd.append('avatar', file, file.name || 'card.png');
+  fd.append('file_type', 'png');
+  const headers = Object.assign({}, getCtx() && getCtx().getRequestHeaders ? getCtx().getRequestHeaders() : {});
+  delete headers['Content-Type'];
+  const res = await fetch('/api/characters/import', { method: 'POST', headers, body: fd });
+  if (!res.ok) throw new Error('/api/characters/import ' + res.status);
+  const out = await res.json().catch(() => ({}));
+  return { kind: 'png', result: out, name: out.file_name || out.name || file.name };
+}
+
+function saveBlob(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+
+/** 导出 PNG 卡：需要角色已经在酒馆里，走 /api/characters/export */
+export async function exportPng(name) {
+  const res = await fetch('/api/characters/export', {
+    method: 'POST',
+    headers: Object.assign({ 'Content-Type': 'application/json' }, (getCtx() && getCtx().getRequestHeaders) ? getCtx().getRequestHeaders() : {}),
+    body: JSON.stringify({ name, format: 'png' }),
+  });
+  if (!res.ok) throw new Error('/api/characters/export ' + res.status + '（先建卡再导出 PNG）');
+  const blob = await res.blob();
+  saveBlob(blob, name + '.png');
+}
+
 /* ------------------------------- 分发 ------------------------------- */
 
 export async function executeOp(op, state) {
