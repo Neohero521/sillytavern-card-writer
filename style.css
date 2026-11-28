@@ -309,7 +309,7 @@
   .cw-body[data-tab="chat"] .cw-main { display: flex; }
   .cw-body[data-tab="inspector"] .cw-inspector,
   .cw-body[data-tab="preview"] .cw-preview { display: block; }
-  .cw-inspector, .cw-preview { border: 0; padding: 12px 14px; overflow-y: auto; }
+  .cw-inspector, .cw-preview { border: 0; padding: 12px 14px calc(20px + env(safe-area-inset-bottom, 0px)); overflow-y: auto; }
   .cw-float { width: 42px; height: 42px; right: 10px; bottom: calc(86px + env(safe-area-inset-bottom, 0px)); }
   .cw-head { padding: 9px 12px; }
   .cw-head .cw-title { font-size: 13px; gap: 6px; }
