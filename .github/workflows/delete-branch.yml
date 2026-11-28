@@ -1,0 +1,22 @@
+name: Delete branch
+
+on:
+  push:
+    paths:
+      - '.github/workflows/delete-branch.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  delete:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Delete stray branch
+        run: |
+          set -euo pipefail
+          git push origin --delete v2 || echo 'v2 already gone'
