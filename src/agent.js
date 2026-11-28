@@ -45,8 +45,19 @@ export class ChangeSet {
  */
 export async function executeOps(ops, { state, changes }) {
   const lines = [];
+  let lastAsk = null;
+  const holder = (state && state.session) || state || {};
+  holder.opCounts = holder.opCounts || {};
+
   for (const op of ops) {
     const label = op.action + ' ' + op.kind + (op.name ? ':' + op.name : '');
+    const sig = [op.action, op.kind, op.name || '', String((op.fields && (op.fields.content || op.fields._lines)) || '').slice(0, 120)].join('|');
+    const count = (holder.opCounts[sig] || 0) + 1;
+    holder.opCounts[sig] = count;
+    if (count === 3 || count === 5 || count === 8) {
+      lines.push('- ⚠ ' + label + ' 已经连续第 ' + count + ' 次，确认是不是在原地打转；换个做法或先 read 看看现状');
+      if (count >= 8) continue;
+    }
     const invalid = validateOp(op);
     if (!invalid.ok) {
       lines.push('- ' + label + ' → 未执行：' + invalid.reason);
@@ -54,6 +65,7 @@ export async function executeOps(ops, { state, changes }) {
     }
     try {
       const result = await executeOp(op, state);
+      if (op.kind === 'ask' && result && result.ask) lastAsk = result.ask;
       if (changes && result && typeof result.undo === 'function') {
         changes.record({ label, kind: op.kind, name: op.name, message: result.message || '', undo: result.undo });
       }
@@ -62,7 +74,10 @@ export async function executeOps(ops, { state, changes }) {
       lines.push('- ' + label + ' → 失败：' + (err && err.message ? err.message : String(err)));
     }
   }
-  return lines;
+  if (lastAsk) {
+    return { lines, ask: lastAsk };
+  }
+  return { lines, ask: null };
 }
 
 /** 组装回灌文本：让下一轮知道自己上一轮做了什么 */

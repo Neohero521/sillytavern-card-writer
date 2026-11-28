@@ -320,3 +320,25 @@
   .cw-resize { display: none; }
   .cw-slots { top: 48px; left: 8px; right: 8px; width: auto; max-height: 70%; }
 }
+
+/* ---------------- Agent 计划 / 待办 / 提问 / 楼层 ---------------- */
+.cw-plan { margin: 6px 0 0; padding-left: 18px; color: var(--cw-fg); font-size: 12px; line-height: 1.7; }
+.cw-todos { margin-top: 6px; display: flex; flex-direction: column; gap: 4px; }
+.cw-todo { display: flex; gap: 6px; font-size: 12px; color: var(--cw-fg); align-items: baseline; }
+.cw-todo > span { width: 14px; flex: none; }
+.cw-todo-done { color: var(--cw-fg-soft); text-decoration: line-through; }
+.cw-todo-blocked { color: #d97706; }
+
+.cw-msg-ask {
+  align-self: stretch; margin: 6px 0; padding: 10px 12px;
+  border: 1px solid rgba(99, 102, 241, 0.35);
+  background: rgba(99, 102, 241, 0.06);
+  border-radius: 10px;
+}
+.cw-ask-q { font-size: 13px; line-height: 1.6; color: var(--cw-fg); }
+.cw-ask-opts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.cw-ask-opt { padding: 6px 12px; font-size: 12px; }
+.cw-ask-custom { opacity: 0.75; }
+
+.cw-empty-examples { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; margin-top: 14px; }
+.cw-example { cursor: pointer; }

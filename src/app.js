@@ -46,6 +46,10 @@ export async function boot({ base, version }) {
     vars: app.session.vars,
     bookName: resolveBookName({ settings: app.settings, draft: app.session.draft }),
     goal: app.session.goal || null,
+    plan: app.session.plan || [],
+    todos: app.session.todos || [],
+    floors: app.session.floors || [],
+    pendingAsk: app.session.pendingAsk || null,
     session: app.session,
     charName: charName(),
   });
@@ -74,8 +78,47 @@ export async function boot({ base, version }) {
       changes: app.changes,
       resources,
       scripts: app.session.scripts,
+      plan: app.session.plan || [],
+      todos: app.session.todos || [],
+      pendingAsk: app.session.pendingAsk || null,
     });
     app.ui.renderChat(app.session.history);
+  }
+
+  function pushFloor() {
+    const last = app.session.floors && app.session.floors[0];
+    const sig = JSON.stringify({ d: app.session.draft, s: app.session.scripts, h: app.session.history.length });
+    if (last && last.sig === sig) return;
+    const snap = {
+      id: 'floor-' + Date.now().toString(36),
+      ts: Date.now(),
+      label: (app.session.draft && app.session.draft.name) || '未命名',
+      sig,
+      data: JSON.parse(JSON.stringify({
+        draft: app.session.draft,
+        scripts: app.session.scripts,
+        vars: app.session.vars,
+        versions: app.session.versions || {},
+        plan: app.session.plan || [],
+        todos: app.session.todos || [],
+        goal: app.session.goal || null,
+        history: (app.session.history || []).filter((m) => !m.streaming),
+      })),
+    };
+    app.session.floors = [snap].concat(app.session.floors || []).slice(0, 12);
+    if (app.ui) app.ui.renderFloors({ floors: app.session.floors, currentId: app.session.floors[0] && app.session.floors[0].id });
+  }
+
+  async function restoreFloor(id) {
+    const snap = (app.session.floors || []).find((f) => f.id === id);
+    if (!snap) { toast('error', '这个楼层找不到了'); return; }
+    await persist();
+    const keep = { id: app.session.id, floors: app.session.floors };
+    Object.assign(app.session, JSON.parse(JSON.stringify(snap.data)), keep);
+    app.changes = null;
+    await persist();
+    refresh();
+    toast('success', '已回到 ' + new Date(snap.ts).toLocaleTimeString() + ' 的楼层');
   }
 
   async function runLoop(demand) {
@@ -87,6 +130,8 @@ export async function boot({ base, version }) {
     app.ui.setBusy(true);
 
     app.session.history.push({ role: 'user', content: demand });
+    app.session.opCounts = {};
+    app.session.pendingAsk = null;
     refresh();
 
     const maxSteps = Math.max(1, Math.min(8, app.settings.maxSteps || 4));
@@ -163,8 +208,14 @@ export async function boot({ base, version }) {
           continue;
         }
 
-        const lines = await executeOps(ops, { state: app.state(), changes: app.changes });
+        const { lines, ask } = await executeOps(ops, { state: app.state(), changes: app.changes });
         app.session.history.push({ role: 'system', content: buildObservation(ops, lines) });
+        if (ask) {
+          app.session.history.push({ role: 'ask', content: ask.question, ask });
+          app.ui.setStatus('等你回答');
+          refresh();
+          break;
+        }
         refresh();
 
         if (isFinished(reply)) break;
@@ -173,6 +224,7 @@ export async function boot({ base, version }) {
       app.running = false;
       app.abort = null;
       app.ui.setBusy(false);
+      pushFloor();
       await persist();
       refresh();
       refreshSlots();
@@ -188,6 +240,12 @@ export async function boot({ base, version }) {
       try { if (app.abort) app.abort.abort(); } catch (_) { /* ignore */ }
       app.ui.setStatus('正在收尾…');
     },
+    onAskAnswer: (text) => {
+      if (!text) return;
+      app.session.pendingAsk = null;
+      runLoop(text);
+    },
+    onLoadFloor: (id) => restoreFloor(id),
     onReset: async () => {
       await persist();
       app.session = emptySession();

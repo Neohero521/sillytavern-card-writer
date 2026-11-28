@@ -134,9 +134,10 @@ async function upsertWorldInfo(state, op) {
 
   await writeBook(bookName, { entries });
 
+  const v = bumpAssetVersion(state, 'worldinfo', target);
   return {
     ok: true,
-    message: (prevEntry ? '已更新' : '已新建') + '《' + bookName + '》条目「' + target + '」',
+    message: (prevEntry ? '已更新' : '已新建') + '《' + bookName + '》条目「' + target + '」｜_version: ' + v,
     resource: { type: 'worldinfo', name: bookName },
     undo: async () => {
       const now = await readBook(bookName);
@@ -195,9 +196,18 @@ function parsePlacement(fields) {
 
 async function upsertRegex(state, op) {
   const ext = getCtx();
-  const list = getRegexList();
-  const idx = list.findIndex((r) => String(r.scriptName || '').trim() === op.name);
-  const prev = idx >= 0 ? JSON.parse(JSON.stringify(list[idx])) : null;
+  const findRaw = String(op.fields.find || '').trim();
+  const flags = String(op.fields.flags || 'g').replace(/[^gimsuy]/g, '') || 'g';
+  try {
+    if (findRaw.startsWith('/') && findRaw.lastIndexOf('/') > 0) {
+      const last = findRaw.lastIndexOf('/');
+      new RegExp(findRaw.slice(1, last), findRaw.slice(last + 1) || flags);
+    } else {
+      new RegExp(findRaw, flags);
+    }
+  } catch (err) {
+    throw new Error('正则「' + op.name + '」编译不过（' + (err.message || err) + '），这次没写进酒馆');
+  }
 
   const item = Object.assign({
     id: prev ? prev.id : uuid(),
@@ -277,9 +287,10 @@ async function upsertCharacter(state, op) {
     state.draft[field] = content;
   }
 
+  const v = bumpAssetVersion(state, 'character', field);
   return {
     ok: true,
-    message: '角色卡字段「' + op.name + '」已写入草稿（' + content.length + ' 字）',
+    message: '角色卡字段「' + op.name + '」已写入草稿（' + content.length + ' 字）｜_version: ' + v,
     resource: { type: 'character', name: field },
     undo: async () => { state.draft[field] = prev; },
   };
@@ -443,6 +454,7 @@ export function listHelperScripts(scope) {
 async function upsertScript(state, op) {
   const name = op.name;
   const content = String(op.fields.content || '');
+  assertScriptSyntax(content, name);
   const prev = state.scripts.findIndex((s) => s.name === name);
   const before = prev >= 0 ? state.scripts[prev] : null;
   if (prev >= 0) state.scripts[prev] = { name, content, updatedAt: Date.now() };
@@ -464,9 +476,10 @@ async function upsertScript(state, op) {
     extra = '，酒馆助手不在，只留在草稿';
   }
 
+  const v = bumpAssetVersion(state, 'script', name);
   return {
     ok: true,
-    message: '脚本「' + name + '」已更新' + extra,
+    message: '脚本「' + name + '」已更新' + extra + '｜_version: ' + v,
     undo: async () => {
       if (snapshot) restoreHelperTrees(scope, snapshot);
       const at = state.scripts.findIndex((s) => s.name === name);
@@ -674,6 +687,236 @@ export async function exportPng(name) {
   saveBlob(blob, name + '.png');
 }
 
+/* ------------------------- 版本 CAS（防陈旧覆盖） ------------------------- */
+
+function sessionOf(state) {
+  return state.session || state;
+}
+
+function vKey(kind, name) {
+  return kind + '|' + String(name || '');
+}
+
+export function getAssetVersion(state, kind, name) {
+  const s = sessionOf(state);
+  return (s.versions && s.versions[vKey(kind, name)]) || 0;
+}
+
+function bumpAssetVersion(state, kind, name) {
+  const s = sessionOf(state);
+  s.versions = s.versions || {};
+  const k = vKey(kind, name);
+  s.versions[k] = (s.versions[k] || 0) + 1;
+  return s.versions[k];
+}
+
+function claimVersion(state, kind, name, fields) {
+  const cur = getAssetVersion(state, kind, name);
+  if (cur <= 0) return cur;
+  const raw = fields && fields._version;
+  const claimed = Number.parseInt(String(raw === undefined ? '' : raw), 10);
+  if (!Number.isFinite(claimed)) {
+    throw new Error('「' + name + '」当前 _version: ' + cur + '，改之前先 read 一次拿版本号（防止覆盖别处刚写的改动）');
+  }
+  if (claimed !== cur) {
+    throw new Error('版本冲突：「' + name + '」现在是 _version: ' + cur + '，你手里是 ' + claimed + '；重新 read 再看一遍再改');
+  }
+  return cur;
+}
+
+/* --------------------------- 行级编辑（_lines） --------------------------- */
+
+function parseEditRange(value) {
+  const m = String(value || '').match(/^\s*(\d+)\s*(?:-\s*(\d+))?\s*$/);
+  if (!m) return null;
+  const from = Number.parseInt(m[1], 10);
+  const to = m[2] ? Number.parseInt(m[2], 10) : from;
+  if (!(from >= 1) || to < from) return null;
+  return { from, to };
+}
+
+function spliceLines(text, range, newText, mode, after) {
+  const lines = String(text == null ? '' : text).split('\n');
+  const insertLines = String(newText == null ? '' : newText).split('\n');
+  const total = lines.length;
+
+  if (mode === 'replace') {
+    if (range.from > total) throw new Error('_lines 起点 (' + range.from + ') 超过总行数 (' + total + ')，先 read 确认行号');
+    const start = range.from - 1;
+    const end = Math.min(range.to, total);
+    lines.splice(start, end - start, ...insertLines);
+  } else if (mode === 'insert') {
+    if (range.from > total) throw new Error('_lines 起点 (' + range.from + ') 超过总行数 (' + total + ')');
+    const at = range.from - 1 + (after ? 1 : 0); // 默认插在该行之前
+    lines.splice(at, 0, ...insertLines);
+  } else if (mode === 'delete') {
+    if (range.from > total) throw new Error('_lines 起点 (' + range.from + ') 超过总行数 (' + total + ')');
+    const start = range.from - 1;
+    const end = Math.min(range.to, total);
+    lines.splice(start, end - start);
+  }
+  return lines.join('\n');
+}
+
+async function currentAssetText(op, state) {
+  if (op.kind === 'script') {
+    const src = findHelperScriptSource(state, op.name) || findDraftScript(state, op.name);
+    if (!src) throw new Error('找不到脚本「' + op.name + '」，新建用 upsert');
+    return src.content;
+  }
+  if (op.kind === 'character') {
+    const src = readCharacterSource(state, op.name);
+    if (!src) throw new Error('角色卡字段「' + op.name + '」还有内容，先 upsert 建再改');
+    return src.content;
+  }
+  if (op.kind === 'worldinfo') {
+    const book = resolveBookName(state);
+    const data = await readBook(book);
+    const entries = (data && data.entries) || {};
+    const hit = Object.keys(entries).map((k) => entries[k]).find((e) => e && (e.comment === op.name || e.name === op.name));
+    if (!hit) throw new Error('世界书《' + book + '》里找不到条目「' + op.name + '」');
+    return String(hit.content || '');
+  }
+  throw new Error(op.kind + ' 不支持行级编辑');
+}
+
+async function lineEdit(op, state) {
+  const fields = op.fields || {};
+  const mode = op.action === 'append' ? 'append' : op.action;
+  const range = mode === 'append' ? null : parseEditRange(fields._lines);
+  if (mode !== 'append' && !range) throw new Error('_lines 要写成 "12-20" 或 "12"，且 start >= 1');
+
+  const holderPosition = String(fields._position || fields.position || 'before').toLowerCase();
+  const text = await currentAssetText(op, state);
+
+  if (mode !== 'append') claimVersion(state, op.kind, op.name, fields);
+
+  const next = mode === 'append'
+    ? (String(text || '').replace(/\s+$/, '') + '\n' + String(fields.content || '')).trim()
+    : spliceLines(text, range, fields.content, mode, mode === 'insert' && holderPosition === 'after');
+
+  if (op.kind === 'script') {
+    assertScriptSyntax(next, op.name);
+  }
+
+  let undo = null;
+  let where = '';
+  let version = 0;
+  if (op.kind === 'script') {
+    const r = await upsertScript(state, { action: 'upsert', kind: 'script', name: op.name, fields: { content: next } });
+    undo = r.undo;
+    where = r.message;
+    version = getAssetVersion(state, 'script', op.name);
+  } else if (op.kind === 'character') {
+    const r = await upsertCharacter(state, { action: 'upsert', kind: 'character', name: op.name, fields: { content: next } });
+    undo = r.undo;
+    where = r.message;
+    version = getAssetVersion(state, 'character', op.name);
+  } else if (op.kind === 'worldinfo') {
+    const book = resolveBookName(state);
+    const data = await readBook(book);
+    const entries = Object.assign({}, data.entries);
+    const key = Object.keys(entries).find((k) => entries[k] && (entries[k].comment === op.name || entries[k].name === op.name));
+    const prev = entries[key];
+    entries[key] = Object.assign({}, prev, { content: next });
+    await writeBook(book, { entries });
+    undo = async () => {
+      const now = await readBook(book);
+      const cur = Object.assign({}, now.entries);
+      cur[key] = prev;
+      await writeBook(book, { entries: cur });
+    };
+    where = '世界书条目「' + op.name + '」已改（' + book + '）';
+  }
+
+  if (!version) version = bumpAssetVersion(state, op.kind, op.name);
+  const total = next.split('\n').length;
+  return {
+    ok: true,
+    message: where + '｜' + (mode === 'append' ? '追加' : mode === 'insert' ? '插入' : mode === 'delete' ? '删行' : '替换') + '完成，现在共 ' + total + ' 行｜_version: ' + version,
+    undo,
+  };
+}
+
+/* ------------------------- 计划 / 待办 / 向用户提问 ------------------------- */
+
+function cleanList(text) {
+  return String(text || '').split('\n')
+    .map((x) => x.replace(/^\s*(?:_?[A-Za-z_]+|任务)\s*:\s*/, '').trim())
+    .map((x) => x.replace(/^\s*(?:-|•|\d+[.、)])\s*/, '').trim())
+    .filter(Boolean);
+}
+
+function executePlan(state, op) {
+  const holder = sessionOf(state);
+  const f = op.fields || {};
+  const before = holder.plan ? JSON.parse(JSON.stringify(holder.plan)) : null;
+  const bodyText = (op.body || []).filter((x) => String(x || '').trim()).join('\n');
+  const raw = bodyText || f.content || f._task || '';
+  const items = cleanList(raw).map((x, i) => ({ id: i + 1, text: x, status: 'pending' }));
+  if (!items.length) throw new Error('plan 里没读到步骤');
+  holder.plan = items;
+  return {
+    ok: true,
+    message: '计划已更新，共 ' + items.length + ' 步：\n' + items.map((x) => x.id + '. ' + x.text).join('\n'),
+    undo: async () => { holder.plan = before; },
+  };
+}
+
+function executeTodo(state, op) {
+  const holder = sessionOf(state);
+  const f = op.fields || {};
+  const task = String(f._task || op.name || '').trim();
+  if (!task) throw new Error('todo 缺少任务名');
+  const status = String(f._status || 'doing').toLowerCase();
+  const valid = ['pending', 'doing', 'done', 'blocked'];
+  if (!valid.includes(status)) throw new Error('_status 只能是 pending / doing / done / blocked');
+  holder.todos = holder.todos || [];
+  const before = JSON.parse(JSON.stringify(holder.todos));
+  let hit = holder.todos.find((t) => t.text === task);
+  if (!hit) {
+    hit = { id: holder.todos.length + 1, text: task, status: 'pending' };
+    holder.todos.push(hit);
+  }
+  hit.status = status;
+  const marks = { pending: '☐', doing: '◐', done: '☑', blocked: '⚠' };
+  return {
+    ok: true,
+    message: '待办「' + task + '」→ ' + marks[status] + ' ' + status + '（共 ' + holder.todos.length + ' 条）',
+    undo: async () => { holder.todos = before; },
+  };
+}
+
+function executeAsk(state, op) {
+  const holder = sessionOf(state);
+  const f = op.fields || {};
+  const question = String(f._question || f.content || '').trim();
+  if (!question) throw new Error('ask 缺少 _question');
+  const options = String(f._options || '')
+    .split(/[|｜;；\n]/)
+    .map((x) => x.trim())
+    .filter(Boolean);
+  holder.pendingAsk = { question, options };
+  return {
+    ok: true,
+    message: '已向用户提问，等回答：' + question + (options.length ? '（选项：' + options.join(' / ') + '）' : ''),
+    ask: holder.pendingAsk,
+  };
+}
+
+/* -------------------- 语法体检（坏脚本不落库） -------------------- */
+
+function assertScriptSyntax(content, name) {
+  const text = String(content || '').trim();
+  if (!text) return;
+  try {
+    // 酒馆脚本按函数体执行，这里等价校一遍语法
+    new Function(text);
+  } catch (err) {
+    throw new Error('脚本「' + name + '」语法没过（' + (err.message || err) + '），这次改动已撤销，改完再写');
+  }
+}
+
 /* -------------------- 只读工具：read / search -------------------- */
 
 const MAX_READ_LINES = 60;
@@ -770,9 +1013,10 @@ export async function readAsset(op, state) {
   }
   if (!src) throw new Error('找不到 ' + op.kind + '「' + op.name + '」（先用 ::: search 找名字）');
   const res = withLineNumbers(src.content, range);
+  const version = getAssetVersion(state, op.kind, op.name);
   return {
     ok: true,
-    message: '读取 ' + src.from + '「' + op.name + '」共 ' + res.total + ' 行，显示 ' + (res.to ? res.from + '-' + res.to : '无') + ' 行：\n' + res.text + (res.more || ''),
+    message: '读取 ' + src.from + '「' + op.name + '」共 ' + res.total + ' 行，显示 ' + (res.to ? res.from + '-' + res.to : '无') + ' 行｜_version: ' + version + '：\n' + res.text + (res.more || ''),
   };
 }
 
@@ -887,6 +1131,13 @@ function executeGoal(state, op) {
 export async function executeOp(op, state) {
   const action = op.action;
   if (action === 'read' || action === 'search') return readAsset(op, state);
+  if (op.kind === 'plan') return executePlan(state, op);
+  if (op.kind === 'todo') return executeTodo(state, op);
+  if (op.kind === 'ask') return executeAsk(state, op);
+  if (['replace', 'insert', 'append'].includes(action)) return lineEdit(op, state);
+  if (action === 'delete' && op.fields && op.fields._lines && ['script', 'worldinfo', 'character'].includes(op.kind)) {
+    return lineEdit(op, state);
+  }
   switch (op.kind) {
     case 'goal':
       return executeGoal(state, op);

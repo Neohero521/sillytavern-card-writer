@@ -20,7 +20,7 @@
  * 兼容：散装 ```javascript 代码块不会被当脚本执行，只提示用户改格式。
  */
 
-const HEAD = /^\s*:::\s*(upsert|delete|patch|remove|read|search)\s+([A-Za-z_]+)\s*(?::\s*(.+?))?\s*$/;
+const HEAD = /^\s*:::\s*(upsert|delete|patch|remove|read|search|replace|insert|append|plan|todo|ask)\s*(?:\s+([A-Za-z_\u4e00-\u9fff]+))?\s*(?::\s*(.*?))?\s*$/;
 
 export const KIND_ALIAS = {
   char: 'character', card: 'character', character: 'character',
@@ -29,10 +29,13 @@ export const KIND_ALIAS = {
   script: 'script', scripts: 'script', js: 'script',
   vars: 'vars', variable: 'vars', mvu: 'vars',
   goal: 'goal', objective: 'goal',
+  plan: 'plan', 计划: 'plan',
+  todo: 'todo', task: 'todo', 待办: 'todo',
+  ask: 'ask', ask_user: 'ask', question: 'ask', 提问: 'ask',
   avatar: 'avatar', 头像: 'avatar', visual: 'avatar', image: 'avatar', avatar_prompt: 'avatar',
 };
 
-export const KINDS = ['character', 'worldinfo', 'regex', 'script', 'vars', 'avatar', 'goal'];
+export const KINDS = ['character', 'worldinfo', 'regex', 'script', 'vars', 'avatar', 'goal', 'plan', 'todo', 'ask'];
 
 const FIELD_ALIAS = {
   key: 'keys', keyword: 'keys', keywords: 'keys', triggers: 'keys', 触发词: 'keys',
@@ -43,6 +46,14 @@ const FIELD_ALIAS = {
   pos: 'position', 位置: 'position',
   seq: 'order', 顺序: 'order',
   depth_scan: 'scanDepth',
+  lines: '_lines', 行: '_lines', 行号: '_lines',
+  version: '_version', 版本: '_version',
+  search: '_search', 搜索: '_search',
+  action: '_action', 动作: '_action',
+  status: '_status', 状态: '_status',
+  question: '_question', 问题: '_question',
+  options: '_options', 选项: '_options',
+  task: '_task', 任务: '_task',
 };
 
 function dedent(lines) {
@@ -97,7 +108,7 @@ export function parseOps(rawText) {
     const m = lines[i].match(HEAD);
     if (m) {
       if (current) ops.push(finalize(current));
-      const kindRaw = m[2].toLowerCase();
+      const kindRaw = String(m[2] || m[1]).toLowerCase();
       current = {
         action: normalizeAction(m[1].toLowerCase()),
         kind: KIND_ALIAS[kindRaw] || kindRaw,
@@ -124,6 +135,32 @@ export function validateOp(op) {
       return { ok: false, reason: 'read/search 只支持 script / regex / worldinfo / character' };
     }
     if (op.kind !== 'character' && !op.name) return { ok: false, reason: op.action + ' 缺少目标名' };
+    return { ok: true };
+  }
+  if (op.kind === 'plan') {
+    if (!op.fields || (!op.fields.content && !op.fields._task)) return { ok: false, reason: 'plan 缺少 content（一行一步）' };
+    return { ok: true };
+  }
+  if (op.kind === 'todo') {
+    if (!op.name && !(op.fields && (op.fields._task || op.fields.content))) return { ok: false, reason: 'todo 缺少名字（写成 ::: todo:任务名）' };
+    return { ok: true };
+  }
+  if (op.kind === 'ask') {
+    if (!(op.fields && (op.fields._question || op.fields.content))) return { ok: false, reason: 'ask 缺少 _question（要问用户的话）' };
+    return { ok: true };
+  }
+  if (['replace', 'insert', 'append'].includes(op.action)) {
+    if (!['script', 'worldinfo', 'character', 'regex'].includes(op.kind)) {
+      return { ok: false, reason: op.action + ' 只支持 script / worldinfo / character / regex' };
+    }
+    if (!op.name) return { ok: false, reason: op.action + ' 缺少目标名' };
+    if (op.action === 'append') {
+      if (!op.fields.content) return { ok: false, reason: 'append 缺少 content' };
+      return { ok: true };
+    }
+    if (op.kind === 'regex' && op.action === 'replace') return { ok: false, reason: 'regex 不支持行级改，直接 upsert 整条重写' };
+    if (!op.fields._lines) return { ok: false, reason: op.action + ' 缺少 _lines（先 read 看行号，例如 _lines: 12-20）' };
+    if (!op.fields.content) return { ok: false, reason: op.action + ' 缺少 content' };
     return { ok: true };
   }
   if (!KINDS.includes(op.kind)) return { ok: false, reason: '未知类型 ' + op.kind + '（只支持 character / worldinfo / regex / script / vars）' };

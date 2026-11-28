@@ -2,7 +2,7 @@
 
 写在酒馆里的 AI 写卡 Agent：一句需求进去，角色卡字段、世界书条目、正则、脚本各自落到酒馆真正的位置，而不是先攒一堆 JSON 再手动粘贴。
 
-> 版本 **2.4.0**，完全重写。旧 v329 单文件版留作归档，不再从这个仓库加载。
+> 版本 **2.5.0**，完全重写。旧 v329 单文件版留作归档，不再从这个仓库加载。
 
 ## 安装
 
@@ -41,6 +41,44 @@ git clone https://github.com/Neohero521/sillytavern-card-writer.git \
 - 悬浮球 42px，贴右下角，避让手机底部操作条（`env(safe-area-inset-bottom)`）
 - 窗口缩放或横竖屏切换时坐标自动夹回视口，不会飘到屏幕外
 - 三个 tab 单列显示，不再并排挤成一条线
+
+## Agent 内核（v2.5）
+
+不是「一次生成一堆 JSON」，而是按 DSH 那类 Agent 跑法：每步都能读现状、改一处、自检、回滚。
+
+**工具清单**
+
+```
+::: read script:状态栏
+_lines: 12-40
+
+::: replace script:状态栏
+_version: 3
+_lines: 12-20
+content: |
+  替换这几行
+
+::: insert script:状态栏
+_version: 3
+_lines: 20
+_position: after
+
+::: delete script:状态栏
+_version: 3
+_lines: 30-34
+
+::: append script:状态栏
+content: |
+  接在末尾
+```
+
+- **版本 CAS**：每次写入版本 +1，read 会回 `_version`；改已有内容不报版本、或版本对不上，直接「版本冲突」，逼模型重新读，避免拿陈旧内容整段覆盖
+- **行级编辑**：`_lines: a-b` 只动那几行，append/insert 不改别处
+- **语法体检**：脚本 `new Function()` 过一遍、正则 `new RegExp()` 过一遍，不过就当场退回，不落进脚本库/正则扩展
+- **重复提醒**：同一操作连续第 3/5/8 次会在执行结果里警告，第 8 次直接跳过
+- **计划/待办**：`::: plan:` 一行一步，`::: todo:步骤名` + `_status: doing|done`，右栏实时显示
+- **向用户提问**：`::: ask:问题` + `_options: A|B`，Agent 停下等你点选项，点完继续跑
+- **楼层快照**：每轮结束自动存一层（最多 12 层），点「楼层」回到当时，不用整份存档回滚
 
 ## 只读工具与目标
 

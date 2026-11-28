@@ -127,5 +127,9 @@ export function emptySession(id, name) {
     draft: emptyDraft(),
     scripts: [],
     vars: {},
+    versions: {},
+    plan: [],
+    todos: [],
+    floors: [],
   };
 }

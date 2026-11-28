@@ -71,6 +71,16 @@ function renderMessage(msg) {
   if (role === 'system') {
     return '<details class="cw-msg cw-msg-system"><summary>系统 · 执行结果</summary><pre>' + escapeHtml(msg.content) + '</pre></details>';
   }
+  if (role === 'ask') {
+    const ask = msg.ask || { question: msg.content, options: [] };
+    const opts = (ask.options || []).map((o) => '<button class="cw-btn cw-ask-opt" data-ask="' + escapeHtml(o) + '">' + escapeHtml(o) + '</button>').join('');
+    return [
+      '<div class="cw-msg cw-msg-ask">',
+      '  <div class="cw-ask-q">' + escapeHtml(ask.question || msg.content) + '</div>',
+      opts ? '<div class="cw-ask-opts">' + opts + '<button class="cw-btn cw-ask-opt cw-ask-custom" data-ask="__custom">自己说</button></div>' : '',
+      '</div>',
+    ].join('');
+  }
 
   const ops = parseOps(msg.content);
   const { prose } = splitOps(msg.content);
@@ -92,6 +102,11 @@ export function renderChat(container, messages) {
       '  <div class="cw-empty-icon">✎</div>',
       '  <div class="cw-empty-title">从一句话开始</div>',
       '  <div class="cw-empty-desc">说清想要的角色和世界观，Agent 会自己拆步骤、写字段、建世界书条目，每一轮的执行结果都会回灌给它。</div>',
+      '  <div class="cw-empty-examples">',
+      '    <button class="cw-chip cw-example" data-example="做一个冷面药剂师女主，性格克制，带 3 条世界观条目和一条隐藏思考的正则">冷面药剂师 + 3 条世界观</button>',
+      '    <button class="cw-chip cw-example" data-example="按 MVU 规范建一张带变量系统的卡：五件套世界书 + 状态栏脚本，变量用中文">MVU 五件套</button>',
+      '    <button class="cw-chip cw-example" data-example="把这张卡的描述改得更克制一些，先读原文再动，只改语气不要改设定">改语气（先读再改）</button>',
+      '  </div>',
       '</div>',
     ].join('');
     return;
@@ -118,6 +133,19 @@ export function renderPreview(container, data, opts) {
       '</div>',
     ].join('');
   }).join('');
+
+  const plan = data.plan || [];
+  const todos = data.todos || [];
+  const planBlock = (plan.length || todos.length) ? [
+    '<div class="cw-preview-sec">',
+    '  <div class="cw-preview-sec-head">计划 / 待办</div>',
+    plan.length ? '<ol class="cw-plan">' + plan.map((p) => '<li>' + escapeHtml(p.text) + '</li>').join('') + '</ol>' : '',
+    todos.length ? '<div class="cw-todos">' + todos.map((t) => {
+      const mark = { pending: '☐', doing: '◐', done: '☑', blocked: '⚠' }[t.status] || '☐';
+      return '<div class="cw-todo cw-todo-' + escapeHtml(t.status) + '"><span>' + mark + '</span>' + escapeHtml(t.text) + '</div>';
+    }).join('') + '</div>' : '',
+    '</div>',
+  ].join('') : '';
 
   const avatarPrompt = draft.avatar_prompt || '';
   const avatarBlock = [
@@ -162,7 +190,7 @@ export function renderPreview(container, data, opts) {
     '</div>',
   ].join('');
 
-  container.innerHTML = '<div class="cw-preview-inner">' + rows + avatarBlock + metaBlock + changeBlock + actions + '</div>';
+  container.innerHTML = '<div class="cw-preview-inner">' + rows + avatarBlock + planBlock + metaBlock + changeBlock + actions + '</div>';
 
   container.querySelectorAll('[data-pv]').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -209,5 +237,32 @@ export function renderSessions(container, data, opts) {
       e.stopPropagation();
       if (opts.onDeleteSession) opts.onDeleteSession(btn.dataset.del);
     });
+  });
+}
+
+
+/* ------------------------------ 楼层快照 ------------------------------ */
+export function renderFloors(container, data, opts) {
+  const floors = (data && data.floors) || [];
+  if (!floors.length) {
+    container.innerHTML = '<div class="cw-slots-head">楼层快照</div><div class="cw-muted">每轮对话结束自动存一层，最多留 12 层</div>';
+    return;
+  }
+  const items = floors.map((f, idx) => {
+    const time = new Date(f.ts || Date.now());
+    const stamp = String(time.getHours()).padStart(2, '0') + ':' + String(time.getMinutes()).padStart(2, '0');
+    const ver = (f.data && f.data.versions) ? Object.keys(f.data.versions).length : 0;
+    return [
+      '<div class="cw-slot' + (idx === 0 ? ' cw-slot-active' : '') + '">',
+      '  <button class="cw-slot-main" data-floor="' + escapeHtml(f.id) + '">',
+      '    <b>' + escapeHtml(f.label || '未命名') + '</b><span>' + stamp + ' · ' + ((f.data && f.data.history) || []).length + ' 条 · ' + ver + ' 个版本</span>',
+      '  </button>',
+      '</div>',
+    ].join('');
+  }).join('');
+  container.innerHTML = '<div class="cw-slots-head">楼层快照<span class="cw-slots-tip">点一层回到当时</span></div>' + items;
+
+  container.querySelectorAll('[data-floor]').forEach((btn) => {
+    btn.addEventListener('click', () => { if (opts && opts.onLoadFloor) opts.onLoadFloor(btn.dataset.floor); });
   });
 }
