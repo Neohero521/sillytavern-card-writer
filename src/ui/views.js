@@ -218,7 +218,7 @@ export function renderPreview(container, data, opts) {
     '<div class="cw-preview-sec">',
     '  <div class="cw-preview-sec-head">资源</div>',
     '  <div class="cw-meta-row"><span>世界书</span><b>' + escapeHtml(resources.book || '未定') + '</b></div>',
-    '  <div class="cw-meta-row"><span>正则</span><b>' + ((resources.regex || []).length) + ' 条（卡内）</b></div>',
+    '  <div class="cw-meta-row"><span>正则</span><b>' + ((resources.regex || []).length) + ' 条（' + ((resources.mvu && resources.mvu.scope === 'global') ? '全局' : '卡内') + '）</b></div>',
     (resources.mvu ? '  <div class="cw-meta-row"><span>MVU 资产</span><b>' + resources.mvu.entries + ' 条目 · ' + resources.mvu.regex + ' 正则 · 1 脚本</b></div>' : ''),
     '  <div class="cw-meta-row"><span>脚本草稿</span><b>' + (scripts.length ? escapeHtml(scripts.map((s) => s.name).join('、')) : '无') + '</b></div>',
     '  <div class="cw-meta-row"><span>脚本库</span><b>' + ((resources.helperScripts || []).length ? escapeHtml(resources.helperScripts.join('、')) : (resources.helperAvailable ? '空' : '未装酒馆助手')) + '</b></div>',
