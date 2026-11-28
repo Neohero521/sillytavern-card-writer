@@ -185,6 +185,8 @@ export function renderPreview(container, data, opts) {
     '  <button class="cw-btn" data-pv="exportPng">导出 PNG</button>',
     '  <button class="cw-btn" data-act="import">导入卡</button>',
     '  <button class="cw-btn" data-act="avatar">设头像</button>',
+    '  <button class="cw-btn" data-pv="mvu">MVU 八件套</button>',
+    '  <button class="cw-btn" data-pv="rxcheck">正则体检</button>',
     '  <input type="file" id="cw-file" accept=".json,.png,application/json,image/png" hidden>',
     '  <input type="file" id="cw-avatar" accept="image/png,image/jpeg,image/webp" hidden>',
     '</div>',
@@ -200,6 +202,8 @@ export function renderPreview(container, data, opts) {
       if (act === 'export' && opts.onExport) opts.onExport();
       if (act === 'exportPng' && opts.onExportPng) opts.onExportPng();
       if (act === 'copyAvatar' && opts.onCopyAvatar) opts.onCopyAvatar(avatarPrompt);
+      if (act === 'mvu' && opts.onMvu) opts.onMvu();
+      if (act === 'rxcheck' && opts.onRegexCheck) opts.onRegexCheck();
     });
   });
 }

@@ -139,10 +139,13 @@ export const SECTIONS = [
     id: 'mvu', group: '专项规范', title: 'MVU 变量与状态栏', weight: 2,
     desc: '要生成变量系统/状态栏时才开，平时关掉省 token。',
     build: () => [
-      '需要变量系统时（存档、好感度、时间、物品栏），用 ::: upsert vars:变量清单 交付，content 写 JSON 对象，键名用英文小写下划线，值给初始值。',
-      '变量只能通过酒馆助手（MVU）读写，不要写成 {{getvar}} 这类未定义的宏；输出给用户看的模板里用 {{变量名}} 占位，交给 MVU 注入。',
-      '状态栏属于「脚本」：用 ::: upsert script:状态栏 交付，脚本里用 getAllVariables() + eventOn(Mvu.events.VARIABLE_UPDATE_ENDED) 驱动刷新，不要 setInterval 轮询。',
-      '变量值不要包 XML / YAML 外壳，直接 JSON；中文内容保留中文，不要转拼音。',
+      'MVU 八件套分工：固定层（变量列表、变量输出格式、输出格式强调、占位符提醒、6 条固定正则）由面板「MVU 八件套」按钮铺好，你不要重复输出；你负责第 1 条变量结构脚本、第 2 条初始变量内容、第 3 条更新规则细节、第 8 条状态栏 HTML。',
+      '第 1 条：::: upsert script:[InitVar]变量结构 交付，zod schema，字段必须与第 2 条 YAML 键名、第 3 条规则一一对应；只读字段用 _ 前缀，派生字段用 $ 前缀。',
+      '第 2 条：::: upsert worldinfo:[InitVar]初始变量 交付，内容直接就是 YAML（不要包 XML / 代码块），constant、position=before_char、order=100；键名与 schema 对应，初始值给合理默认。',
+      '第 3 条：::: upsert worldinfo:[mvu_update]变量更新规则 交付，YAML；每个变量写 check（何时变、变多少、上限），可验证、互斥，数值标明 range。',
+      '第 8 条：::: upsert regex:[美化]MVU状态栏 交付，replace 写完整 HTML（含 <style>），数据来自 {{format_message_variable::stat_data}}；不要用 setInterval 轮询，渲染走酒馆正则。',
+      '占位符规则：每次回复最后一行必须是 <StatusPlaceHolderImpl/>，正文与变量更新块都在它之前；不要把占位符写进 first_mes。',
+      '变量内容中文，不要包 XML / YAML 外壳以外的多余包装；给用户看的模板里用 {{变量名}} 占位，交给 MVU 注入。',
     ].join('\n'),
   },
   {

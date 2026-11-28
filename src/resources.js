@@ -3,6 +3,11 @@
  * 全部走酒馆原生存储与接口，不自己维护"影子文件"。
  */
 import { getCtx, getHeaders, postJson, getJson, saveSettings, uuid, toast } from './st.js';
+import {
+  MVU_ENTRY_META, initVarContent, updateRuleContent, varListContent,
+  varOutputFormatContent, varOutputEmphasisContent, statusPlaceholderContent,
+  fixedRegexes, guessCharNames, defaultStatusBarHtml,
+} from './mvu.js';
 
 /* ------------------------------ 世界书 ------------------------------ */
 
@@ -93,7 +98,7 @@ function buildEntry(uid, name, fields) {
     addMemo: true,
     order: toInt(fields.order, 100),
     position,
-    disable: false,
+    disable: !toBool(fields.enabled, true),
     excludeRecursion: toBool(fields.excludeRecursion, false),
     preventRecursion: toBool(fields.preventRecursion, false),
     delayUntilRecursion: false,
@@ -209,8 +214,12 @@ async function upsertRegex(state, op) {
     throw new Error('正则「' + op.name + '」编译不过（' + (err.message || err) + '），这次没写进酒馆');
   }
 
+  const list = getRegexList();
+  const idx = list.findIndex((r) => String(r.scriptName || '').trim() === op.name);
+  const prev = idx >= 0 ? list[idx] : null;
+
   const item = Object.assign({
-    id: prev ? prev.id : uuid(),
+    id: prev ? prev.id : (op.fields.id || uuid()),
     scriptName: op.name,
     findRegex: buildFindRegex(op.fields),
     replaceString: String(op.fields.replace || ''),
@@ -221,8 +230,8 @@ async function upsertRegex(state, op) {
     promptOnly: toBool(op.fields.promptOnly, false),
     runOnEdit: toBool(op.fields.runOnEdit, false),
     substituteRegex: toInt(op.fields.substituteRegex, 0),
-    minDepth: null,
-    maxDepth: null,
+    minDepth: op.fields.minDepth === undefined ? null : toInt(op.fields.minDepth, null),
+    maxDepth: op.fields.maxDepth === undefined ? null : toInt(op.fields.maxDepth, null),
   }, prev ? { id: prev.id } : {});
 
   if (idx >= 0) list[idx] = item;
@@ -1189,3 +1198,81 @@ export function describeResources(state) {
 }
 
 export { resolveBookName };
+
+
+/* ------------------------------ MVU 八件套 ------------------------------ */
+
+export async function ensureMvuAssets(state) {
+  const names = guessCharNames(state);
+  const entries = [
+    ['[InitVar]初始变量', initVarContent(names)],
+    ['[mvu_update]变量更新规则', updateRuleContent(names)],
+    ['变量列表', varListContent()],
+    ['[mvu_update]变量输出格式', varOutputFormatContent()],
+    ['[mvu_update]变量输出格式强调', varOutputEmphasisContent()],
+    ['<状态栏>占位符提醒', statusPlaceholderContent()],
+  ];
+
+  const already = {};
+  const book = resolveBookName(state);
+  const data = await readBook(book).catch(() => ({ entries: {} }));
+  Object.keys(data.entries || {}).forEach((k) => { already[(data.entries[k].comment || '').trim()] = true; });
+
+  const undos = [];
+  const created = [];
+  for (const [name, content] of entries) {
+    const meta = MVU_ENTRY_META[name] || {};
+    const r = await upsertWorldInfo(state, {
+      action: 'upsert', kind: 'worldinfo', name,
+      fields: Object.assign({}, meta, { content }),
+    });
+    if (!already[name]) created.push(name);
+    undos.push(r.undo);
+  }
+
+  for (const rx of fixedRegexes(defaultStatusBarHtml())) {
+    const r = await upsertRegex(state, {
+      action: 'upsert', kind: 'regex', name: rx.name,
+      fields: {
+        find: rx.find, replace: rx.replace, flags: rx.flags, placement: rx.placement,
+        promptOnly: rx.promptOnly, markdownOnly: rx.markdownOnly, runOnEdit: rx.runOnEdit,
+        minDepth: rx.minDepth, id: rx.id,
+      },
+    });
+    undos.push(r.undo);
+  }
+
+  return {
+    ok: true,
+    message: 'MVU 固定层已就位：6 条世界书（' + (created.length ? '新建 ' + created.join('、') : '全部已存在，已刷新模板') + '）+ 4 条固定正则；第 1 条变量结构脚本、第 2 条变量内容、第 3 条规则细节、第 8 条状态栏 HTML 让模型按卡写。',
+    undo: async () => { for (let i = undos.length - 1; i >= 0; i -= 1) { try { await undos[i](); } catch (_) { /* ignore */ } } },
+  };
+}
+
+/* ------------------------------ 正则体检 ------------------------------ */
+
+function compileFindRegex(raw) {
+  const text = String(raw || '').trim();
+  if (!text) throw new Error('find 为空');
+  if (text.startsWith('/') && text.lastIndexOf('/') > 0) {
+    const last = text.lastIndexOf('/');
+    return new RegExp(text.slice(1, last), text.slice(last + 1));
+  }
+  return new RegExp(text, 'g');
+}
+
+export function inspectRegexes() {
+  const list = getRegexList();
+  const issues = [];
+  const names = {};
+  list.forEach((r) => {
+    const name = String(r.scriptName || '').trim() || '未命名';
+    names[name] = (names[name] || 0) + 1;
+    try { compileFindRegex(r.findRegex); } catch (err) {
+      issues.push('「' + name + '」编译失败：' + (err.message || err));
+    }
+    if (!Array.isArray(r.placement) || !r.placement.length) issues.push('「' + name + '」没有生效位置');
+  });
+  Object.keys(names).forEach((n) => { if (names[n] > 1) issues.push('「' + n + '」同名出现 ' + names[n] + ' 次'); });
+  return issues;
+}

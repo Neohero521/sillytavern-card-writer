@@ -9,6 +9,7 @@ import { executeOps, buildObservation, isFinished, ChangeSet } from './agent.js'
 import {
   describeResources, resolveBookName, buildCardSpec, saveCharacterToTavern,
   downloadJson, importCardFile, exportPng, uploadAvatar,
+  ensureMvuAssets, inspectRegexes, getRegexList,
 } from './resources.js';
 import { createShell } from './ui/shell.js';
 
@@ -280,6 +281,21 @@ export async function boot({ base, version }) {
       if (!name) { toast('warning', '先有卡名再导出 PNG'); return; }
       try { await exportPng(name); toast('success', '已导出 PNG 卡'); }
       catch (err) { toast('error', err.message || '导出失败，先建卡再试'); }
+    },
+    onMvu: async () => {
+      try {
+        const r = await ensureMvuAssets(app.state());
+        await persist();
+        refresh();
+        toast('success', r.message);
+      } catch (err) {
+        toast('error', 'MVU 写入失败：' + (err.message || err));
+      }
+    },
+    onRegexCheck: () => {
+      const issues = inspectRegexes();
+      if (!issues.length) toast('success', '正则体检通过：' + (getRegexList() || []).length + ' 条都能编译');
+      else toast('warning', '正则体检发现 ' + issues.length + ' 处问题：' + issues.slice(0, 6).join('；'));
     },
     onImportCard: async (file) => {
       if (!file) return;
