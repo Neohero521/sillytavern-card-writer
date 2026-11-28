@@ -257,6 +257,53 @@ export function fixedRegexes(statusBarHtml) {
   ];
 }
 
+
+/** 变量结构脚本：按 InitVar 的顶层角色/世界结构生成 zod 4 Schema，缺脚本时由写卡器兜底 */
+export const MVU_SCHEMA_SCRIPT_NAME = '[InitVar]变量结构';
+
+function jsKey(name) {
+  const n = String(name || '').trim();
+  if (!n) return '';
+  return /^[A-Za-z_$][A-Za-z0-9_$]*$/.test(n) ? n : JSON.stringify(n);
+}
+
+export function buildMvuSchemaScript(charNames) {
+  const names = (charNames || []).filter(Boolean);
+  if (!names.includes('主角')) names.push('主角');
+  const charBlocks = names.map((name) => [
+    '  ' + jsKey(name) + ': z.object({',
+    '    好感度: z.coerce.number().transform(v => _.clamp(v, 0, 100)),',
+    '    心情: z.string(),',
+    '    物品: z.array(z.string()),',
+    '    衣着: z.object({',
+    '      上衣: z.string(),',
+    '      下装: z.string(),',
+    '    }),',
+    '    _关系阶段: z.string(),',
+    '  }),',
+  ].join('\n')).join('\n');
+  return [
+    "import { registerMvuSchema } from 'https://testingcf.jsdelivr.net/gh/StageDog/tavern_resource/dist/util/mvu_zod.js';",
+    '',
+    'export const Schema = z.object({',
+    charBlocks,
+    '  世界: z.object({',
+    '    日期: z.string(),',
+    '    时间: z.string(),',
+    "    天气: z.enum(['晴', '多云', '雨', '暴雨', '雪']),",
+    '  }),',
+    '  $成就: z.object({',
+    '    知彼知己: z.boolean(),',
+    '    初露锋芒: z.boolean(),',
+    '    慷慨之举: z.boolean(),',
+    '  }),',
+    '});',
+    '',
+    '$(() => { registerMvuSchema(Schema); });',
+    '',
+  ].join('\n');
+}
+
 /** 从卡里猜角色名：InitVar 顶层键 > 卡名 */
 export function guessCharNames(state) {
   const names = [];

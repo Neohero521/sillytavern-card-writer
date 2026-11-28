@@ -7,6 +7,7 @@ import {
   MVU_ENTRY_META, initVarContent, updateRuleContent, varListContent,
   varOutputFormatContent, varOutputEmphasisContent, statusPlaceholderContent,
   fixedRegexes, guessCharNames, defaultStatusBarHtml,
+  MVU_SCHEMA_SCRIPT_NAME, buildMvuSchemaScript,
 } from './mvu.js';
 
 /* ------------------------------ 世界书 ------------------------------ */
@@ -77,6 +78,11 @@ export async function writeBook(name, data) {
 function resolveBookName(state) {
   const explicit = (state.settings && state.settings.bookName) || '';
   if (explicit) return explicit;
+  const boundWorld = (state.draft && state.draft.world) || '';
+  if (boundWorld) return boundWorld;
+  const ch = characterForState(state);
+  const chWorld = (ch && ch.data && ch.data.extensions && ch.data.extensions.world) || (ch && (ch.world || (ch.data && ch.data.world))) || '';
+  if (chWorld) return chWorld;
   const cardName = (state.draft && state.draft.name) || '';
   const charName = state.charName || '';
   return cardName || (charName ? charName + '·扩展' : '写卡器世界书');
@@ -184,6 +190,55 @@ export function getRegexList() {
   return (ext && Array.isArray(ext.regex)) ? ext.regex : [];
 }
 
+/** 卡内正则工作区：默认写进角色扩展，不再污染全局正则 */
+export function getScopedRegexList(state) {
+  if (!state) return [];
+  if (!Array.isArray(state.regexes)) state.regexes = [];
+  return state.regexes;
+}
+
+/** 当前角色（用于把卡内正则/脚本落到已经建好的卡） */
+function currentCharacter() {
+  const ctx = getCtx();
+  return (ctx && ctx.characters && ctx.characters[ctx.characterId]) || null;
+}
+
+function characterForState(state) {
+  const ctx = getCtx();
+  const ch = currentCharacter();
+  const built = state && state.avatar;
+  if (built && ctx && ctx.characters) {
+    const hit = ctx.characters.find((c) => c && c.avatar === built);
+    if (hit) return hit;
+  }
+  if (ch && state && state.draft && state.draft.name && ch.name === state.draft.name) return ch;
+  return null;
+}
+
+async function persistScopedRegexes(state) {
+  const list = getScopedRegexList(state);
+  const ch = characterForState(state);
+  if (!ch || !ch.avatar) return { applied: false, reason: '还没有建卡，正则已存在草稿，建卡时随卡写入' };
+  try {
+    await postJson('/api/characters/merge-attributes', {
+      avatar: ch.avatar,
+      data: { extensions: { regex_scripts: list } },
+    });
+    const ctx = getCtx();
+    const ext = ctx && ctx.extensionSettings;
+    if (ext) {
+      if (!Array.isArray(ext.character_allowed_regex)) ext.character_allowed_regex = [];
+      if (!ext.character_allowed_regex.includes(ch.avatar)) {
+        ext.character_allowed_regex.push(ch.avatar);
+        saveSettings();
+      }
+    }
+    return { applied: true, avatar: ch.avatar };
+  } catch (err) {
+    return { applied: false, reason: '写角色扩展失败：' + (err.message || err) };
+  }
+}
+
 function buildFindRegex(fields) {
   const find = String(fields.find || '').trim();
   const flags = String(fields.flags || 'g').replace(/[^gimsuy]/g, '') || 'g';
@@ -200,7 +255,6 @@ function parsePlacement(fields) {
 }
 
 async function upsertRegex(state, op) {
-  const ext = getCtx();
   const findRaw = String(op.fields.find || '').trim();
   const flags = String(op.fields.flags || 'g').replace(/[^gimsuy]/g, '') || 'g';
   try {
@@ -214,9 +268,10 @@ async function upsertRegex(state, op) {
     throw new Error('正则「' + op.name + '」编译不过（' + (err.message || err) + '），这次没写进酒馆');
   }
 
-  const list = getRegexList();
+  const scope = (state.settings && state.settings.regexScope) === 'global' ? 'global' : 'character';
+  const list = scope === 'global' ? getRegexList() : getScopedRegexList(state);
   const idx = list.findIndex((r) => String(r.scriptName || '').trim() === op.name);
-  const prev = idx >= 0 ? list[idx] : null;
+  const prev = idx >= 0 ? JSON.parse(JSON.stringify(list[idx])) : null;
 
   const item = Object.assign({
     id: prev ? prev.id : (op.fields.id || uuid()),
@@ -236,30 +291,48 @@ async function upsertRegex(state, op) {
 
   if (idx >= 0) list[idx] = item;
   else list.push(item);
-  if (ext && ext.extensionSettings) saveSettings();
+
+  let applied = { applied: false };
+  if (scope === 'global') saveSettings();
+  else applied = await persistScopedRegexes(state);
 
   return {
     ok: true,
-    message: (prev ? '已更新' : '已新建') + '正则「' + op.name + '」',
+    message: (prev ? '已更新' : '已新建') + '正则「' + op.name + '」'
+      + (scope === 'character'
+        ? (applied.applied ? '（卡内，已写入角色扩展）' : '（卡内，' + (applied.reason || '建卡时随卡写入') + '）')
+        : '（全局）'),
     undo: async () => {
-      const now = getRegexList();
+      const now = scope === 'global' ? getRegexList() : getScopedRegexList(state);
       const at = now.findIndex((r) => String(r.scriptName || '').trim() === op.name);
       if (prev) { if (at >= 0) now[at] = prev; }
       else if (at >= 0) now.splice(at, 1);
-      saveSettings();
+      if (scope === 'global') saveSettings();
+      else await persistScopedRegexes(state);
     },
   };
 }
 
 async function deleteRegex(state, op) {
-  const list = getRegexList();
+  const scope = (state.settings && state.settings.regexScope) === 'global' ? 'global' : 'character';
+  const list = scope === 'global' ? getRegexList() : getScopedRegexList(state);
   const idx = list.findIndex((r) => String(r.scriptName || '').trim() === op.name);
   if (idx < 0) throw new Error('找不到正则「' + op.name + '」');
   const prev = list[idx];
   const pos = idx;
   list.splice(idx, 1);
-  saveSettings();
-  return { ok: true, message: '已删除正则「' + op.name + '」', undo: async () => { getRegexList().splice(pos, 0, prev); saveSettings(); } };
+  if (scope === 'global') saveSettings();
+  else await persistScopedRegexes(state);
+  return {
+    ok: true,
+    message: '已删除正则「' + op.name + '」' + (scope === 'character' ? '（卡内）' : '（全局）'),
+    undo: async () => {
+      const now = scope === 'global' ? getRegexList() : getScopedRegexList(state);
+      now.splice(pos, 0, prev);
+      if (scope === 'global') saveSettings();
+      else await persistScopedRegexes(state);
+    },
+  };
 }
 
 /* ------------------------------ 角色卡 ------------------------------ */
@@ -341,8 +414,24 @@ async function upsertCharacter(state, op) {
   };
 }
 
+function toHelperScriptNode(script) {
+  const name = String((script && script.name) || '').trim();
+  return {
+    type: 'script',
+    enabled: true,
+    name,
+    id: (script && script.id) || (/变量结构|schema|InitVar/i.test(name) ? 'mvu-schema' : uuid()),
+    content: String((script && script.content) || ''),
+    info: '',
+    button: { enabled: true, buttons: [] },
+    data: {},
+  };
+}
+
 export function buildCardSpec(draft, opts) {
   const world = (opts && opts.world) || draft.world || '';
+  const scripts = (opts && Array.isArray(opts.scripts)) ? opts.scripts : (draft.scripts || []);
+  const regexes = (opts && Array.isArray(opts.regexes)) ? opts.regexes : (draft.regexes || []);
   const data = {
     name: draft.name || '未命名角色',
     description: draft.description || '',
@@ -360,6 +449,12 @@ export function buildCardSpec(draft, opts) {
     extensions: Object.assign({}, draft.extensions || {}, draft.avatar_prompt ? { cw_avatar_prompt: draft.avatar_prompt } : {}, world ? { world } : {}),
     world: world || undefined,
   };
+  if (scripts.length) {
+    data.extensions.tavern_helper = Object.assign({}, data.extensions.tavern_helper || {}, {
+      scripts: scripts.map(toHelperScriptNode).filter((x) => x.name && x.content),
+    });
+  }
+  if (regexes.length) data.extensions.regex_scripts = regexes;
   return {
     spec: 'chara_card_v2',
     spec_version: '2.0',
@@ -378,7 +473,9 @@ export function buildCardSpec(draft, opts) {
 /** 直接落进酒馆角色列表：走 /api/characters/create，成功后刷新酒馆角色列表 */
 export async function saveCharacterToTavern(draft, opts) {
   const world = (opts && opts.world) || draft.world || '';
-  const data = buildCardSpec(draft, { world }).data;
+  const scripts = (opts && opts.scripts) || [];
+  const regexes = (opts && opts.regexes) || [];
+  const data = buildCardSpec(draft, { world, scripts, regexes }).data;
   const ctx = getCtx();
   if (!ctx) throw new Error('还没连上酒馆，无法建卡');
 
@@ -400,7 +497,7 @@ export async function saveCharacterToTavern(draft, opts) {
   fd.append('world', world);
   fd.append('extensions', JSON.stringify(data.extensions || {}));
   // 把完整 V2 卡塞进 json_data，保留扩展字段（头像提示词等）不丢
-  fd.append('json_data', JSON.stringify(buildCardSpec(draft, { world })));
+  fd.append('json_data', JSON.stringify(buildCardSpec(draft, { world, scripts, regexes })));
   (data.alternate_greetings || []).forEach((g) => fd.append('alternate_greetings', g));
 
   try {
@@ -419,6 +516,16 @@ export async function saveCharacterToTavern(draft, opts) {
     if (!avatar) throw new Error('角色创建接口没有返回文件名');
     if (!/\.png$/i.test(avatar)) throw new Error('角色创建返回异常：' + avatar.slice(0, 80));
 
+    if (regexes.length) {
+      const ext = ctx.extensionSettings;
+      if (ext) {
+        if (!Array.isArray(ext.character_allowed_regex)) ext.character_allowed_regex = [];
+        if (!ext.character_allowed_regex.includes(avatar)) {
+          ext.character_allowed_regex.push(avatar);
+          try { if (typeof ctx.saveSettingsDebounced === 'function') ctx.saveSettingsDebounced(); } catch (_) { /* ignore */ }
+        }
+      }
+    }
     let refreshed = false;
     if (typeof ctx.getCharacters === 'function') {
       try { await ctx.getCharacters(); refreshed = true; }
@@ -530,14 +637,18 @@ async function upsertScript(state, op) {
   const scopeLabel = SCRIPT_SCOPE_LABEL[scope] || scope;
   let extra = '';
   let snapshot = null;
+  const current = currentCharacter();
+  const canWriteCharacter = !!(state.avatar || (current && state.draft && state.draft.name && current.name === state.draft.name));
 
-  if (scriptHelperAvailable()) {
+  if (scriptHelperAvailable() && (scope !== 'character' || canWriteCharacter)) {
     try {
       snapshot = writeHelperScript(scope, name, content);
       extra = '，已写入酒馆助手脚本库（' + scopeLabel + '）';
     } catch (err) {
       extra = '，脚本库写入失败（' + (err.message || err) + '），只留在草稿';
     }
+  } else if (scope === 'character') {
+    extra = '，先留在草稿，建卡时随卡写入角色扩展';
   } else {
     extra = '，酒馆助手不在，只留在草稿';
   }
@@ -976,8 +1087,13 @@ function assertScriptSyntax(content, name) {
   const text = String(content || '').trim();
   if (!text) return;
   try {
-    // 酒馆脚本按函数体执行，这里等价校一遍语法
-    new Function(text);
+    // MVU zod 脚本是模块：import/export 不能进 new Function，先剥掉再校函数体
+    const body = text
+      .replace(/^\s*import\s+[^;]+;?\s*$/gm, '')
+      .replace(/^\s*export\s+default\s+/gm, '')
+      .replace(/^\s*export\s+(const|let|var|function|class)\b/gm, '$1')
+      .replace(/^\s*export\s*\{[^}]*\}\s*;?\s*$/gm, '');
+    new Function(body);
   } catch (err) {
     throw new Error('脚本「' + name + '」语法没过（' + (err.message || err) + '），这次改动已撤销，改完再写');
   }
@@ -1043,11 +1159,13 @@ function findHelperScriptSource(state, name) {
   }
 }
 
-function findRegexSource(name) {
-  const hit = getRegexList().find((r) => r.scriptName === name);
+function findRegexSource(name, state) {
+  const scoped = state && (state.settings && state.settings.regexScope) !== 'global';
+  const list = scoped ? getScopedRegexList(state) : getRegexList();
+  const hit = list.find((r) => r.scriptName === name);
   if (!hit) return null;
   const text = ['find: ' + (hit.findRegex || ''), 'replace: ' + String(hit.replaceString || '')].join('\n');
-  return { content: text, from: '正则扩展' };
+  return { content: text, from: scoped ? '卡内正则' : '正则扩展' };
 }
 
 async function findWorldInfoSource(state, name) {
@@ -1071,7 +1189,7 @@ export async function readAsset(op, state) {
   let src = null;
   if (op.action === 'read') {
     if (op.kind === 'script') src = findHelperScriptSource(state, op.name) || findDraftScript(state, op.name);
-    else if (op.kind === 'regex') src = findRegexSource(op.name);
+    else if (op.kind === 'regex') src = findRegexSource(op.name, state);
     else if (op.kind === 'worldinfo') src = await findWorldInfoSource(state, op.name);
     else if (op.kind === 'character') src = readCharacterSource(state, op.name || '');
   } else {
@@ -1105,7 +1223,8 @@ async function searchAssets(op, state) {
       walk(trees);
     } catch (_) { /* ignore */ }
   }
-  getRegexList().forEach((r) => sources.push({ name: '正则·' + (r.scriptName || '未命名'), content: (r.findRegex || '') + '\n' + (r.replaceString || '') }));
+  const rxList = (state.settings && state.settings.regexScope) === 'global' ? getRegexList() : getScopedRegexList(state);
+  rxList.forEach((r) => sources.push({ name: '正则·' + (r.scriptName || '未命名'), content: (r.findRegex || '') + '\n' + (r.replaceString || '') }));
   try {
     const book = resolveBookName(state);
     const data = await readBook(book);
@@ -1241,10 +1360,12 @@ export async function executeOp(op, state) {
 
 export function describeResources(state) {
   const ctx = getCtx();
-  const regex = getRegexList().map((r) => r.scriptName).filter(Boolean);
+  const scoped = state && (state.settings && state.settings.regexScope) !== 'global';
+  const regex = (scoped ? getScopedRegexList(state) : getRegexList()).map((r) => r.scriptName).filter(Boolean);
   return {
     book: resolveBookName(state),
     regex,
+    mvu: (state && state.mvu) || (state && state.session && state.session.mvu) || null,
     scripts: (state.scripts || []).map((s) => s.name),
     helperAvailable: scriptHelperAvailable(),
     helperScripts: scriptHelperAvailable() ? listHelperScripts((state.settings && state.settings.scriptScope) || 'character') : [],
@@ -1260,6 +1381,7 @@ export { resolveBookName };
 /* ------------------------------ MVU 八件套 ------------------------------ */
 
 export async function ensureMvuAssets(state) {
+  if (!Array.isArray(state.scripts)) state.scripts = [];
   const names = guessCharNames(state);
   const entries = [
     ['[InitVar]初始变量', initVarContent(names)],
@@ -1270,24 +1392,75 @@ export async function ensureMvuAssets(state) {
     ['<状态栏>占位符提醒', statusPlaceholderContent()],
   ];
 
-  const already = {};
   const book = resolveBookName(state);
+  // 固定住世界书名：先点 MVU、后建卡时，卡仍绑到同一本世界书，不会“条目凭空消失”
+  if (state.draft && !state.draft.world) state.draft.world = book;
+  if (state.settings && !state.settings.bookName) state.settings.bookName = book;
+
   const data = await readBook(book).catch(() => ({ entries: {} }));
-  Object.keys(data.entries || {}).forEach((k) => { already[(data.entries[k].comment || '').trim()] = true; });
+  const existing = {};
+  Object.keys(data.entries || {}).forEach((k) => {
+    const e = data.entries[k] || {};
+    existing[String(e.comment || '').trim()] = e;
+  });
 
   const undos = [];
   const created = [];
+  const kept = [];
   for (const [name, content] of entries) {
+    if (existing[name] && String(existing[name].content || '').trim()) {
+      kept.push(name);
+      continue;
+    }
     const meta = MVU_ENTRY_META[name] || {};
     const r = await upsertWorldInfo(state, {
       action: 'upsert', kind: 'worldinfo', name,
       fields: Object.assign({}, meta, { content }),
     });
-    if (!already[name]) created.push(name);
+    created.push(name);
     undos.push(r.undo);
   }
 
-  for (const rx of fixedRegexes(defaultStatusBarHtml())) {
+  // 第 1 件：变量结构脚本（只有缺的时候才补，避免覆盖模型按卡写的 schema）
+  const hasSchema = (state.scripts || []).some((s) =>
+    /变量结构|mvu.*schema|schema.*mvu|InitVar.*结构/i.test(s.name || '')
+    || /registerMvuSchema|z\.object/.test(String(s.content || '')));
+  if (!hasSchema) {
+    const r = await upsertScript(state, {
+      action: 'upsert', kind: 'script', name: MVU_SCHEMA_SCRIPT_NAME,
+      fields: { content: buildMvuSchemaScript(names) },
+    });
+    created.push(MVU_SCHEMA_SCRIPT_NAME);
+    undos.push(r.undo);
+  } else {
+    kept.push('变量结构脚本');
+  }
+
+  // 正则默认进角色卡：先把旧的全局固定条迁移进卡内，再补缺失
+  if (!state.settings) state.settings = {};
+  if (!state.settings.regexScope) state.settings.regexScope = 'character';
+  const fixed = fixedRegexes(defaultStatusBarHtml());
+  const fixedNames = new Set(fixed.map((r) => r.name));
+  if (state.settings.regexScope !== 'global') {
+    const scoped = getScopedRegexList(state);
+    const globals = getRegexList();
+    let migrated = 0;
+    for (let i = globals.length - 1; i >= 0; i -= 1) {
+      const g = globals[i];
+      const name = String((g && g.scriptName) || '').trim();
+      if (!fixedNames.has(name)) continue;
+      if (!scoped.some((r) => String(r.scriptName || '').trim() === name)) {
+        scoped.push(JSON.parse(JSON.stringify(g)));
+      }
+      globals.splice(i, 1);
+      migrated += 1;
+    }
+    if (migrated) saveSettings();
+  }
+
+  for (const rx of fixed) {
+    const scoped = getScopedRegexList(state);
+    if (scoped.some((r) => String(r.scriptName || '').trim() === rx.name)) { kept.push(rx.name); continue; }
     const r = await upsertRegex(state, {
       action: 'upsert', kind: 'regex', name: rx.name,
       fields: {
@@ -1296,12 +1469,29 @@ export async function ensureMvuAssets(state) {
         minDepth: rx.minDepth, id: rx.id,
       },
     });
+    created.push(rx.name);
     undos.push(r.undo);
   }
+  await persistScopedRegexes(state);
+  if (state.session) {
+    state.session.mvu = {
+      book,
+      entries: entries.length,
+      script: hasSchema ? '已存在' : MVU_SCHEMA_SCRIPT_NAME,
+      regex: fixed.length,
+      scope: state.settings.regexScope || 'character',
+      at: Date.now(),
+    };
+  }
 
+  const scopeNote = state.settings.regexScope === 'global' ? '全局正则' : '卡内正则（已写入角色扩展并允许启用）';
   return {
     ok: true,
-    message: 'MVU 固定层已就位：6 条世界书（' + (created.length ? '新建 ' + created.join('、') : '全部已存在，已刷新模板') + '）+ 6 条固定正则；第 1 条变量结构脚本、第 2 条变量内容、第 3 条规则细节、第 8 条状态栏 HTML 让模型按卡写。',
+    message: 'MVU 已就位：世界书 ' + (created.filter((x) => !fixedNames.has(x)).length ? '新建 ' + created.filter((x) => !fixedNames.has(x)).join('、') : '6 条已齐')
+      + '；变量结构脚本 ' + (hasSchema ? '已存在，保留原稿' : '已补 ' + MVU_SCHEMA_SCRIPT_NAME)
+      + '；' + scopeNote + ' 6 条'
+      + (kept.length ? '（已有的 ' + kept.length + ' 项保留未覆盖）' : '')
+      + '。世界书「' + book + '」已绑定到当前草稿。',
     undo: async () => { for (let i = undos.length - 1; i >= 0; i -= 1) { try { await undos[i](); } catch (_) { /* ignore */ } } },
   };
 }
@@ -1318,8 +1508,8 @@ function compileFindRegex(raw) {
   return new RegExp(text, 'g');
 }
 
-export function inspectRegexes() {
-  const list = getRegexList();
+export function inspectRegexes(state) {
+  const list = (state && (state.settings && state.settings.regexScope) !== 'global') ? getScopedRegexList(state) : getRegexList();
   const issues = [];
   const names = {};
   list.forEach((r) => {

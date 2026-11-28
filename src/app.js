@@ -9,7 +9,7 @@ import { executeOps, buildObservation, isFinished, ChangeSet } from './agent.js'
 import {
   describeResources, resolveBookName, buildCardSpec, saveCharacterToTavern,
   downloadJson, importCardFile, exportPng, uploadAvatar,
-  ensureMvuAssets, inspectRegexes, getRegexList,
+  ensureMvuAssets, inspectRegexes,
 } from './resources.js';
 import { createShell } from './ui/shell.js';
 
@@ -44,6 +44,9 @@ export async function boot({ base, version }) {
     draft: app.session.draft,
     history: app.session.history,
     scripts: app.session.scripts,
+    regexes: app.session.regexes || [],
+    avatar: app.session.avatar || '',
+    mvu: app.session.mvu || null,
     vars: app.session.vars,
     bookName: resolveBookName({ settings: app.settings, draft: app.session.draft }),
     goal: app.session.goal || null,
@@ -368,7 +371,10 @@ export async function boot({ base, version }) {
       try {
         const r = await saveCharacterToTavern(draft, {
           world: resolveBookName({ settings: app.settings, draft, charName: charName() }),
+          scripts: app.session.scripts || [],
+          regexes: app.session.regexes || [],
         });
+        app.session.avatar = r.avatar;
         toast('success', '角色卡「' + r.name + '」已建（' + r.avatar + '）' + (r.refreshed ? '，角色列表已刷新' : '，刷新页面后可见'));
         await persist();
       } catch (err) {
@@ -376,7 +382,11 @@ export async function boot({ base, version }) {
       }
     },
     onExport: () => {
-      downloadJson(buildCardSpec(app.session.draft), (app.session.draft.name || 'character') + '.json');
+      downloadJson(buildCardSpec(app.session.draft, {
+        scripts: app.session.scripts || [],
+        regexes: app.session.regexes || [],
+        world: resolveBookName({ settings: app.settings, draft: app.session.draft, charName: charName() }),
+      }), (app.session.draft.name || 'character') + '.json');
     },
     onExportPng: async () => {
       const name = app.session.draft.name;
@@ -395,8 +405,9 @@ export async function boot({ base, version }) {
       }
     },
     onRegexCheck: () => {
-      const issues = inspectRegexes();
-      if (!issues.length) toast('success', '正则体检通过：' + (getRegexList() || []).length + ' 条都能编译');
+      const issues = inspectRegexes(app.state());
+      const count = (app.session.regexes || []).length;
+      if (!issues.length) toast('success', '正则体检通过：卡内 ' + count + ' 条都能编译');
       else toast('warning', '正则体检发现 ' + issues.length + ' 处问题：' + issues.slice(0, 6).join('；'));
     },
     onImportCard: async (file) => {

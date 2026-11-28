@@ -17,6 +17,7 @@ export const DEFAULT_SETTINGS = {
   bookName: '',             // 目标世界书名，空则按卡名自动建
   stream: true,             // 走连接配置的流式生成（不可用时自动退回整段）
   scriptScope: 'character', // 脚本写进酒馆助手哪个范围：character | preset | global
+  regexScope: 'character',  // 正则写进哪里：character（卡内，默认）| global（全局正则）
   panel: { width: 0, height: 0 },
   float: { x: null, y: null },
 };
@@ -126,11 +127,13 @@ export function emptySession(id, name) {
     history: [],
     draft: emptyDraft(),
     scripts: [],
+    regexes: [],
     vars: {},
     versions: {},
     plan: [],
     todos: [],
     floors: [],
     trace: [],
+    mvu: null,
   };
 }

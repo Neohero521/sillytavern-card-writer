@@ -338,10 +338,16 @@ export function createShell(opts) {
       '    <option value="global"' + (settings.scriptScope === 'global' ? ' selected' : '') + '>全局脚本</option>',
       '  </select>',
       '</label>',
+      '<label class="cw-settings-row">正则写入范围',
+      '  <select data-set="regexScope">',
+      '    <option value="character"' + (settings.regexScope !== 'global' ? ' selected' : '') + '>卡内正则（推荐）</option>',
+      '    <option value="global"' + (settings.regexScope === 'global' ? ' selected' : '') + '>全局正则</option>',
+      '  </select>',
+      '</label>',
       '<label class="cw-settings-row">目标世界书（留空按卡名新建）',
       '  <input type="text" data-set="bookName" value="' + String(settings.bookName || '') + '">',
       '</label>',
-      '<div class="cw-settings-hint">世界书走 /api/worldinfo/edit；正则进酒馆正则；脚本进酒馆助手脚本库（没装则留草稿）；建卡走 /api/characters/create 并自动刷新角色列表。</div>',
+      '<div class="cw-settings-hint">世界书走 /api/worldinfo/edit；正则默认写角色扩展 regex_scripts（不污染全局）；脚本进酒馆助手脚本库（没装则留草稿）；建卡走 /api/characters/create 并自动刷新角色列表。</div>',
     ].join('');
   }
 
@@ -356,7 +362,7 @@ export function createShell(opts) {
 
   function syncSettingsDrawer() {
     if (!root) return;
-    const defaults = { maxSteps: 4, budget: 6000, readBudget: 2000, stream: true, scriptScope: 'character', bookName: '' };
+    const defaults = { maxSteps: 4, budget: 6000, readBudget: 2000, stream: true, scriptScope: 'character', regexScope: 'character', bookName: '' };
     root.querySelectorAll('#cw-settings-drawer [data-set]').forEach((el) => {
       const key = el.dataset.set;
       if (!key) return;

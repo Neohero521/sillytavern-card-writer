@@ -2,7 +2,7 @@
 
 写在酒馆里的 AI 写卡 Agent：一句需求进去，角色卡字段、世界书条目、正则、脚本各自落到酒馆真正的位置，而不是先攒一堆 JSON 再手动粘贴。
 
-> 版本 **2.10.0**，完全重写。旧 v329 单文件版留作归档，不再从这个仓库加载。
+> 版本 **2.10.1**，完全重写。旧 v329 单文件版留作归档，不再从这个仓库加载。
 
 ## v2.10 修复：Agent 生成半天却没写进去
 
@@ -39,7 +39,7 @@ git clone https://github.com/Neohero521/sillytavern-card-writer.git \
 | 运行环境 | 沙箱 iframe + 父窗口探测 | 酒馆同一页面，直接用 `SillyTavern.getContext()` |
 | 生成 | 自己拼 fetch / 多级兜底 / TavernHelper 桥 | 连接配置非流式 → `ctx.generateRaw()` → `generateQuietPrompt()` |
 | 世界书 | 写进卡数据或自建副本 | `/api/worldinfo/get` → 改 → `/api/worldinfo/edit` |
-| 正则 | 自建格式再转换 | 直接写 `extensionSettings.regex`（酒馆正则扩展真实结构） |
+| 正则 | 自建格式再转换 | 默认写角色卡 `data.extensions.regex_scripts`（随卡走），显式切全局才写 `extensionSettings.regex` |
 | 角色卡 | 手搓 PNG / JSON 导入 | 直连 `/api/characters/create`（multipart，自动刷新角色列表），失败退导出 JSON |
 | 样式 | `teleportStyle` 注入 head | 扩展自带 `style.css`，吃酒馆主题变量 |
 | 配置 | 自维护 localStorage 键 | `extensionSettings.cardWriter`，随酒馆设置保存 |
@@ -85,7 +85,7 @@ content: |
 
 - **版本 CAS**：每次写入版本 +1，read 会回 `_version`；改已有内容不报版本、或版本对不上，直接「版本冲突」，逼模型重新读，避免拿陈旧内容整段覆盖
 - **行级编辑**：`_lines: a-b` 只动那几行，append/insert 不改别处
-- **语法体检**：脚本 `new Function()` 过一遍、正则 `new RegExp()` 过一遍，不过就当场退回，不落进脚本库/正则扩展
+- **语法体检**：脚本先剥离 `import/export` 再 `new Function()` 过一遍（允许 MVU zod 模块）、正则 `new RegExp()` 过一遍，不过就当场退回，不落进脚本库/正则扩展
 - **重复提醒**：同一操作连续第 3/5/8 次会在执行结果里警告，第 8 次直接跳过
 - **计划/待办**：`::: plan:` 一行一步，`::: todo:步骤名` + `_status: doing|done`，右栏实时显示
 - **向用户提问**：`::: ask:问题` + `_options: A|B`，Agent 停下等你点选项，点完继续跑
@@ -220,6 +220,16 @@ style.css              面板样式
 - 世界书写入后，酒馆里已打开的条目编辑器要刷新一次才能看到
 - 流式依赖 Connection Manager 的连接档案，用它的预设而不是当前聊天预设；不想用就在设置里关掉
 - 选上「MVU 变量」段时，模型只交 `::: upsert vars:` 清单与状态栏脚本，变量是否真被 MVU 接管取决于酒馆里装的 MVU 框架版本
+
+### MVU 八件套是怎么落的
+
+点「MVU 八件套」不是只写提示词，而是把这些东西一次补齐，并且保证建卡后随卡走：
+
+- **6 条世界书**：`[InitVar]初始变量`、`[mvu_update]变量更新规则`、`变量列表`、`[mvu_update]变量输出格式`、`[mvu_update]变量输出格式强调`、`<状态栏>占位符提醒`，写进当前绑定/即将绑定的那本世界书，先点 MVU 后建卡也不会丢
+- **1 个变量结构脚本**：`[InitVar]变量结构`，zod 4 `registerMvuSchema` 模块脚本；已有同名或内容含 `registerMvuSchema/z.object` 的脚本时保留原稿，不覆盖
+- **6 条卡内正则**：不再写酒馆全局正则，写进角色扩展 `regex_scripts`，并把角色加入 `character_allowed_regex` 白名单；旧版留在全局的同名固定条会自动迁进卡内
+- **建卡时嵌入**：`extensions.regex_scripts` 与 `extensions.tavern_helper.scripts` 同时进 `json_data`，角色卡导入/导出都带着，不依赖当前聊天
+- **已有条目不覆盖**：世界书同名且正文非空的条目保留，只补缺的
 
 ## License
 
