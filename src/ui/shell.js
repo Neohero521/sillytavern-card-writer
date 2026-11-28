@@ -3,8 +3,9 @@
  * 只用酒馆页面自己的 DOM，不做 iframe。
  */
 import { renderChat, renderInspector, renderPreview, renderSessions, renderFloors } from './views.js';
+import { icon } from './icons.js';
 
-const SVG = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M13 2L3 14h6l-1 8 10-12h-6l1-8z" fill="currentColor"/></svg>';
+const SVG = icon('bolt', 21);
 
 export function createShell(opts) {
   const { version, settings } = opts;
@@ -25,34 +26,47 @@ export function createShell(opts) {
     root = document.createElement('div');
     root.className = 'cw-root';
     root.innerHTML = [
-      '<div class="cw-float" id="cw-float" title="我的写卡器（单击打开）"><span class="cw-float-halo"></span>', SVG, '</div>',
+      '<div class="cw-float" id="cw-float" title="我的写卡器（单击打开）"><span class="cw-float-halo"></span><span class="cw-float-ic">', SVG, '</span><span class="cw-float-label">写卡器</span></div>',
       '<div class="cw-panel" id="cw-panel" hidden>',
         '  <header class="cw-head">',
-        '    <div class="cw-title"><span class="cw-dot"></span><span class="cw-brand">我的写卡器</span><span class="cw-ver">v' + version + '</span></div>',
+        '    <div class="cw-head-brand">',
+        '      <span class="cw-logo-glow"></span>',
+        '      <span class="cw-logo">', icon('bolt', 18), '</span>',
+        '      <div class="cw-brand-stack"><div class="cw-brand-line"><span class="cw-brand">我的写卡器</span><span class="cw-ver">v' + version + '</span><span class="cw-agent">· Agent</span></div><div class="cw-head-status" id="cw-status">已保存</div></div>',
+        '    </div>',
         '    <div class="cw-phase" id="cw-phase" data-state="idle"><span class="cw-phase-dot"></span><span id="cw-phase-text">待命</span></div>',
-        '    <div class="cw-status" id="cw-status"></div>',
         '    <div class="cw-actions">',
-        '      <button class="cw-btn cw-icon-btn" data-act="settings" title="写卡器设置">⚙</button>',
-        '      <button class="cw-btn" data-act="slots" title="查看本地草稿存档">存档</button>',
-        '      <button class="cw-btn" data-act="floors" title="按楼层回到之前的版本">楼层</button>',
-        '      <button class="cw-btn" data-act="reset" title="清空当前草稿，开一张新卡">新卡</button>',
-        '      <button class="cw-btn" data-act="close" title="关闭面板">×</button>',
+        '      <button class="cw-hbtn cw-hbtn-ic" data-act="settings" title="写卡器设置" aria-label="设置">', icon('settings', 16), '</button>',
+        '      <button class="cw-hbtn" data-act="slots" title="查看本地草稿存档">', icon('folderOpen', 15), '<span>存档</span></button>',
+        '      <button class="cw-hbtn" data-act="floors" title="按楼层回到之前的版本">', icon('layers', 15), '<span>楼层</span></button>',
+        '      <button class="cw-hbtn" data-act="reset" title="清空当前草稿，开一张新卡">', icon('plus', 15), '<span>新卡</span></button>',
+        '      <button class="cw-hbtn cw-hbtn-ic cw-hbtn-close" data-act="close" title="关闭面板" aria-label="关闭">', icon('close', 16), '</button>',
+        '      <button class="cw-exec" data-act="saveCard" title="装配并写入酒馆角色卡">', icon('save', 15), '<span>执行写入</span></button>',
         '    </div>',
         '  </header>',
         '  <div class="cw-tabs" id="cw-tabs">',
-        '    <button class="cw-tab cw-tab-on" data-tab="chat">对话</button>',
-        '    <button class="cw-tab" data-tab="inspector">内容</button>',
-        '    <button class="cw-tab" data-tab="preview">预览</button>',
+        '    <span class="cw-tab-ind" id="cw-tab-ind"></span>',
+        '    <button class="cw-tab cw-tab-on" data-tab="chat">', icon('chat', 14), '<span>对话</span></button>',
+        '    <button class="cw-tab" data-tab="inspector">', icon('clipboard', 14), '<span>内容</span></button>',
+        '    <button class="cw-tab" data-tab="preview">', icon('eye', 14), '<span>预览</span></button>',
         '  </div>',
         '  <div class="cw-body" data-tab="chat">',
         '    <aside class="cw-col cw-inspector"></aside>',
         '    <main class="cw-col cw-main">',
         '      <div class="cw-log" id="cw-log"></div>',
         '      <div class="cw-compose">',
-        '        <textarea id="cw-input" rows="2" placeholder="描述你的想法，例如：做一个冷面药剂师女主，带一条世界观条目……（Ctrl+Enter 发送）"></textarea>',
-        '        <div class="cw-compose-bar">',
-        '          <button class="cw-btn cw-primary" data-act="send">发送</button>',
-        '          <button class="cw-btn cw-ghost" data-act="stop" hidden>停止</button>',
+        '        <div class="cw-compose-box">',
+        '          <textarea id="cw-input" rows="1" placeholder="发消息，或拖入文件…（Ctrl+Enter 发送）"></textarea>',
+        '          <div class="cw-compose-bar">',
+        '            <div class="cw-compose-left">',
+        '              <button class="cw-tool-btn" data-act="import" title="导入现有角色卡">', icon('paperclip', 15), '</button>',
+        '              <span class="cw-compose-hint">Ctrl+Enter 发送</span>',
+        '            </div>',
+        '            <div class="cw-compose-right">',
+        '              <button class="cw-stop-btn" data-act="stop" hidden title="停止生成">', icon('stop', 12), '</button>',
+        '              <button class="cw-send" data-act="send" title="发送（Ctrl+Enter）" aria-label="发送">', icon('arrowUp', 17, 'cw-send-ic'), icon('stop', 13, 'cw-stop-ic'), icon('spinner', 16, 'cw-spin-ic'), '</button>',
+        '            </div>',
+        '          </div>',
         '        </div>',
         '      </div>',
         '    </main>',
@@ -92,12 +106,14 @@ export function createShell(opts) {
         const body = root.querySelector('.cw-body');
         if (body) body.dataset.tab = tab.dataset.tab;
         root.querySelectorAll('.cw-tab').forEach((b) => b.classList.toggle('cw-tab-on', b === tab));
+        positionTabInd();
         return;
       }
       const btn = e.target.closest('[data-act]');
       if (!btn) return;
       const act = btn.dataset.act;
       if (act === 'close') close();
+      if (act === 'saveCard' && opts.onSaveCard) opts.onSaveCard();
       if (act === 'settings') openSettings();
       if (act === 'settingsClose') closeSettings();
       if (act === 'slots') toggleSlots();
@@ -114,7 +130,10 @@ export function createShell(opts) {
         if (inp) inp.click();
       }
       if (act === 'reset') opts.onReset();
-      if (act === 'send') doSend();
+      if (act === 'send') {
+        if (busy) opts.onStop();
+        else doSend();
+      }
       if (act === 'stop') opts.onStop();
     });
 
@@ -140,6 +159,10 @@ export function createShell(opts) {
     inputEl.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); doSend(); }
     });
+    inputEl.addEventListener('input', () => {
+      inputEl.style.height = 'auto';
+      inputEl.style.height = Math.min(inputEl.scrollHeight, 132) + 'px';
+    });
 
     // 预览区每次重渲染都会换掉 input，事件必须走委托
     root.addEventListener('change', (e) => {
@@ -159,7 +182,17 @@ export function createShell(opts) {
     });
 
     applyRect();
+    requestAnimationFrame(positionTabInd);
+    window.addEventListener('resize', positionTabInd);
     return root;
+  }
+
+  function positionTabInd() {
+    const ind = root && root.querySelector('#cw-tab-ind');
+    const on = root && root.querySelector('.cw-tab.cw-tab-on');
+    if (!ind || !on) return;
+    ind.style.left = on.offsetLeft + 'px';
+    ind.style.width = on.offsetWidth + 'px';
   }
 
   function doSend() {
@@ -298,6 +331,7 @@ export function createShell(opts) {
     ensureRoot();
     panel.hidden = false;
     root.classList.add('cw-open');
+    requestAnimationFrame(positionTabInd);
     requestAnimationFrame(() => inputEl && inputEl.focus());
   }
 
@@ -406,9 +440,11 @@ export function createShell(opts) {
     setBusy(value) {
       busy = !!value;
       if (!root) return;
-      sendBtn.disabled = busy;
-      stopBtn.hidden = !busy;
-      sendBtn.textContent = busy ? '生成中…' : '发送';
+      root.classList.toggle('cw-busy', busy);
+      if (sendBtn) sendBtn.disabled = false;
+      if (stopBtn) stopBtn.hidden = true;
+      const ta = root.querySelector('#cw-input');
+      if (ta) ta.setAttribute('aria-busy', busy ? 'true' : 'false');
     },
     setStatus(text) {
       if (statusEl) statusEl.textContent = text || '';

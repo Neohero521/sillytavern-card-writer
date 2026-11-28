@@ -4,6 +4,7 @@
  */
 import { escapeHtml, estimateTokens } from '../st.js';
 import { splitOps, parseOps } from '../ops.js';
+import { icon } from './icons.js';
 
 function fmtTokens(n) {
   if (n >= 1000) return (n / 1000).toFixed(1) + 'k';
@@ -63,10 +64,20 @@ export function renderInspector(container, data, onToggle) {
 function renderMessage(msg) {
   const role = msg.role;
   if (role === 'user') {
-    return '<div class="cw-msg cw-msg-user"><div class="cw-bubble">' + escapeHtml(msg.content) + '</div></div>';
+    return [
+      '<div class="cw-msg cw-msg-user">',
+      '  <div class="cw-msg-body"><div class="cw-bubble">' + escapeHtml(msg.content) + '</div><div class="cw-msg-meta">你</div></div>',
+      '  <div class="cw-avatar cw-avatar-user" aria-hidden="true">' + icon('user', 13) + '</div>',
+      '</div>',
+    ].join('');
   }
   if (msg.streaming) {
-    return '<div class="cw-msg cw-msg-ai cw-streaming"><div class="cw-bubble">' + (msg.content ? escapeHtml(msg.content) : '<span class="cw-muted">正在生成…</span>') + '<span class="cw-caret"></span></div></div>';
+    return [
+      '<div class="cw-msg cw-msg-ai cw-streaming">',
+      '  <div class="cw-avatar cw-avatar-ai" aria-hidden="true">' + icon('bot', 14) + '</div>',
+      '  <div class="cw-msg-body"><div class="cw-bubble">' + (msg.content ? escapeHtml(msg.content) : '<span class="cw-typing"><i></i><i></i><i></i></span>') + '<span class="cw-caret"></span></div></div>',
+      '</div>',
+    ].join('');
   }
   if (role === 'system') {
     return '<details class="cw-msg cw-msg-system"><summary>系统 · 执行结果</summary><pre>' + escapeHtml(msg.content) + '</pre></details>';
@@ -87,9 +98,12 @@ function renderMessage(msg) {
   const opChips = ops.map((op) => '<span class="cw-chip cw-chip-' + escapeHtml(op.kind) + '">' + escapeHtml(op.action + ' ' + op.kind + (op.name ? ':' + op.name : '')) + '</span>').join('');
   return [
     '<div class="cw-msg cw-msg-ai">',
-    '  <div class="cw-bubble">' + escapeHtml(prose || '（本轮直接交付了操作块，写入结果见下方）') + '</div>',
+    '  <div class="cw-avatar cw-avatar-ai" aria-hidden="true">' + icon('bot', 14) + '</div>',
+    '  <div class="cw-msg-body">',
+    '    <div class="cw-bubble">' + escapeHtml(prose || '（本轮直接交付了操作块，写入结果见下方）') + '</div>',
     opChips ? '<div class="cw-chips">' + opChips + '</div>' : '',
     ops.length ? '<details class="cw-msg-raw"><summary>原始输出</summary><pre>' + escapeHtml(msg.content) + '</pre></details>' : '',
+    '  </div>',
     '</div>',
   ].join('');
 }
@@ -132,7 +146,7 @@ function renderTrace(trace) {
   }).join('');
   return [
     '<section class="cw-trace" aria-label="Agent 运行轨迹">',
-    '  <div class="cw-trace-top"><span class="cw-trace-title">Agent 轨迹</span><span class="cw-trace-sum">' + list.length + ' 轮 · 写入 ' + okCount + (skipCount ? ' · 跳过 ' + skipCount : '') + (failCount ? ' · 失败 ' + failCount : '') + '</span></div>',
+    '  <div class="cw-trace-top"><span class="cw-trace-title">' + icon('layers', 13) + ' Agent 轨迹</span><span class="cw-trace-sum">' + list.length + ' 轮 · 写入 ' + okCount + (skipCount ? ' · 跳过 ' + skipCount : '') + (failCount ? ' · 失败 ' + failCount : '') + '</span></div>',
     '  <ol class="cw-trace-list">' + steps + '</ol>',
     '</section>',
   ].join('');
@@ -143,7 +157,7 @@ export function renderChat(container, messages, trace) {
   if (!list.length) {
     container.innerHTML = [
       '<div class="cw-empty">',
-      '  <div class="cw-empty-icon">✎</div>',
+      '  <div class="cw-empty-icon">' + icon('sparkle', 22) + '</div>',
       '  <div class="cw-empty-title">从一句话开始</div>',
       '  <div class="cw-empty-desc">说清想要的角色和世界观，Agent 会自己拆步骤、写字段、建世界书条目，每一轮的执行结果都会回灌给它。</div>',
       '  <div class="cw-empty-examples">',
@@ -257,7 +271,7 @@ export function renderPreview(container, data, opts) {
     '<div class="cw-preview-sec">',
     '  <div class="cw-preview-sec-head">头像提示词</div>',
     avatarPrompt
-      ? '<div class="cw-avatar-prompt">' + escapeHtml(avatarPrompt) + '</div><button class="cw-btn cw-ghost" data-pv="copyAvatar">复制提示词</button>'
+      ? '<div class="cw-avatar-prompt">' + escapeHtml(avatarPrompt) + '</div><button class="cw-btn cw-ghost" data-pv="copyAvatar">' + icon('copy', 13) + ' 复制提示词</button>'
       : '<div class="cw-muted">还没生成，勾上「头像提示词」段再对话</div>',
     '</div>',
   ].join('');
@@ -286,13 +300,13 @@ export function renderPreview(container, data, opts) {
 
   const actions = [
     '<div class="cw-preview-actions">',
-    '  <button class="cw-btn cw-primary" data-pv="save">建卡进酒馆</button>',
-    '  <button class="cw-btn" data-pv="export">导出 JSON</button>',
-    '  <button class="cw-btn" data-pv="exportPng">导出 PNG</button>',
-    '  <button class="cw-btn" data-act="import">导入卡</button>',
-    '  <button class="cw-btn" data-pv="mvu">MVU 八件套</button>',
-    '  <button class="cw-btn" data-pv="rxcheck">正则体检</button>',
-    '  <button class="cw-btn" data-act="avatar">设头像</button>',
+    '  <button class="cw-btn cw-primary" data-pv="save">' + icon('save', 14) + ' 建卡进酒馆</button>',
+    '  <button class="cw-btn" data-pv="export">' + icon('download', 14) + ' 导出 JSON</button>',
+    '  <button class="cw-btn" data-pv="exportPng">' + icon('image', 14) + ' 导出 PNG</button>',
+    '  <button class="cw-btn" data-act="import">' + icon('paperclip', 14) + ' 导入卡</button>',
+    '  <button class="cw-btn" data-pv="mvu">' + icon('layers', 14) + ' MVU 八件套</button>',
+    '  <button class="cw-btn" data-pv="rxcheck">' + icon('checkCircle', 14) + ' 正则体检</button>',
+    '  <button class="cw-btn" data-act="avatar">' + icon('user', 14) + ' 设头像</button>',
     '  <input type="file" id="cw-file" accept=".json,.png,application/json,image/png" hidden>',
     '  <input type="file" id="cw-avatar" accept="image/png,image/jpeg,image/webp" hidden>',
     '</div>',
