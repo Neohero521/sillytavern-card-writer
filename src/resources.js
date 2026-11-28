@@ -1089,7 +1089,8 @@ function assertScriptSyntax(content, name) {
   try {
     // MVU zod 脚本是模块：import/export 不能进 new Function，先剥掉再校函数体
     const body = text
-      .replace(/^\s*import\s+[^;]+;?\s*$/gm, '')
+      .replace(/^\s*import\s+[\s\S]*?from\s+['"][^'"]+['"]\s*;?\s*$/gm, '')
+      .replace(/^\s*import\s+['"][^'"]+['"]\s*;?\s*$/gm, '')
       .replace(/^\s*export\s+default\s+/gm, '')
       .replace(/^\s*export\s+(const|let|var|function|class)\b/gm, '$1')
       .replace(/^\s*export\s*\{[^}]*\}\s*;?\s*$/gm, '');
@@ -1472,7 +1473,7 @@ export async function ensureMvuAssets(state) {
     created.push(rx.name);
     undos.push(r.undo);
   }
-  await persistScopedRegexes(state);
+  if (state.settings.regexScope !== 'global') await persistScopedRegexes(state);
   if (state.session) {
     state.session.mvu = {
       book,
