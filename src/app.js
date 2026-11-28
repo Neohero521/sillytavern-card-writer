@@ -83,7 +83,7 @@ export async function boot({ base, version }) {
       todos: app.session.todos || [],
       pendingAsk: app.session.pendingAsk || null,
     });
-    app.ui.renderChat(app.session.history);
+    app.ui.renderChat(app.session.history, app.session.trace);
   }
 
   function pushFloor() {
@@ -116,6 +116,7 @@ export async function boot({ base, version }) {
     await persist();
     const keep = { id: app.session.id, floors: app.session.floors };
     Object.assign(app.session, JSON.parse(JSON.stringify(snap.data)), keep);
+    app.session.trace = [];
     app.changes = null;
     await persist();
     refresh();
@@ -133,14 +134,19 @@ export async function boot({ base, version }) {
     app.session.history.push({ role: 'user', content: demand });
     app.session.opCounts = {};
     app.session.pendingAsk = null;
+    app.session.trace = [];
+    app.ui.setPhase('规划中', 'think');
     refresh();
 
     const maxSteps = Math.max(1, Math.min(8, app.settings.maxSteps || 4));
 
     try {
       for (let step = 0; step < maxSteps; step += 1) {
-        if (app.stopRequested) { app.ui.setStatus('已停止'); break; }
+        if (app.stopRequested) { app.ui.setStatus('已停止'); app.ui.setPhase('已停止', 'stop'); break; }
         app.ui.setStatus('生成中 · 第 ' + (step + 1) + '/' + maxSteps + ' 轮');
+        app.ui.setPhase('思考中 · 第 ' + (step + 1) + ' 轮', 'think');
+        const stepTrace = { step: step + 1, phase: 'thinking', startedAt: Date.now(), ops: [] };
+        app.session.trace.push(stepTrace);
         if (app.session.goal && app.session.goal.status === 'active') app.session.goal.rounds = (app.session.goal.rounds || 0) + 1;
 
         const resources = describeResources(app.state());
@@ -163,7 +169,7 @@ export async function boot({ base, version }) {
               const msg = app.session.history[app.session.history.length - 1];
               if (msg && msg.streaming) msg.content = full;
               const now = Date.now();
-              if (now - paintAt > 140) { paintAt = now; app.ui.renderChat(app.session.history); }
+              if (now - paintAt > 140) { paintAt = now; app.ui.renderChat(app.session.history, app.session.trace); }
             }, app.abort ? app.abort.signal : null);
           } catch (err) {
             const liveIdx = app.session.history.findIndex((m) => m.streaming);
@@ -201,7 +207,9 @@ export async function boot({ base, version }) {
         void prose;
 
         if (!ops.length) {
-          if (isFinished(reply)) { app.ui.setStatus('完成'); break; }
+          stepTrace.phase = isFinished(reply) ? 'done' : 'empty';
+          stepTrace.endedAt = Date.now();
+          if (isFinished(reply)) { app.ui.setStatus(''); app.ui.setPhase('已完成', 'done'); break; }
           app.session.history.push({
             role: 'system',
             content: '这一轮没有 ::: 操作块，什么都没写进卡。要么按协议补操作块，要么输出「### 完成」。',
@@ -209,22 +217,52 @@ export async function boot({ base, version }) {
           continue;
         }
 
-        const { lines, ask } = await executeOps(ops, { state: app.state(), changes: app.changes });
+        stepTrace.phase = 'acting';
+        app.ui.setPhase('执行写入', 'tool');
+        let lastPaint = 0;
+        const { lines, ask } = await executeOps(ops, {
+          state: app.state(),
+          changes: app.changes,
+          onEvent: (ev) => {
+            if (ev.phase === 'start') {
+              stepTrace.ops.push({ label: ev.label, status: 'running', startedAt: Date.now() });
+            } else if (ev.phase === 'skip') {
+              stepTrace.ops.push({ label: ev.label, status: 'skip', message: ev.message, ms: 0 });
+            } else {
+              const hit = stepTrace.ops.slice().reverse().find((o) => o.label === ev.label && o.status === 'running');
+              if (hit) {
+                hit.status = ev.phase;
+                hit.ms = ev.ms || (Date.now() - (hit.startedAt || Date.now()));
+                hit.message = ev.message || '';
+              }
+            }
+            const now = Date.now();
+            if (now - lastPaint > 120) {
+              lastPaint = now;
+              app.ui.renderChat(app.session.history, app.session.trace);
+            }
+          },
+        });
+        stepTrace.phase = 'done';
+        stepTrace.endedAt = Date.now();
         app.session.history.push({ role: 'system', content: buildObservation(ops, lines) });
         if (ask) {
           app.session.history.push({ role: 'ask', content: ask.question, ask });
+          stepTrace.phase = 'waiting';
           app.ui.setStatus('等你回答');
+          app.ui.setPhase('等你回答', 'wait');
           refresh();
           break;
         }
         refresh();
 
-        if (isFinished(reply)) break;
+        if (isFinished(reply)) { app.ui.setStatus(''); app.ui.setPhase('已完成', 'done'); break; }
       }
     } finally {
       app.running = false;
       app.abort = null;
       app.ui.setBusy(false);
+      if (app.stopRequested) app.ui.setPhase('已停止', 'stop');
       pushFloor();
       await persist();
       refresh();

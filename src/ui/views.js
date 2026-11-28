@@ -94,7 +94,51 @@ function renderMessage(msg) {
   ].join('');
 }
 
-export function renderChat(container, messages) {
+function fmtMs(ms) {
+  if (!ms || ms < 0) return '';
+  if (ms < 1000) return ms + 'ms';
+  return (ms / 1000).toFixed(1) + 's';
+}
+
+function renderTrace(trace) {
+  const list = (trace || []).filter(Boolean);
+  if (!list.length) return '';
+  const opsAll = list.reduce((all, st) => all.concat(st.ops || []), []);
+  const okCount = opsAll.filter((o) => o.status === 'ok').length;
+  const failCount = opsAll.filter((o) => o.status === 'fail').length;
+  const skipCount = opsAll.filter((o) => o.status === 'skip').length;
+  const steps = list.map((st, i) => {
+    const phase = st.phase || 'done';
+    const ops = (st.ops || []).map((op) => {
+      const status = op.status || 'ok';
+      const mark = status === 'ok' ? '✓' : status === 'fail' ? '×' : status === 'skip' ? '↺' : '·';
+      return '<div class="cw-op" data-status="' + escapeHtml(status) + '">'
+        + '<span class="cw-op-mark">' + mark + '</span>'
+        + '<span class="cw-op-label">' + escapeHtml(op.label || '') + '</span>'
+        + (op.ms ? '<span class="cw-op-ms">' + fmtMs(op.ms) + '</span>' : '')
+        + (status === 'fail' && op.message ? '<span class="cw-op-note">' + escapeHtml(String(op.message).slice(0, 60)) + '</span>' : '')
+        + '</div>';
+    }).join('');
+    const end = st.endedAt || ((phase === 'thinking' || phase === 'acting') ? Date.now() : 0);
+    const time = fmtMs(end && st.startedAt ? end - st.startedAt : 0);
+    return '<li class="cw-trace-step" data-phase="' + escapeHtml(phase) + '">'
+      + '<div class="cw-trace-head"><span class="cw-trace-idx">' + String(i + 1).padStart(2, '0') + '</span>'
+      + '<b>第 ' + (st.step || i + 1) + ' 轮</b>'
+      + '<span class="cw-trace-state">' + escapeHtml(phase === 'thinking' ? '思考中' : phase === 'acting' ? '执行中' : phase === 'done' ? '完成' : phase === 'waiting' ? '等待回答' : phase === 'stopped' ? '已停止' : phase === 'empty' ? '空转' : '结束') + '</span>'
+      + (time ? '<span class="cw-trace-time">' + time + '</span>' : '')
+      + '</div>'
+      + (ops ? '<div class="cw-trace-ops">' + ops + '</div>' : '')
+      + '</li>';
+  }).join('');
+  return [
+    '<section class="cw-trace" aria-label="Agent 运行轨迹">',
+    '  <div class="cw-trace-top"><span class="cw-trace-title">Agent 轨迹</span><span class="cw-trace-sum">' + list.length + ' 轮 · 写入 ' + okCount + (skipCount ? ' · 跳过 ' + skipCount : '') + (failCount ? ' · 失败 ' + failCount : '') + '</span></div>',
+    '  <ol class="cw-trace-list">' + steps + '</ol>',
+    '</section>',
+  ].join('');
+}
+
+export function renderChat(container, messages, trace) {
   const list = (messages || []).filter((m) => m.role !== 'system' || /执行结果|失败|空内容|没有 :::/.test(m.content));
   if (!list.length) {
     container.innerHTML = [
@@ -104,15 +148,17 @@ export function renderChat(container, messages) {
       '  <div class="cw-empty-desc">说清想要的角色和世界观，Agent 会自己拆步骤、写字段、建世界书条目，每一轮的执行结果都会回灌给它。</div>',
       '  <div class="cw-empty-examples">',
       '    <button class="cw-chip cw-example" data-example="做一个冷面药剂师女主，性格克制，带 3 条世界观条目和一条隐藏思考的正则">冷面药剂师 + 3 条世界观</button>',
-      '    <button class="cw-chip cw-example" data-example="按 MVU 规范建一张带变量系统的卡：五件套世界书 + 状态栏脚本，变量用中文">MVU 五件套</button>',
-      '    <button class="cw-chip cw-example" data-example="把这张卡的描述改得更克制一些，先读原文再动，只改语气不要改设定">改语气（先读再改）</button>',
+      '    <button class="cw-chip cw-example" data-example="按 MVU 八件套建一张带变量系统的卡：固定层用按钮铺，你写变量结构、初始变量、更新规则和状态栏 HTML">MVU 八件套</button>',
+      '    <button class="cw-chip cw-example" data-example="先 read 这张卡的描述，再改得更克制一些，只改语气不要改设定">读一遍再改</button>',
       '  </div>',
       '</div>',
-    ].join('');
+    ].join('') + renderTrace(trace);
     return;
   }
-  container.innerHTML = list.map(renderMessage).join('');
-  container.scrollTop = container.scrollHeight;
+  const stick = container.scrollHeight - container.scrollTop - container.clientHeight < 96;
+  const keepTop = container.scrollTop;
+  container.innerHTML = list.map(renderMessage).join('') + renderTrace(trace);
+  container.scrollTop = stick ? container.scrollHeight : keepTop;
 }
 
 /* -------------------------------- 预览 -------------------------------- */
@@ -192,7 +238,17 @@ export function renderPreview(container, data, opts) {
     '</div>',
   ].join('');
 
-  container.innerHTML = '<div class="cw-preview-inner">' + rows + avatarBlock + planBlock + metaBlock + changeBlock + actions + '</div>';
+  const filledFields = FIELD_LABELS.filter(([key]) => String(draft[key] || '').trim()).length;
+  const statGrid = [
+    '<div class="cw-stat-grid">',
+    '  <div class="cw-stat"><b>' + filledFields + '<small>/' + FIELD_LABELS.length + '</small></b><span>字段</span></div>',
+    '  <div class="cw-stat"><b>' + ((resources.regex || []).length) + '</b><span>正则</span></div>',
+    '  <div class="cw-stat"><b>' + scripts.length + '</b><span>脚本草稿</span></div>',
+    '  <div class="cw-stat"><b>' + ((changes && changes.items ? changes.items.length : 0)) + '</b><span>本轮写入</span></div>',
+    '</div>',
+  ].join('');
+
+  container.innerHTML = '<div class="cw-preview-inner">' + statGrid + rows + avatarBlock + planBlock + metaBlock + changeBlock + actions + '</div>';
 
   container.querySelectorAll('[data-pv]').forEach((btn) => {
     btn.addEventListener('click', () => {

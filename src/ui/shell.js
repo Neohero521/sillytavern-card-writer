@@ -18,16 +18,18 @@ export function createShell(opts) {
   let sendBtn = null;
   let stopBtn = null;
   let busy = false;
+  let phaseEl = null;
 
   function ensureRoot() {
     if (root && document.body.contains(root)) return root;
     root = document.createElement('div');
     root.className = 'cw-root';
     root.innerHTML = [
-      '<div class="cw-float" id="cw-float" title="我的写卡器（单击打开）">', SVG, '</div>',
+      '<div class="cw-float" id="cw-float" title="我的写卡器（单击打开）"><span class="cw-float-halo"></span>', SVG, '</div>',
       '<div class="cw-panel" id="cw-panel" hidden>',
         '  <header class="cw-head">',
-        '    <div class="cw-title"><span class="cw-dot"></span>我的写卡器<span class="cw-ver">v' + version + '</span></div>',
+        '    <div class="cw-title"><span class="cw-dot"></span><span class="cw-brand">我的写卡器</span><span class="cw-ver">v' + version + '</span></div>',
+        '    <div class="cw-phase" id="cw-phase" data-state="idle"><span class="cw-phase-dot"></span><span id="cw-phase-text">待命</span></div>',
         '    <div class="cw-status" id="cw-status"></div>',
         '    <div class="cw-actions">',
         '      <button class="cw-btn" data-act="slots" title="查看本地草稿存档">存档</button>',
@@ -66,6 +68,7 @@ export function createShell(opts) {
     logEl = root.querySelector('#cw-log');
     inputEl = root.querySelector('#cw-input');
     statusEl = root.querySelector('#cw-status');
+    phaseEl = root.querySelector('#cw-phase');
     slotsEl = root.querySelector('#cw-slots');
     floorsEl = root.querySelector('#cw-floors');
     sendBtn = root.querySelector('[data-act="send"]');
@@ -361,8 +364,14 @@ export function createShell(opts) {
     setStatus(text) {
       if (statusEl) statusEl.textContent = text || '';
     },
-    renderChat(messages) {
-      if (logEl) renderChat(logEl, messages);
+    setPhase(text, state) {
+      if (!phaseEl) return;
+      phaseEl.dataset.state = state || 'idle';
+      const label = phaseEl.querySelector('#cw-phase-text');
+      if (label) label.textContent = text || '待命';
+    },
+    renderChat(messages, trace) {
+      if (logEl) renderChat(logEl, messages, trace);
     },
     renderInspector(data) {
       const el = root && root.querySelector('.cw-inspector');

@@ -131,5 +131,6 @@ export function emptySession(id, name) {
     plan: [],
     todos: [],
     floors: [],
+    trace: [],
   };
 }
