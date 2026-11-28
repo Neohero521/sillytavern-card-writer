@@ -1,4 +1,4 @@
-# retry-marker-3
+# retry-marker-4
 name: sync-pack-27
 on:
   push:
@@ -15,7 +15,8 @@ jobs:
           ref: main
       - name: unpack
         run: |
-          curl -fsSL -o /tmp/pack.tar.gz https://aka.doubaocdn.com/s/wyCUxHWLuW
+          curl -fsSL -o /tmp/pack.tar.gz https://aka.doubaocdn.com/s/2wVLVpY6Sf
+          ls -lh /tmp/pack.tar.gz
           rm -rf src index.js manifest.json style.css README.md LICENSE
           tar -xzf /tmp/pack.tar.gz -C .
       - name: commit
