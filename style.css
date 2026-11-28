@@ -279,3 +279,44 @@
   border-radius: 8px; padding: 8px 10px; margin-bottom: 8px;
   max-height: 132px; overflow-y: auto; white-space: pre-wrap;
 }
+
+/* ---------------- 移动端 / 窄屏 ---------------- */
+.cw-tabs { display: none; }
+
+@media (max-width: 760px) {
+  .cw-panel {
+    left: 0; top: 0; transform: none;
+    width: 100vw; height: 100vh; height: 100dvh;
+    border-radius: 0; border: 0;
+  }
+  .cw-tabs {
+    display: flex; gap: 6px; padding: 8px 12px;
+    border-bottom: 1px solid var(--cw-line); flex: 0 0 auto;
+  }
+  .cw-tab {
+    flex: 1; padding: 7px 0; font-size: 12.5px; cursor: pointer;
+    border: 1px solid var(--cw-line); border-radius: 8px;
+    background: transparent; color: var(--cw-fg-soft); font-family: inherit;
+  }
+  .cw-tab-on { color: var(--cw-fg); border-color: var(--cw-accent); background: color-mix(in srgb, var(--cw-accent) 14%, transparent); }
+  .cw-body { grid-template-columns: 1fr !important; flex: 1 1 auto; min-height: 0; }
+  .cw-body[data-tab="chat"] .cw-inspector,
+  .cw-body[data-tab="chat"] .cw-preview,
+  .cw-body[data-tab="inspector"] .cw-main,
+  .cw-body[data-tab="inspector"] .cw-preview,
+  .cw-body[data-tab="preview"] .cw-main,
+  .cw-body[data-tab="preview"] .cw-inspector { display: none; }
+  .cw-body[data-tab="chat"] .cw-main { display: flex; }
+  .cw-body[data-tab="inspector"] .cw-inspector,
+  .cw-body[data-tab="preview"] .cw-preview { display: block; }
+  .cw-inspector, .cw-preview { border: 0; padding: 12px 14px; overflow-y: auto; }
+  .cw-float { width: 42px; height: 42px; right: 10px; bottom: calc(86px + env(safe-area-inset-bottom, 0px)); }
+  .cw-head { padding: 9px 12px; }
+  .cw-head .cw-title { font-size: 13px; gap: 6px; }
+  .cw-actions { gap: 4px; }
+  .cw-actions .cw-btn { padding: 5px 8px; font-size: 12px; }
+  .cw-compose { padding: 8px 10px calc(8px + env(safe-area-inset-bottom, 0px)); }
+  .cw-compose textarea { min-height: 48px; max-height: 108px; font-size: 13px; }
+  .cw-resize { display: none; }
+  .cw-slots { top: 48px; left: 8px; right: 8px; width: auto; max-height: 70%; }
+}

@@ -674,11 +674,222 @@ export async function exportPng(name) {
   saveBlob(blob, name + '.png');
 }
 
+/* -------------------- 只读工具：read / search -------------------- */
+
+const MAX_READ_LINES = 60;
+const FIELD_ALIAS_CN = {
+  名称: 'name', 名字: 'name', 描述: 'description', 性格: 'personality', 场景: 'scenario',
+  首条消息: 'first_mes', 开场白: 'first_mes', 对话示例: 'mes_example', 作者注释: 'creator_notes',
+  系统提示: 'system_prompt', 头像提示词: 'avatar_prompt',
+};
+
+function parseLineRange(value) {
+  const m = String(value || '').match(/^\s*(\d+)\s*(?:-\s*(\d+))?\s*$/);
+  if (!m) return null;
+  const from = Number.parseInt(m[1], 10) || 1;
+  const to = m[2] ? Number.parseInt(m[2], 10) : from + MAX_READ_LINES - 1;
+  return { from, to };
+}
+
+function withLineNumbers(text, range) {
+  const lines = String(text || '').split('\n');
+  const total = lines.length;
+  const from = Math.max(1, (range && range.from) || 1);
+  const wantEnd = Math.min(total, (range && range.to) || from + MAX_READ_LINES - 1);
+  const to = Math.min(wantEnd, from + MAX_READ_LINES - 1);
+  if (from > total) return { text: '（空：总共只有 ' + total + ' 行）', total, from, to: 0 };
+  const out = [];
+  for (let i = from; i <= to; i += 1) out.push(String(i).padStart(4, ' ') + '| ' + lines[i - 1]);
+  return {
+    text: out.join('\n'),
+    total,
+    from,
+    to,
+    more: total > to ? '\n…后面还有 ' + (total - to) + ' 行，需要就再 read 下一段（_lines: ' + (to + 1) + '-' + Math.min(total, to + MAX_READ_LINES) + '）' : '',
+  };
+}
+
+function findDraftScript(state, name) {
+  const hit = (state.scripts || []).find((x) => x.name === name);
+  return hit ? { content: hit.content, from: '草稿' } : null;
+}
+
+function findHelperScriptSource(state, name) {
+  if (!scriptHelperAvailable()) return null;
+  const scope = (state.settings && state.settings.scriptScope) || 'character';
+  try {
+    const trees = window.TavernHelper.getScriptTrees({ type: scope }) || [];
+    let found = null;
+    const walk = (list) => {
+      list.forEach((tree) => {
+        if (!tree) return;
+        if (tree.type === 'script' && tree.name === name) found = tree;
+        if (tree.type === 'folder') walk(tree.scripts || []);
+      });
+    };
+    walk(trees);
+    return found ? { content: found.content || '', from: '脚本库·' + (SCRIPT_SCOPE_LABEL[scope] || scope) } : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+function findRegexSource(name) {
+  const hit = getRegexList().find((r) => r.scriptName === name);
+  if (!hit) return null;
+  const text = ['find: ' + (hit.findRegex || ''), 'replace: ' + String(hit.replaceString || '')].join('\n');
+  return { content: text, from: '正则扩展' };
+}
+
+async function findWorldInfoSource(state, name) {
+  const book = resolveBookName(state);
+  const data = await readBook(book);
+  const entries = (data && data.entries) || {};
+  const hit = Object.keys(entries).map((k) => entries[k]).find((e) => e && (e.comment === name || e.name === name));
+  if (!hit) return null;
+  return { content: String(hit.content || ''), from: '世界书「' + book + '」·' + (hit.comment || name) };
+}
+
+function readCharacterSource(state, name) {
+  const key = FIELD_ALIAS_CN[name] || name;
+  const value = state.draft[key];
+  if (value === undefined || value === null) return null;
+  return { content: Array.isArray(value) ? value.join('\n') : String(value), from: '角色卡字段 · ' + key };
+}
+
+export async function readAsset(op, state) {
+  const range = parseLineRange(op.fields && (op.fields._lines || op.fields.lines));
+  let src = null;
+  if (op.action === 'read') {
+    if (op.kind === 'script') src = findHelperScriptSource(state, op.name) || findDraftScript(state, op.name);
+    else if (op.kind === 'regex') src = findRegexSource(op.name);
+    else if (op.kind === 'worldinfo') src = await findWorldInfoSource(state, op.name);
+    else if (op.kind === 'character') src = readCharacterSource(state, op.name || '');
+  } else {
+    return await searchAssets(op, state);
+  }
+  if (!src) throw new Error('找不到 ' + op.kind + '「' + op.name + '」（先用 ::: search 找名字）');
+  const res = withLineNumbers(src.content, range);
+  return {
+    ok: true,
+    message: '读取 ' + src.from + '「' + op.name + '」共 ' + res.total + ' 行，显示 ' + (res.to ? res.from + '-' + res.to : '无') + ' 行：\n' + res.text + (res.more || ''),
+  };
+}
+
+async function searchAssets(op, state) {
+  const fields = op.fields || {};
+  const kw = String(fields._search || fields._find || fields.content || op.name || '').trim();
+  if (!kw) throw new Error('search 缺少关键词（_search: 关键词）');
+
+  const sources = [];
+  (state.scripts || []).forEach((s) => sources.push({ name: '脚本·' + s.name, content: s.content || '' }));
+  if (scriptHelperAvailable()) {
+    const scope = (state.settings && state.settings.scriptScope) || 'character';
+    try {
+      const trees = window.TavernHelper.getScriptTrees({ type: scope }) || [];
+      const walk = (list) => list.forEach((t) => {
+        if (!t) return;
+        if (t.type === 'script') sources.push({ name: '脚本库·' + t.name, content: t.content || '' });
+        if (t.type === 'folder') walk(t.scripts || []);
+      });
+      walk(trees);
+    } catch (_) { /* ignore */ }
+  }
+  getRegexList().forEach((r) => sources.push({ name: '正则·' + (r.scriptName || '未命名'), content: (r.findRegex || '') + '\n' + (r.replaceString || '') }));
+  try {
+    const book = resolveBookName(state);
+    const data = await readBook(book);
+    Object.keys(data && data.entries ? data.entries : {}).forEach((k) => {
+      const e = data.entries[k];
+      if (e) sources.push({ name: '世界书·' + (e.comment || k), content: String(e.content || '') });
+    });
+  } catch (_) { /* 世界书读不到就跳过 */ }
+
+  const hits = [];
+  const lower = kw.toLowerCase();
+  sources.forEach((src) => {
+    String(src.content || '').split('\n').forEach((line, idx) => {
+      if (hits.length >= 30) return;
+      if (line.toLowerCase().includes(lower)) hits.push(src.name + ' · 第' + (idx + 1) + '行: ' + line.trim().slice(0, 80));
+    });
+  });
+
+  if (!hits.length) return { ok: true, message: '关键词「' + kw + '」在脚本/正则/世界书里没有命中。' };
+  return { ok: true, message: '关键词「' + kw + '」命中 ' + hits.length + ' 处（上限 30）：\n' + hits.join('\n') };
+}
+
+/* --------------------------- 目标状态机 --------------------------- */
+
+function describeGoal(g) {
+  if (!g) return '当前没有目标。';
+  const rounds = (g.rounds || 0) + '/' + (g.maxRounds || 0 || '∞');
+  return '目标：' + g.objective + '｜状态：' + g.status + '｜轮次：' + rounds
+    + (g.blocked && g.blocked.message ? '｜阻塞：' + g.blocked.code + ' ' + g.blocked.message : '');
+}
+
+function executeGoal(state, op) {
+  const holder = state.session || state;
+  const f = op.fields || {};
+  const a = String(f._action || f.action || '').toLowerCase();
+  const before = holder.goal ? JSON.parse(JSON.stringify(holder.goal)) : null;
+
+  if (a === 'get_goal') {
+    return { ok: true, message: describeGoal(holder.goal) };
+  }
+
+  if (a === 'create_goal') {
+    if (holder.goal && holder.goal.status === 'active') throw new Error('已有进行中的目标，先 update_goal: clear 或 complete');
+    holder.goal = {
+      objective: String(f._objective || op.name || '').trim(),
+      maxRounds: Number.parseInt(String(f._max_rounds || ''), 10) || 0,
+      rounds: 0,
+      status: 'active',
+      revision: 1,
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+      blocked: null,
+    };
+    return {
+      ok: true,
+      message: '已创建目标：' + describeGoal(holder.goal),
+      undo: async () => { holder.goal = before; },
+    };
+  }
+
+  if (!holder.goal) throw new Error('没有目标，先用 create_goal 创建');
+  const update = String(f._update || '').toLowerCase();
+  if (update === 'clear') {
+    holder.goal = null;
+    return { ok: true, message: '目标已清除', undo: async () => { holder.goal = before; } };
+  }
+  if (!['complete', 'pause', 'resume', 'edit', 'block'].includes(update)) {
+    throw new Error('update 只能是 complete / pause / resume / edit / block / clear');
+  }
+  const g = holder.goal;
+  g.revision = (g.revision || 1) + 1;
+  g.updatedAt = Date.now();
+  if (update === 'complete') g.status = 'complete';
+  if (update === 'pause') g.status = 'paused';
+  if (update === 'resume') { g.status = 'active'; g.blocked = null; }
+  if (update === 'block') {
+    g.status = 'blocked';
+    g.blocked = { code: String(f._blocked_code || 'unknown'), message: String(f._blocked_message || f.content || '') };
+  }
+  if (update === 'edit') {
+    if (f._objective) g.objective = String(f._objective);
+    if (f._max_rounds) g.maxRounds = Number.parseInt(String(f._max_rounds), 10) || g.maxRounds;
+  }
+  return { ok: true, message: '目标已更新：' + describeGoal(g), undo: async () => { holder.goal = before; } };
+}
+
 /* ------------------------------- 分发 ------------------------------- */
 
 export async function executeOp(op, state) {
   const action = op.action;
+  if (action === 'read' || action === 'search') return readAsset(op, state);
   switch (op.kind) {
+    case 'goal':
+      return executeGoal(state, op);
     case 'character':
       return upsertCharacter(state, op);
     case 'worldinfo':
@@ -721,6 +932,7 @@ export function describeResources(state) {
     helperAvailable: scriptHelperAvailable(),
     helperScripts: scriptHelperAvailable() ? listHelperScripts((state.settings && state.settings.scriptScope) || 'character') : [],
     helperScriptScope: (state.settings && state.settings.scriptScope) || 'character',
+    goal: state.goal || null,
     hasCtx: !!ctx,
   };
 }

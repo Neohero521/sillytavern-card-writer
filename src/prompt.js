@@ -53,6 +53,9 @@ export const SECTIONS = [
       '收到【执行结果】：失败项按报错改；成功项不要重复写；冲突（重名条目、正则语法错）优先改名或改写法，不要覆盖别人的东西。',
       '全部达成后单独输出一行「### 完成」，不要再多写操作块。',
       '预算意识：单个条目正文一般 200-1200 字；世界书总量别超过 8 条，除非用户明确要求拆细。',
+      '改已有脚本/正则/世界书前，先用只读工具看原文：`::: read script:名字`（可加 `_lines: 12-40`，一次最多 60 行），别凭记忆整段重写。',
+      '找东西用 `::: search script:_`（或 regex/worldinfo）+ `_search: 关键词`，会回显资产名、行号与命中行。',
+      '长任务（多步、可能跨轮）先 `::: upsert goal:目标名` + `_action: create_goal` + `_objective: …`；状态用 update_goal 的 complete/pause/resume/block/clear 管，别跑偏。',
     ].join('\n'),
   },
   {
@@ -164,6 +167,7 @@ function resourceSnapshot(res) {
     '- 目标世界书：' + (res.book || '未定'),
     '- 已有正则：' + (res.regex && res.regex.length ? res.regex.slice(0, 12).join('、') : '无'),
     '- 草稿内脚本：' + (res.scripts && res.scripts.length ? res.scripts.join('、') : '无'),
+    '- 当前目标：' + (res.goal ? (res.goal.objective + '（' + res.goal.status + '，轮次 ' + (res.goal.rounds || 0) + '/' + (res.goal.maxRounds || '∞') + '）') : '无'),
     '- 脚本库（' + ({ character: '角色', preset: '预设', global: '全局' }[res.helperScriptScope] || '角色') + '）：'
       + (res.helperScripts && res.helperScripts.length ? res.helperScripts.slice(0, 12).join('、') : '空或未装酒馆助手'),
   ].join('\n');

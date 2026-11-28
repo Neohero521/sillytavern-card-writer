@@ -2,7 +2,7 @@
 
 写在酒馆里的 AI 写卡 Agent：一句需求进去，角色卡字段、世界书条目、正则、脚本各自落到酒馆真正的位置，而不是先攒一堆 JSON 再手动粘贴。
 
-> 版本 **2.3.0**，完全重写。旧 v329 单文件版留作归档，不再从这个仓库加载。
+> 版本 **2.4.0**，完全重写。旧 v329 单文件版留作归档，不再从这个仓库加载。
 
 ## 安装
 
@@ -33,6 +33,35 @@ git clone https://github.com/Neohero521/sillytavern-card-writer.git \
 | 样式 | `teleportStyle` 注入 head | 扩展自带 `style.css`，吃酒馆主题变量 |
 | 配置 | 自维护 localStorage 键 | `extensionSettings.cardWriter`，随酒馆设置保存 |
 | 大存档 | 塞 localStorage | IndexedDB `card_writer_v2` |
+
+## 移动端
+
+窄屏（手机 / 竖屏平板）下面板直接全屏，顶部多一条「对话 / 内容 / 预览」tab 条：
+
+- 悬浮球 42px，贴右下角，避让手机底部操作条（`env(safe-area-inset-bottom)`）
+- 窗口缩放或横竖屏切换时坐标自动夹回视口，不会飘到屏幕外
+- 三个 tab 单列显示，不再并排挤成一条线
+
+## 只读工具与目标
+
+模型不能只靠记忆改东西，所以给了三件工具：
+
+```
+::: read script:状态栏
+_lines: 12-40
+
+::: search script:_
+_search: getAllVariables
+
+::: upsert goal:写完整卡
+_action: create_goal
+_objective: 把这张卡写到能直接开聊
+_max_rounds: 8
+```
+
+- `read` 支持 `script` / `regex` / `worldinfo` / `character`，带行号，一次最多 60 行，超出会提示下一段从哪行继续
+- `search` 跨草稿 + 脚本库 + 正则 + 世界书扫关键词，回显资产名、行号和命中行（上限 30 条）
+- `goal` 是持久目标：`create_goal` / `get_goal` / `update_goal`（complete、pause、resume、edit、block、clear），轮次随每次生成累加，目标状态会回灌进下一轮提示词
 
 ## 怎么用
 

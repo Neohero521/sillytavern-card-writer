@@ -20,7 +20,7 @@
  * 兼容：散装 ```javascript 代码块不会被当脚本执行，只提示用户改格式。
  */
 
-const HEAD = /^\s*:::\s*(upsert|delete|patch|remove)\s+([A-Za-z]+)\s*(?::\s*(.+?))?\s*$/;
+const HEAD = /^\s*:::\s*(upsert|delete|patch|remove|read|search)\s+([A-Za-z_]+)\s*(?::\s*(.+?))?\s*$/;
 
 export const KIND_ALIAS = {
   char: 'character', card: 'character', character: 'character',
@@ -28,10 +28,11 @@ export const KIND_ALIAS = {
   regex: 'regex', regexp: 'regex', regex_script: 'regex',
   script: 'script', scripts: 'script', js: 'script',
   vars: 'vars', variable: 'vars', mvu: 'vars',
+  goal: 'goal', objective: 'goal',
   avatar: 'avatar', 头像: 'avatar', visual: 'avatar', image: 'avatar', avatar_prompt: 'avatar',
 };
 
-export const KINDS = ['character', 'worldinfo', 'regex', 'script', 'vars', 'avatar'];
+export const KINDS = ['character', 'worldinfo', 'regex', 'script', 'vars', 'avatar', 'goal'];
 
 const FIELD_ALIAS = {
   key: 'keys', keyword: 'keys', keywords: 'keys', triggers: 'keys', 触发词: 'keys',
@@ -118,6 +119,13 @@ function finalize(op) {
 }
 
 export function validateOp(op) {
+  if (op.action === 'read' || op.action === 'search') {
+    if (!['script', 'regex', 'worldinfo', 'character'].includes(op.kind)) {
+      return { ok: false, reason: 'read/search 只支持 script / regex / worldinfo / character' };
+    }
+    if (op.kind !== 'character' && !op.name) return { ok: false, reason: op.action + ' 缺少目标名' };
+    return { ok: true };
+  }
   if (!KINDS.includes(op.kind)) return { ok: false, reason: '未知类型 ' + op.kind + '（只支持 character / worldinfo / regex / script / vars）' };
   if (op.action !== 'delete' && !op.name) return { ok: false, reason: op.kind + ' 缺少名字（写成 ::: upsert ' + op.kind + ':名字）' };
 
@@ -142,6 +150,15 @@ export function validateOp(op) {
     case 'script': {
       if (op.action === 'delete') return { ok: true };
       if (!f.content) return { ok: false, reason: 'script 缺少 content（脚本正文）' };
+      return { ok: true };
+    }
+    case 'goal': {
+      const a = String(f._action || f.action || '').toLowerCase();
+      if (!['get_goal', 'create_goal', 'update_goal'].includes(a)) {
+        return { ok: false, reason: 'goal 缺少 _action（get_goal / create_goal / update_goal）' };
+      }
+      if (a === 'create_goal' && !f._objective) return { ok: false, reason: 'create_goal 缺少 _objective' };
+      if (a === 'update_goal' && !f._update) return { ok: false, reason: 'update_goal 缺少 _update（complete|pause|resume|edit|block|clear）' };
       return { ok: true };
     }
     case 'avatar': {

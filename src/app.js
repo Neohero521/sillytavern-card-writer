@@ -45,6 +45,8 @@ export async function boot({ base, version }) {
     scripts: app.session.scripts,
     vars: app.session.vars,
     bookName: resolveBookName({ settings: app.settings, draft: app.session.draft }),
+    goal: app.session.goal || null,
+    session: app.session,
     charName: charName(),
   });
 
@@ -93,6 +95,7 @@ export async function boot({ base, version }) {
       for (let step = 0; step < maxSteps; step += 1) {
         if (app.stopRequested) { app.ui.setStatus('已停止'); break; }
         app.ui.setStatus('生成中 · 第 ' + (step + 1) + '/' + maxSteps + ' 轮');
+        if (app.session.goal && app.session.goal.status === 'active') app.session.goal.rounds = (app.session.goal.rounds || 0) + 1;
 
         const resources = describeResources(app.state());
         const prompt = buildPrompt({

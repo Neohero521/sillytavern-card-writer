@@ -34,7 +34,12 @@ export function createShell(opts) {
         '      <button class="cw-btn" data-act="close" title="关闭面板">×</button>',
         '    </div>',
         '  </header>',
-        '  <div class="cw-body">',
+        '  <div class="cw-tabs" id="cw-tabs">',
+        '    <button class="cw-tab cw-tab-on" data-tab="chat">对话</button>',
+        '    <button class="cw-tab" data-tab="inspector">内容</button>',
+        '    <button class="cw-tab" data-tab="preview">预览</button>',
+        '  </div>',
+        '  <div class="cw-body" data-tab="chat">',
         '    <aside class="cw-col cw-inspector"></aside>',
         '    <main class="cw-col cw-main">',
         '      <div class="cw-log" id="cw-log"></div>',
@@ -67,6 +72,13 @@ export function createShell(opts) {
     bindResize(root.querySelector('.cw-resize'));
 
     root.addEventListener('click', (e) => {
+      const tab = e.target.closest('.cw-tab');
+      if (tab) {
+        const body = root.querySelector('.cw-body');
+        if (body) body.dataset.tab = tab.dataset.tab;
+        root.querySelectorAll('.cw-tab').forEach((b) => b.classList.toggle('cw-tab-on', b === tab));
+        return;
+      }
       const btn = e.target.closest('[data-act]');
       if (!btn) return;
       const act = btn.dataset.act;
@@ -117,6 +129,25 @@ export function createShell(opts) {
     opts.onSend(text);
   }
 
+  /** 把悬浮球夹回视口内：桌面拖过的小屏打开、旋转屏都不会飘到屏幕外 */
+  function clampFloat(el) {
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    const w = window.innerWidth || document.documentElement.clientWidth;
+    const h = window.innerHeight || document.documentElement.clientHeight;
+    if (!w || !h) return;
+    let x = r.left;
+    let y = r.top;
+    if (x + r.width > w - 4 || x < 4 || y + r.height > h - 4 || y < 4) {
+      x = Math.min(Math.max(4, x), Math.max(4, w - r.width - 4));
+      y = Math.min(Math.max(4, y), Math.max(4, h - r.height - 4));
+      el.style.left = x + 'px';
+      el.style.top = y + 'px';
+      el.style.right = 'auto';
+      el.style.bottom = 'auto';
+    }
+  }
+
   function bindFloat(el) {
     let dragging = false;
     let moved = false;
@@ -129,6 +160,9 @@ export function createShell(opts) {
       el.style.right = 'auto';
       el.style.bottom = 'auto';
     }
+    clampFloat(el);
+    window.addEventListener('resize', () => clampFloat(el));
+    window.addEventListener('orientationchange', () => setTimeout(() => clampFloat(el), 260));
 
     el.addEventListener('pointerdown', (e) => {
       dragging = true; moved = false;
@@ -208,6 +242,7 @@ export function createShell(opts) {
 
   function applyRect() {
     if (!panel) return;
+    if (window.innerWidth <= 700) return; // 窄屏走整屏，忽略桌面记下的宽高
     const p = settings.panel || {};
     if (p.width) panel.style.width = p.width + 'px';
     if (p.height) panel.style.height = p.height + 'px';
