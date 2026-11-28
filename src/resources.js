@@ -76,16 +76,18 @@ export async function writeBook(name, data) {
 }
 
 function resolveBookName(state) {
-  const explicit = (state.settings && state.settings.bookName) || '';
-  if (explicit) return explicit;
   const boundWorld = (state.draft && state.draft.world) || '';
   if (boundWorld) return boundWorld;
   const ch = characterForState(state);
   const chWorld = (ch && ch.data && ch.data.extensions && ch.data.extensions.world) || (ch && (ch.world || (ch.data && ch.data.world))) || '';
   if (chWorld) return chWorld;
+  // 卡名优先于全局「世界书名」设置：新卡不该被上一张卡固定的书名带走
   const cardName = (state.draft && state.draft.name) || '';
   const charName = state.charName || '';
-  return cardName || (charName ? charName + '·扩展' : '写卡器世界书');
+  if (cardName) return cardName;
+  const explicit = (state.settings && state.settings.bookName) || '';
+  if (explicit) return explicit;
+  return charName ? charName + '·扩展' : '写卡器世界书';
 }
 
 function buildEntry(uid, name, fields) {
@@ -224,6 +226,11 @@ async function persistScopedRegexes(state) {
       avatar: ch.avatar,
       data: { extensions: { regex_scripts: list } },
     });
+    // 同步内存里的当前角色，刷新前也能立刻生效
+    if (ch.data) {
+      ch.data.extensions = ch.data.extensions || {};
+      ch.data.extensions.regex_scripts = JSON.parse(JSON.stringify(list));
+    }
     const ctx = getCtx();
     const ext = ctx && ctx.extensionSettings;
     if (ext) {
