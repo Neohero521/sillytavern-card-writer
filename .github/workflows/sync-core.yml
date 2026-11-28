@@ -1,0 +1,34 @@
+name: Sync core script
+
+on:
+  push:
+    paths:
+      - '.github/workflows/sync-core.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download core script from source
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 --retry-delay 3 \
+            "https://aka.doubaocdn.com/s/H55Ot2AcvV" -o index.js
+          ls -l index.js
+          head -c 120 index.js; echo
+
+      - name: Commit core script
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git diff --quiet -- index.js; then echo "no change"; exit 0; fi
+          git add index.js
+          git commit -m "chore: sync 写卡器 v329.59 core (index.js)"
+          git push
