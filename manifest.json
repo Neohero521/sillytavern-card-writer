@@ -1,0 +1,11 @@
+{
+  "display_name": "我的写卡器",
+  "loading_order": 120,
+  "requires": [],
+  "optional": [],
+  "js": "index.js",
+  "author": "Neohero521",
+  "version": "329.59.0",
+  "homePage": "https://github.com/Neohero521/sillytavern-card-writer",
+  "auto_update": true
+}
