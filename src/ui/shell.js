@@ -1,0 +1,269 @@
+/**
+ * 界面骨架：悬浮入口 + 主面板 + 扩展设置抽屉
+ * 只用酒馆页面自己的 DOM，不做 iframe。
+ */
+import { renderChat, renderInspector, renderPreview } from './views.js';
+
+const SVG = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M13 2L3 14h6l-1 8 10-12h-6l1-8z" fill="currentColor"/></svg>';
+
+export function createShell(opts) {
+  const { version, settings } = opts;
+  let root = null;
+  let panel = null;
+  let logEl = null;
+  let inputEl = null;
+  let statusEl = null;
+  let sendBtn = null;
+  let stopBtn = null;
+  let busy = false;
+
+  function ensureRoot() {
+    if (root && document.body.contains(root)) return root;
+    root = document.createElement('div');
+    root.className = 'cw-root';
+    root.innerHTML = [
+      '<div class="cw-float" id="cw-float" title="我的写卡器（单击打开）">', SVG, '</div>',
+      '<div class="cw-panel" id="cw-panel" hidden>',
+        '  <header class="cw-head">',
+        '    <div class="cw-title"><span class="cw-dot"></span>我的写卡器<span class="cw-ver">v' + version + '</span></div>',
+        '    <div class="cw-status" id="cw-status"></div>',
+        '    <div class="cw-actions">',
+        '      <button class="cw-btn" data-act="reset" title="清空当前草稿，开一张新卡">新卡</button>',
+        '      <button class="cw-btn" data-act="close" title="关闭面板">×</button>',
+        '    </div>',
+        '  </header>',
+        '  <div class="cw-body">',
+        '    <aside class="cw-col cw-inspector"></aside>',
+        '    <main class="cw-col cw-main">',
+        '      <div class="cw-log" id="cw-log"></div>',
+        '      <div class="cw-compose">',
+        '        <textarea id="cw-input" rows="2" placeholder="描述你的想法，例如：做一个冷面药剂师女主，带一条世界观条目……（Ctrl+Enter 发送）"></textarea>',
+        '        <div class="cw-compose-bar">',
+        '          <button class="cw-btn cw-primary" data-act="send">发送</button>',
+        '          <button class="cw-btn cw-ghost" data-act="stop" hidden>停止</button>',
+        '        </div>',
+        '      </div>',
+        '    </main>',
+        '    <aside class="cw-col cw-preview"></aside>',
+        '  </div>',
+        '  <div class="cw-resize" title="拖动调整大小"></div>',
+      '</div>',
+    ].join('\n');
+    document.body.appendChild(root);
+
+    panel = root.querySelector('#cw-panel');
+    logEl = root.querySelector('#cw-log');
+    inputEl = root.querySelector('#cw-input');
+    statusEl = root.querySelector('#cw-status');
+    sendBtn = root.querySelector('[data-act="send"]');
+    stopBtn = root.querySelector('[data-act="stop"]');
+
+    bindFloat(root.querySelector('#cw-float'));
+    bindPanel(root.querySelector('.cw-head'));
+    bindResize(root.querySelector('.cw-resize'));
+
+    root.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-act]');
+      if (!btn) return;
+      const act = btn.dataset.act;
+      if (act === 'close') close();
+      if (act === 'reset') opts.onReset();
+      if (act === 'send') doSend();
+      if (act === 'stop') opts.onStop();
+    });
+
+    inputEl.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); doSend(); }
+    });
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && panel && !panel.hidden) close();
+    });
+
+    applyRect();
+    return root;
+  }
+
+  function doSend() {
+    const text = String(inputEl.value || '').trim();
+    if (!text || busy) return;
+    inputEl.value = '';
+    opts.onSend(text);
+  }
+
+  function bindFloat(el) {
+    let dragging = false;
+    let moved = false;
+    let startX = 0; let startY = 0; let originX = 0; let originY = 0;
+
+    const pos = settings.float || {};
+    if (typeof pos.x === 'number' && typeof pos.y === 'number') {
+      el.style.left = pos.x + 'px';
+      el.style.top = pos.y + 'px';
+      el.style.right = 'auto';
+      el.style.bottom = 'auto';
+    }
+
+    el.addEventListener('pointerdown', (e) => {
+      dragging = true; moved = false;
+      startX = e.clientX; startY = e.clientY;
+      const r = el.getBoundingClientRect();
+      originX = r.left; originY = r.top;
+      el.setPointerCapture(e.pointerId);
+    });
+
+    el.addEventListener('pointermove', (e) => {
+      if (!dragging) return;
+      const dx = e.clientX - startX; const dy = e.clientY - startY;
+      if (Math.abs(dx) + Math.abs(dy) > 3) moved = true;
+      el.style.left = Math.max(4, originX + dx) + 'px';
+      el.style.top = Math.max(4, originY + dy) + 'px';
+      el.style.right = 'auto';
+      el.style.bottom = 'auto';
+    });
+
+    el.addEventListener('pointerup', () => {
+      if (!dragging) return;
+      dragging = false;
+      if (moved) {
+        const r = el.getBoundingClientRect();
+        settings.float = { x: Math.round(r.left), y: Math.round(r.top) };
+        opts.onSettingsChange({ float: settings.float });
+      } else {
+        toggle();
+      }
+    });
+  }
+
+  function bindPanel(head) {
+    let dragging = false; let startX = 0; let startY = 0; let originX = 0; let originY = 0;
+    head.addEventListener('pointerdown', (e) => {
+      if (e.target.closest('[data-act]')) return;
+      dragging = true;
+      startX = e.clientX; startY = e.clientY;
+      const r = panel.getBoundingClientRect();
+      originX = r.left; originY = r.top;
+      head.setPointerCapture(e.pointerId);
+    });
+    head.addEventListener('pointermove', (e) => {
+      if (!dragging) return;
+      panel.style.left = (originX + e.clientX - startX) + 'px';
+      panel.style.top = (originY + e.clientY - startY) + 'px';
+      panel.style.right = 'auto';
+      panel.style.bottom = 'auto';
+      panel.style.transform = 'none';
+    });
+    head.addEventListener('pointerup', () => { dragging = false; });
+  }
+
+  function bindResize(handle) {
+    let resizing = false;
+    handle.addEventListener('pointerdown', (e) => {
+      resizing = true;
+      handle.setPointerCapture(e.pointerId);
+      e.preventDefault();
+    });
+    handle.addEventListener('pointermove', (e) => {
+      if (!resizing) return;
+      const r = panel.getBoundingClientRect();
+      const w = Math.max(760, Math.min(window.innerWidth - 24, e.clientX - r.left));
+      const h = Math.max(420, Math.min(window.innerHeight - 24, e.clientY - r.top));
+      panel.style.width = w + 'px';
+      panel.style.height = h + 'px';
+    });
+    handle.addEventListener('pointerup', () => {
+      if (!resizing) return;
+      resizing = false;
+      const r = panel.getBoundingClientRect();
+      settings.panel = { width: Math.round(r.width), height: Math.round(r.height) };
+      opts.onSettingsChange({ panel: settings.panel });
+    });
+  }
+
+  function applyRect() {
+    if (!panel) return;
+    const p = settings.panel || {};
+    if (p.width) panel.style.width = p.width + 'px';
+    if (p.height) panel.style.height = p.height + 'px';
+  }
+
+  function open() {
+    ensureRoot();
+    panel.hidden = false;
+    root.classList.add('cw-open');
+    requestAnimationFrame(() => inputEl && inputEl.focus());
+  }
+
+  function close() {
+    if (!panel) return;
+    panel.hidden = true;
+    root.classList.remove('cw-open');
+    if (opts.onClose) opts.onClose();
+  }
+
+  function toggle() {
+    if (!panel || panel.hidden) open(); else close();
+  }
+
+  function mount() {
+    ensureRoot();
+    registerSettingsPanel();
+  }
+
+  function registerSettingsPanel() {
+    const host = document.getElementById('extensions_settings2') || document.getElementById('extensions_settings');
+    if (!host) return;
+    if (host.querySelector('#cw-settings-block')) return;
+
+    const block = document.createElement('div');
+    block.id = 'cw-settings-block';
+    block.className = 'cw-settings-block';
+    block.innerHTML = [
+      '<div class="cw-settings-title">我的写卡器</div>',
+      '<label class="cw-settings-row">Agent 最大轮次',
+      '  <input type="number" min="1" max="8" step="1" data-set="maxSteps" value="' + (settings.maxSteps || 4) + '">',
+      '</label>',
+      '<label class="cw-settings-row">提示词预算（token）',
+      '  <input type="number" min="1500" max="20000" step="500" data-set="budget" value="' + (settings.budget || 6000) + '">',
+      '</label>',
+      '<label class="cw-settings-row">目标世界书（留空按卡名新建）',
+      '  <input type="text" data-set="bookName" value="' + String(settings.bookName || '') + '">',
+      '</label>',
+      '<div class="cw-settings-hint">世界书写入走 /api/worldinfo/edit；正则写进酒馆正则扩展设置；角色卡走 createOrEditCharacter。</div>',
+    ].join('');
+    block.addEventListener('change', (e) => {
+      const key = e.target.dataset.set;
+      if (!key) return;
+      let value = e.target.value;
+      if (e.target.type === 'number') value = Number.parseInt(value, 10) || 0;
+      settings[key] = value;
+      opts.onSettingsChange({ [key]: value });
+    });
+    host.appendChild(block);
+  }
+
+  return {
+    mount, open, close, toggle,
+    setBusy(value) {
+      busy = !!value;
+      if (!root) return;
+      sendBtn.disabled = busy;
+      stopBtn.hidden = !busy;
+      sendBtn.textContent = busy ? '生成中…' : '发送';
+    },
+    setStatus(text) {
+      if (statusEl) statusEl.textContent = text || '';
+    },
+    renderChat(messages) {
+      if (logEl) renderChat(logEl, messages);
+    },
+    renderInspector(data) {
+      const el = root && root.querySelector('.cw-inspector');
+      if (el) renderInspector(el, data, opts.onToggleSection);
+    },
+    renderPreview(data) {
+      const el = root && root.querySelector('.cw-preview');
+      if (el) renderPreview(el, data, opts);
+    },
+  };
+}

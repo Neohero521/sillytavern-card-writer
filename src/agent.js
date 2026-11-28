@@ -1,0 +1,78 @@
+/**
+ * Agent 编排：变更集 + 操作执行 + 观察回灌
+ * 模型只吐文本，所以这里负责"把文本变成事务，再把事务结果变回文本"。
+ */
+import { validateOp } from './ops.js';
+import { executeOp } from './resources.js';
+
+export class ChangeSet {
+  constructor() {
+    this.items = [];
+    this.closed = false;
+  }
+
+  record(entry) {
+    if (this.closed) return;
+    this.items.push(entry);
+  }
+
+  get size() { return this.items.length; }
+  get isEmpty() { return this.items.length === 0; }
+
+  async rollback() {
+    const undone = [];
+    for (let i = this.items.length - 1; i >= 0; i -= 1) {
+      const item = this.items[i];
+      try {
+        if (typeof item.undo === 'function') await item.undo();
+        undone.push(item.label);
+      } catch (err) {
+        undone.push(item.label + '（回滚失败：' + (err.message || err) + '）');
+      }
+    }
+    this.items = [];
+    return undone;
+  }
+
+  summary() {
+    return this.items.map((it) => ({ label: it.label, kind: it.kind, name: it.name, message: it.message }));
+  }
+}
+
+/**
+ * 执行一批操作，返回给模型看的观察文本。
+ * 单条失败不中断整批——模型需要知道"哪条挂了、为什么"，才能自己改。
+ */
+export async function executeOps(ops, { state, changes }) {
+  const lines = [];
+  for (const op of ops) {
+    const label = op.action + ' ' + op.kind + (op.name ? ':' + op.name : '');
+    const invalid = validateOp(op);
+    if (!invalid.ok) {
+      lines.push('- ' + label + ' → 未执行：' + invalid.reason);
+      continue;
+    }
+    try {
+      const result = await executeOp(op, state);
+      if (changes && result && typeof result.undo === 'function') {
+        changes.record({ label, kind: op.kind, name: op.name, message: result.message || '', undo: result.undo });
+      }
+      lines.push('- ' + label + ' → 成功：' + (result.message || '已写入'));
+    } catch (err) {
+      lines.push('- ' + label + ' → 失败：' + (err && err.message ? err.message : String(err)));
+    }
+  }
+  return lines;
+}
+
+/** 组装回灌文本：让下一轮知道自己上一轮做了什么 */
+export function buildObservation(ops, resultLines) {
+  const head = '【执行结果】第 ' + ops.length + ' 个操作块的处理情况';
+  return head + '\n' + resultLines.join('\n') + '\n\n按这个结果继续：失败的先修，成功的不要重复写。全部达成时输出「### 完成」。';
+}
+
+/** 判断模型是否宣告收工 */
+export function isFinished(text) {
+  const s = String(text || '');
+  return /###\s*完成/.test(s) || /任务完成/.test(s) || /^\s*完成\s*$/m.test(s);
+}

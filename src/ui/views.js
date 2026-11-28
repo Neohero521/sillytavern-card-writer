@@ -1,0 +1,156 @@
+/**
+ * 三个视图的渲染：发送内容 / 对话 / 预览
+ * 全部字符串拼装 + 事件委托，不引入额外框架。
+ */
+import { escapeHtml, estimateTokens } from '../st.js';
+import { splitOps, parseOps } from '../ops.js';
+
+function fmtTokens(n) {
+  if (n >= 1000) return (n / 1000).toFixed(1) + 'k';
+  return String(n);
+}
+
+/* ------------------------------ 发送内容 ------------------------------ */
+export function renderInspector(container, data, onToggle) {
+  const { sections = [], promptText = '', budget = 6000 } = data || {};
+  const total = estimateTokens(promptText);
+
+  const groups = {};
+  sections.forEach((s) => {
+    groups[s.group] = groups[s.group] || [];
+    groups[s.group].push(s);
+  });
+
+  const parts = [
+    '<div class="cw-sec-head">发送内容',
+    '  <span class="cw-token">≈' + fmtTokens(total) + ' / ' + fmtTokens(budget) + '</span>',
+    '</div>',
+  ];
+
+  Object.keys(groups).forEach((group) => {
+    parts.push('<div class="cw-group"><div class="cw-group-title">' + escapeHtml(group) + '</div>');
+    groups[group].forEach((s) => {
+      parts.push([
+        '<label class="cw-section' + (s.enabled ? '' : ' cw-off') + '">',
+        '  <input type="checkbox" data-sec="' + escapeHtml(s.id) + '"' + (s.enabled ? ' checked' : '') + '>',
+        '  <div class="cw-section-main">',
+        '    <div class="cw-section-title">' + escapeHtml(s.title),
+        '      <span class="cw-section-token">' + fmtTokens(s.tokens) + '</span></div>',
+        '    <div class="cw-section-desc">' + escapeHtml(s.desc) + '</div>',
+        '  </div>',
+        '</label>',
+      ].join(''));
+    });
+    parts.push('</div>');
+  });
+
+  parts.push([
+    '<details class="cw-prompt-view">',
+    '  <summary>查看组装后的提示词</summary>',
+    '  <textarea readonly spellcheck="false">' + escapeHtml(promptText) + '</textarea>',
+    '</details>',
+  ].join(''));
+
+  container.innerHTML = parts.join('');
+  container.querySelectorAll('input[data-sec]').forEach((box) => {
+    box.addEventListener('change', () => {
+      if (typeof onToggle === 'function') onToggle(box.dataset.sec, box.checked);
+    });
+  });
+}
+
+/* -------------------------------- 对话 -------------------------------- */
+function renderMessage(msg) {
+  const role = msg.role;
+  if (role === 'user') {
+    return '<div class="cw-msg cw-msg-user"><div class="cw-bubble">' + escapeHtml(msg.content) + '</div></div>';
+  }
+  if (role === 'system') {
+    return '<details class="cw-msg cw-msg-system"><summary>系统 · 执行结果</summary><pre>' + escapeHtml(msg.content) + '</pre></details>';
+  }
+
+  const ops = parseOps(msg.content);
+  const { prose } = splitOps(msg.content);
+  const opChips = ops.map((op) => '<span class="cw-chip cw-chip-' + escapeHtml(op.kind) + '">' + escapeHtml(op.action + ' ' + op.kind + (op.name ? ':' + op.name : '')) + '</span>').join('');
+  return [
+    '<div class="cw-msg cw-msg-ai">',
+    '  <div class="cw-bubble">' + escapeHtml(prose || '（只交付了操作块）') + '</div>',
+    opChips ? '<div class="cw-chips">' + opChips + '</div>' : '',
+    ops.length ? '<details class="cw-msg-raw"><summary>原始输出</summary><pre>' + escapeHtml(msg.content) + '</pre></details>' : '',
+    '</div>',
+  ].join('');
+}
+
+export function renderChat(container, messages) {
+  const list = (messages || []).filter((m) => m.role !== 'system' || /执行结果|失败|空内容|没有 :::/.test(m.content));
+  if (!list.length) {
+    container.innerHTML = [
+      '<div class="cw-empty">',
+      '  <div class="cw-empty-icon">✎</div>',
+      '  <div class="cw-empty-title">从一句话开始</div>',
+      '  <div class="cw-empty-desc">说清想要的角色和世界观，Agent 会自己拆步骤、写字段、建世界书条目，每一轮的执行结果都会回灌给它。</div>',
+      '</div>',
+    ].join('');
+    return;
+  }
+  container.innerHTML = list.map(renderMessage).join('');
+  container.scrollTop = container.scrollHeight;
+}
+
+/* -------------------------------- 预览 -------------------------------- */
+const FIELD_LABELS = [
+  ['name', '名称'], ['description', '描述'], ['personality', '性格'],
+  ['scenario', '场景'], ['first_mes', '首条消息'], ['mes_example', '对话示例'],
+  ['creator_notes', '作者注释'],
+];
+
+export function renderPreview(container, data, opts) {
+  const { draft = {}, changes = null, resources = {}, scripts = [] } = data || {};
+  const rows = FIELD_LABELS.map(([key, label]) => {
+    const value = key === 'tags' ? (draft.tags || []).join('、') : (draft[key] || '');
+    return [
+      '<div class="cw-field">',
+      '  <div class="cw-field-label">' + label + '</div>',
+      '  <div class="cw-field-value' + (value ? '' : ' cw-empty-value') + '">' + (value ? escapeHtml(String(value)).replace(/\n/g, '<br>') : '待生成…') + '</div>',
+      '</div>',
+    ].join('');
+  }).join('');
+
+  const changeItems = changes && changes.items ? changes.items : [];
+  const changeBlock = [
+    '<div class="cw-preview-sec">',
+    '  <div class="cw-preview-sec-head">本轮变更<span class="cw-count">' + changeItems.length + '</span></div>',
+    changeItems.length
+      ? '<ul class="cw-change-list">' + changeItems.map((it) => '<li><b>' + escapeHtml(it.label) + '</b><span>' + escapeHtml(it.message || '') + '</span></li>').join('') + '</ul>'
+      : '<div class="cw-muted">还没有写入动作</div>',
+    changeItems.length ? '  <button class="cw-btn cw-ghost" data-pv="rollback">回滚本轮</button>' : '',
+    '</div>',
+  ].join('');
+
+  const metaBlock = [
+    '<div class="cw-preview-sec">',
+    '  <div class="cw-preview-sec-head">资源</div>',
+    '  <div class="cw-meta-row"><span>世界书</span><b>' + escapeHtml(resources.book || '未定') + '</b></div>',
+    '  <div class="cw-meta-row"><span>正则</span><b>' + ((resources.regex || []).length) + ' 条</b></div>',
+    '  <div class="cw-meta-row"><span>脚本</span><b>' + (scripts.length ? escapeHtml(scripts.map((s) => s.name).join('、')) : '无') + '</b></div>',
+    '</div>',
+  ].join('');
+
+  const actions = [
+    '<div class="cw-preview-actions">',
+    '  <button class="cw-btn cw-primary" data-pv="save">建卡进酒馆</button>',
+    '  <button class="cw-btn" data-pv="export">导出卡 JSON</button>',
+    '</div>',
+  ].join('');
+
+  container.innerHTML = '<div class="cw-preview-inner">' + rows + metaBlock + changeBlock + actions + '</div>';
+
+  container.querySelectorAll('[data-pv]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const act = btn.dataset.pv;
+      if (act === 'rollback' && opts.onRollback) opts.onRollback();
+      if (act === 'save' && opts.onSaveCard) opts.onSaveCard();
+      if (act === 'export' && opts.onExport) opts.onExport();
+    });
+  });
+}

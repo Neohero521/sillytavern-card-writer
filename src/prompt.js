@@ -1,0 +1,207 @@
+/**
+ * 提示词编排
+ * 每个段落独立可开关，UI 里能看到它占多少 token；超预算先砍历史，再砍可选项。
+ */
+import { estimateTokens } from './st.js';
+
+export const SECTIONS = [
+  {
+    id: 'role', group: '通用提示词', title: '身份与职责', weight: 1,
+    desc: '这是谁、要交付什么。关了它就只是普通聊天。',
+    build: () => [
+      '你是「我的写卡器」Agent，负责把一个模糊的想法做成能用的一套角色卡资产：角色卡字段、世界书条目、正则、脚本。',
+      '工作方式：先判断这一轮要动哪些资源，再按协议交付操作块；不解释无关内容，不编造用户没给的设定。',
+    ].join('\n'),
+  },
+  {
+    id: 'protocol', group: '通用提示词', title: '交付协议（::: 操作块）', weight: 1,
+    desc: '不按这个格式输出，就写不进卡。',
+    build: () => [
+      '交付一律用 ::: 操作块，禁止用 ```javascript 代码块包裹脚本或正则。格式：',
+      '::: upsert character:描述',
+      'content: |',
+      '  正文',
+      '',
+      '::: upsert worldinfo:条目名',
+      'keys: 触发词1, 触发词2',
+      'position: before_char',
+      'order: 100',
+      'content: |',
+      '  条目正文',
+      '',
+      '::: upsert regex:正则名',
+      'find: 查找正则（不带首尾斜杠）',
+      'replace: 替换内容',
+      'flags: g',
+      'placement: ai',
+      '',
+      '::: upsert script:脚本名',
+      'content: |',
+      '  脚本正文',
+      '',
+      '::: delete worldinfo:条目名',
+      '',
+      '规则：一次只写必要字段；名字用中文短语，避免重名；多行内容必须走 `|` 块；character 只能 upsert，不能 delete。',
+    ].join('\n'),
+  },
+  {
+    id: 'loop', group: '通用提示词', title: '执行循环', weight: 1,
+    desc: '让它自己多步推进、失败自修，而不是一轮吐完。',
+    build: () => [
+      '每一轮：① 先用 1-3 行写「计划」，说明这轮要改哪几处；② 再交付操作块；③ 若还有没做完的，在末尾写「下一步」，系统会把执行结果回灌给你继续。',
+      '收到【执行结果】：失败项按报错改；成功项不要重复写；冲突（重名条目、正则语法错）优先改名或改写法，不要覆盖别人的东西。',
+      '全部达成后单独输出一行「### 完成」，不要再多写操作块。',
+      '预算意识：单个条目正文一般 200-1200 字；世界书总量别超过 8 条，除非用户明确要求拆细。',
+    ].join('\n'),
+  },
+  {
+    id: 'macro', group: '专项规范', title: '酒馆宏规范', weight: 2,
+    desc: '{{宏}} 只能进会被酒馆解析的字段。',
+    build: () => [
+      '宏（{{char}}、{{user}}、{{persona}}、{{random::a::b}}）只允许出现在：description、first_mes、alternate_greetings、mes_example、世界书条目 content。',
+      '不要写进 system_prompt、post_history_instructions、正则替换串——那里不会被按对话上下文解析。',
+      '需要随机分支就用 {{random::A::B}}，不要自己编宏名。',
+    ].join('\n'),
+  },
+  {
+    id: 'worldinfo', group: '专项规范', title: '世界书条目规范', weight: 2,
+    desc: '触发词、常驻、位置、顺序怎么写才真的进提示词。',
+    build: (state) => [
+      '条目 = 一条独立设定。keys 是蓝灯触发词（2-6 个近义词，逗号分隔，别写整句）；始终要生效的设定用 constant: true（此时 keys 仍要填，供人读）。',
+      'position：before_char（角色定义前，设定类）/ after_char / before_an / after_an / at_depth（按深度，配 depth）。order 越大越靠前（默认 100）。',
+      'content 里不要重复写角色名和"以下是设定"这类废话，直接写事实、关系、禁忌、地点。',
+      '目标世界书：' + ((state && state.bookName) || '（未定，自动按卡名新建）'),
+    ].join('\n'),
+  },
+  {
+    id: 'regex', group: '专项规范', title: '正则规范', weight: 2,
+    desc: '只做显示层改写或隐藏，别破坏原文。',
+    build: () => [
+      'find 写正则本体（不带首尾斜杠），flags 默认 g；需要跨行用 [\\s\\S]，不要用 . 加 s。',
+      'placement：ai（改写模型输出，最常用）/ user / worldinfo / reasoning。眼睛里看不到的东西才用 promptOnly；只影响显示用 markdownOnly。',
+      '隐藏类正则：replace 留空即可；千万不要把正则作用到用户输入上做删除。',
+      '命名统一"[不发送]…"或"[显示]…"前缀，便于识别用途。',
+    ].join('\n'),
+  },
+  {
+    id: 'character', group: '专项规范', title: '角色卡字段规范', weight: 2,
+    desc: '各字段装什么，长度怎么拿捏。',
+    build: () => [
+      'name：角色名，2-6 字，不带称号堆砌。',
+      'description：外貌、身份、说话习惯、与 {{user}} 的关系，200-800 字，用第三人称。',
+      'personality：一句话人设内核（不是形容词清单）。',
+      'scenario：当前所处场景与局势。',
+      'first_mes：开场即入戏，带动作与一句钩子，200-400 字，不要旁白交代背景。',
+      'mes_example：2-3 组 <START> 示例，展示说话节奏，别复述设定。',
+      'creator_notes：给使用者看的说明，不发给模型。',
+    ].join('\n'),
+  },
+  {
+    id: 'style', group: '写作内容', title: '写作偏好', weight: 3,
+    desc: '你平时的文风要求，关了按默认。',
+    build: () => [
+      '中文输出。叙述克制，少形容词堆叠，多用具体动作与感官细节。',
+      '对话要有停顿和潜台词，不要一句话把情绪说透。',
+      '避免"她微微一笑""眼中闪过一丝"这类模板句。',
+    ].join('\n'),
+  },
+  {
+    id: 'final', group: '写作内容', title: '收尾自检', weight: 3,
+    desc: '交付前自查项，关了省 token。',
+    build: () => [
+      '交付前自查：字段是否齐全（名称/描述/首条消息至少要有）；世界书条目是否都有 keys；正则是否可能误伤；有没有把宏写进不该写的字段。',
+    ].join('\n'),
+  },
+];
+
+export function defaultEnabled() {
+  const map = {};
+  SECTIONS.forEach((s) => { map[s.id] = true; });
+  return map;
+}
+
+function isEnabled(enabled, id) {
+  if (!enabled || typeof enabled[id] === 'undefined') return true;
+  return !!enabled[id];
+}
+
+function draftSnapshot(state) {
+  const draft = (state && state.draft) || {};
+  const fields = [
+    ['名称', draft.name], ['描述', draft.description], ['性格', draft.personality],
+    ['场景', draft.scenario], ['首条消息', draft.first_mes], ['对话示例', draft.mes_example],
+  ];
+  const lines = fields
+    .filter(([, v]) => v)
+    .map(([k, v]) => '- ' + k + '：' + String(v).replace(/\s+/g, ' ').slice(0, 220) + (String(v).length > 220 ? '…' : ''));
+  return lines.length ? lines.join('\n') : '- 空卡，还没写任何字段';
+}
+
+function resourceSnapshot(res) {
+  if (!res) return '- 世界书：未知\n- 正则：未知';
+  return [
+    '- 目标世界书：' + (res.book || '未定'),
+    '- 已有正则：' + (res.regex && res.regex.length ? res.regex.slice(0, 12).join('、') : '无'),
+    '- 草稿内脚本：' + (res.scripts && res.scripts.length ? res.scripts.join('、') : '无'),
+  ].join('\n');
+}
+
+function historyBlock(history, limit) {
+  const list = (history || []).slice(-limit);
+  if (!list.length) return '';
+  const lines = list.map((m) => {
+    const role = m.role === 'user' ? '用户' : (m.role === 'system' ? '系统' : '你');
+    return role + '：' + String(m.content || '').replace(/\n{3,}/g, '\n').slice(0, 700);
+  });
+  return lines.join('\n\n');
+}
+
+/**
+ * @param {{state:object, demand:string, enabled:object, budget:number, resources:object}} options
+ */
+export function buildPrompt({ state, demand, enabled, budget = 6000, resources = null }) {
+  const history = (state && state.history) || [];
+  const parts = [];
+
+  parts.push('【当前卡片】\n' + draftSnapshot(state));
+  parts.push('【资源概况】\n' + resourceSnapshot(resources));
+
+  const chosen = SECTIONS.filter((s) => isEnabled(enabled, s.id));
+  chosen.forEach((s) => {
+    parts.push('【' + s.title + '】\n' + s.build(state));
+  });
+
+  if (demand) parts.push('【本轮需求】\n' + demand);
+
+  let extraHistory = '';
+  if (history.length) {
+    extraHistory = '【最近对话】\n' + historyBlock(history, 4);
+  }
+  parts.push('【输出要求】先写「计划」，再交付 ::: 操作块，最后按需写「下一步」或「### 完成」。不要输出与交付无关的寒暄。');
+
+  let prompt = parts.join('\n\n');
+
+  // 超预算：从末尾可选段落开始砍，最后再决定要不要回灌历史
+  const trimmable = chosen.slice();
+  while (estimateTokens(prompt) > budget && trimmable.length) {
+    const cut = trimmable.pop();
+    const block = '【' + cut.title + '】\n' + cut.build(state) + '\n\n';
+    prompt = prompt.replace(block, '');
+  }
+  if (extraHistory && estimateTokens(prompt + '\n\n' + extraHistory) <= budget + 500) {
+    prompt += '\n\n' + extraHistory;
+  }
+
+  return prompt;
+}
+
+export function sectionStats(state, enabled) {
+  return SECTIONS.map((s) => ({
+    id: s.id,
+    group: s.group,
+    title: s.title,
+    desc: s.desc,
+    enabled: isEnabled(enabled, s.id),
+    tokens: estimateTokens(s.build(state)),
+  }));
+}

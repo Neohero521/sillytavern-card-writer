@@ -1,0 +1,137 @@
+/**
+ * 酒馆原生适配层
+ * 原则：只调用酒馆公开接口（getContext / extensionSettings / generateQuietPrompt / REST），
+ * 不做 window.parent 探测、不塞 mini jQuery、不自建 iframe。
+ */
+
+export function getCtx() {
+  try {
+    if (window.SillyTavern && typeof window.SillyTavern.getContext === 'function') {
+      return window.SillyTavern.getContext();
+    }
+  } catch (_) { /* ignore */ }
+  try {
+    if (typeof window.getContext === 'function') return window.getContext();
+  } catch (_) { /* ignore */ }
+  return null;
+}
+
+export function getEventTypes() {
+  const ctx = getCtx();
+  if (ctx && ctx.eventTypes) return ctx.eventTypes;
+  return window.event_types || {};
+}
+
+export function emit(eventName, ...args) {
+  const ctx = getCtx();
+  const es = ctx && ctx.eventSource;
+  if (es && typeof es.emit === 'function' && eventName) {
+    try { es.emit(eventName, ...args); } catch (_) { /* ignore */ }
+  }
+}
+
+export function on(eventName, handler) {
+  const ctx = getCtx();
+  const es = ctx && ctx.eventSource;
+  if (es && typeof es.on === 'function' && eventName) {
+    try { es.on(eventName, handler); return () => { try { es.removeListener(eventName, handler); } catch (_) {} }; } catch (_) { /* ignore */ }
+  }
+  return () => {};
+}
+
+export function getHeaders() {
+  const ctx = getCtx();
+  try {
+    if (ctx && typeof ctx.getRequestHeaders === 'function') return ctx.getRequestHeaders();
+  } catch (_) { /* ignore */ }
+  return { 'Content-Type': 'application/json' };
+}
+
+export async function postJson(url, body) {
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: Object.assign({ 'Content-Type': 'application/json' }, getHeaders()),
+    body: JSON.stringify(body || {}),
+  });
+  const text = await res.text();
+  if (!res.ok) throw new Error(url + ' ' + res.status + ' ' + String(text || '').slice(0, 160));
+  return text ? JSON.parse(text) : null;
+}
+
+export async function getJson(url) {
+  const res = await fetch(url, { method: 'GET', headers: getHeaders() });
+  const text = await res.text();
+  if (!res.ok) throw new Error(url + ' ' + res.status + ' ' + String(text || '').slice(0, 160));
+  return text ? JSON.parse(text) : null;
+}
+
+export function saveSettings() {
+  const ctx = getCtx();
+  try {
+    if (ctx && typeof ctx.saveSettingsDebounced === 'function') ctx.saveSettingsDebounced();
+  } catch (_) { /* ignore */ }
+}
+
+export function toast(kind, message) {
+  try {
+    const t = window.toastr;
+    if (!t) return;
+    const fn = t[kind] || t.info;
+    if (typeof fn === 'function') fn(String(message), '写卡器');
+  } catch (_) { /* ignore */ }
+}
+
+/**
+ * 走酒馆原生静默生成（不污染当前聊天）。
+ * generateQuietPrompt 存在两种签名：对象参数 / 位置参数，按顺序尝试。
+ */
+export async function generate(prompt) {
+  const ctx = getCtx();
+  if (!ctx) throw new Error('拿不到酒馆上下文（SillyTavern.getContext 不可用）');
+  const fn = ctx.generateQuietPrompt;
+  if (typeof fn !== 'function') throw new Error('当前酒馆版本没有 generateQuietPrompt，无法生成');
+
+  let lastError = null;
+  try {
+    return await fn.call(ctx, { quietPrompt: prompt, quietName: '写卡器', responseLength: 4096 });
+  } catch (e) { lastError = e; }
+  try {
+    return await fn.call(ctx, prompt);
+  } catch (e) { lastError = e; }
+  throw new Error('生成失败：' + (lastError && lastError.message ? lastError.message : String(lastError || '未知错误')));
+}
+
+export function userName() {
+  const ctx = getCtx();
+  return (ctx && (ctx.name1 || ctx.userName)) || 'User';
+}
+
+export function charName() {
+  const ctx = getCtx();
+  if (!ctx) return '';
+  const chars = ctx.characters || [];
+  const idx = typeof ctx.characterId === 'number' ? ctx.characterId : -1;
+  const cur = chars[idx];
+  return (cur && (cur.name || cur.ch_name)) || '';
+}
+
+export function uuid() {
+  try {
+    if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
+  } catch (_) { /* ignore */ }
+  return 'cw-' + Math.random().toString(36).slice(2) + '-' + Date.now().toString(36);
+}
+
+export function escapeHtml(input) {
+  return String(input == null ? '' : input)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
+export function estimateTokens(text) {
+  const s = String(text || '');
+  if (!s) return 0;
+  const cjk = (s.match(/[\u4e00-\u9fff\u3040-\u30ff]/g) || []).length;
+  const rest = s.length - cjk;
+  return Math.round(cjk / 1.15 + rest / 3.6);
+}

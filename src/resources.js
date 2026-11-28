@@ -1,0 +1,439 @@
+/**
+ * 资源读写层：世界书 / 正则 / 角色卡 / 脚本
+ * 全部走酒馆原生存储与接口，不自己维护"影子文件"。
+ */
+import { getCtx, postJson, getJson, saveSettings, uuid, toast } from './st.js';
+
+/* ------------------------------ 世界书 ------------------------------ */
+
+const POSITION_MAP = {
+  before_char: 0, '角色定义前': 0,
+  after_char: 1, '角色定义后': 1,
+  before_an: 2, '作者注释前': 2,
+  after_an: 3, '作者注释后': 3,
+  at_depth: 4, '按深度': 4,
+  before_example: 5, '示例前': 5,
+  after_example: 6, '示例后': 6,
+};
+
+function toBool(v, def) {
+  if (v === undefined || v === null || v === '') return def;
+  if (typeof v === 'boolean') return v;
+  const s = String(v).toLowerCase();
+  if (['true', '1', 'yes', 'on', '是', '常驻'].includes(s)) return true;
+  if (['false', '0', 'no', 'off', '否'].includes(s)) return false;
+  return def;
+}
+
+function toInt(v, def) {
+  const n = Number.parseInt(String(v == null ? '' : v).replace(/[^\d-]/g, ''), 10);
+  return Number.isFinite(n) ? n : def;
+}
+
+function splitKeys(value) {
+  return String(value || '')
+    .split(/[,，、|]/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+function nextUid(entries) {
+  let max = 0;
+  Object.keys(entries || {}).forEach((k) => {
+    const n = Number.parseInt(k, 10);
+    if (Number.isFinite(n) && n > max) max = n;
+  });
+  return max + 1;
+}
+
+export async function listBooks() {
+  try {
+    const list = await postJson('/api/worldinfo/list', {});
+    if (Array.isArray(list)) return list;
+    if (list && Array.isArray(list.items)) return list.items;
+  } catch (_) { /* 部分版本没有该端点 */ }
+  try {
+    const list = await getJson('/api/worldinfo/list');
+    if (Array.isArray(list)) return list;
+  } catch (_) { /* ignore */ }
+  return [];
+}
+
+export async function readBook(name) {
+  const data = await postJson('/api/worldinfo/get', { name });
+  const entries = (data && data.entries) || {};
+  return { entries };
+}
+
+export async function writeBook(name, data) {
+  await postJson('/api/worldinfo/edit', { name, data: { entries: data.entries || {} } });
+}
+
+function resolveBookName(state) {
+  const explicit = (state.settings && state.settings.bookName) || '';
+  if (explicit) return explicit;
+  const cardName = (state.draft && state.draft.name) || '';
+  const charName = state.charName || '';
+  return cardName || (charName ? charName + '·扩展' : '写卡器世界书');
+}
+
+function buildEntry(uid, name, fields) {
+  const keys = splitKeys(fields.keys);
+  const positionKey = String(fields.position || '').toLowerCase();
+  const position = POSITION_MAP[positionKey] !== undefined ? POSITION_MAP[positionKey] : 0;
+  return {
+    uid,
+    key: keys,
+    keysecondary: splitKeys(fields.keys2 || fields.secondary),
+    comment: name,
+    content: String(fields.content || '').trim(),
+    constant: toBool(fields.constant, false),
+    selective: true,
+    selectiveLogic: 0,
+    addMemo: true,
+    order: toInt(fields.order, 100),
+    position,
+    disable: false,
+    excludeRecursion: toBool(fields.excludeRecursion, false),
+    preventRecursion: toBool(fields.preventRecursion, false),
+    delayUntilRecursion: false,
+    probability: toInt(fields.probability, 100),
+    useProbability: true,
+    depth: toInt(fields.depth, 4),
+    group: '',
+    groupOverride: false,
+    groupWeight: 100,
+    scanDepth: null,
+    caseSensitive: toBool(fields.caseSensitive, null),
+    matchWholeWords: toBool(fields.matchWholeWords, null),
+    useGroupScoring: null,
+    automationId: '',
+    role: null,
+    sticky: 0,
+    cooldown: 0,
+    delay: 0,
+  };
+}
+
+async function upsertWorldInfo(state, op) {
+  const bookName = resolveBookName(state);
+  const before = await readBook(bookName);
+  const entries = Object.assign({}, before.entries);
+  const target = op.name;
+  const matchKey = Object.keys(entries).find((uid) => (entries[uid].comment || '').trim() === target);
+
+  const uid = matchKey ? Number.parseInt(matchKey, 10) : nextUid(entries);
+  const prevEntry = matchKey ? entries[matchKey] : null;
+  const entry = buildEntry(uid, target, op.fields);
+  if (prevEntry) {
+    // 保留旧 uid 与已有次要字段
+    entries[matchKey] = Object.assign({}, prevEntry, entry, { uid: prevEntry.uid });
+  } else {
+    entries[String(uid)] = entry;
+  }
+
+  await writeBook(bookName, { entries });
+
+  return {
+    ok: true,
+    message: (prevEntry ? '已更新' : '已新建') + '《' + bookName + '》条目「' + target + '」',
+    resource: { type: 'worldinfo', name: bookName },
+    undo: async () => {
+      const now = await readBook(bookName);
+      const cur = Object.assign({}, now.entries);
+      if (prevEntry) cur[matchKey] = prevEntry;
+      else delete cur[String(uid)];
+      await writeBook(bookName, { entries: cur });
+    },
+  };
+}
+
+async function deleteWorldInfo(state, op) {
+  const bookName = resolveBookName(state);
+  const before = await readBook(bookName);
+  const entries = Object.assign({}, before.entries);
+  const matchKey = Object.keys(entries).find((uid) => (entries[uid].comment || '').trim() === op.name);
+  if (!matchKey) throw new Error('《' + bookName + '》里找不到条目「' + op.name + '」');
+  const prevEntry = entries[matchKey];
+  delete entries[matchKey];
+  await writeBook(bookName, { entries });
+  return {
+    ok: true,
+    message: '已删除条目「' + op.name + '」',
+    undo: async () => { const now = await readBook(bookName); const cur = Object.assign({}, now.entries); cur[matchKey] = prevEntry; await writeBook(bookName, { entries: cur }); },
+  };
+}
+
+/* ------------------------------- 正则 ------------------------------- */
+
+const REGEX_PLACEMENT = { user: 1, ai: 2, command: 3, worldinfo: 5, reasoning: 6 };
+
+export function getRegexList() {
+  const ctx = getCtx();
+  const ext = ctx && ctx.extensionSettings;
+  if (ext && !Array.isArray(ext.regex)) {
+    // 兼容尚未初始化正则扩展的情况
+    if (ext.regex === undefined) ext.regex = [];
+  }
+  return (ext && Array.isArray(ext.regex)) ? ext.regex : [];
+}
+
+function buildFindRegex(fields) {
+  const find = String(fields.find || '').trim();
+  const flags = String(fields.flags || 'g').replace(/[^gimsuy]/g, '') || 'g';
+  if (/^\/.*\/[a-z]*$/s.test(find)) return find;
+  return '/' + find + '/' + flags;
+}
+
+function parsePlacement(fields) {
+  const raw = String(fields.placement || 'ai').toLowerCase();
+  if (/^\d+$/.test(raw)) return [Number.parseInt(raw, 10)];
+  const parts = raw.split(/[,，|]/).map((s) => s.trim()).filter(Boolean);
+  const out = parts.map((p) => (REGEX_PLACEMENT[p] || Number.parseInt(p, 10))).filter((n) => Number.isFinite(n));
+  return out.length ? out : [2];
+}
+
+async function upsertRegex(state, op) {
+  const ext = getCtx();
+  const list = getRegexList();
+  const idx = list.findIndex((r) => String(r.scriptName || '').trim() === op.name);
+  const prev = idx >= 0 ? JSON.parse(JSON.stringify(list[idx])) : null;
+
+  const item = Object.assign({
+    id: prev ? prev.id : uuid(),
+    scriptName: op.name,
+    findRegex: buildFindRegex(op.fields),
+    replaceString: String(op.fields.replace || ''),
+    trimStrings: [],
+    placement: parsePlacement(op.fields),
+    disabled: !toBool(op.fields.enabled, true),
+    markdownOnly: toBool(op.fields.markdownOnly, false),
+    promptOnly: toBool(op.fields.promptOnly, false),
+    runOnEdit: toBool(op.fields.runOnEdit, false),
+    substituteRegex: toInt(op.fields.substituteRegex, 0),
+    minDepth: null,
+    maxDepth: null,
+  }, prev ? { id: prev.id } : {});
+
+  if (idx >= 0) list[idx] = item;
+  else list.push(item);
+  if (ext && ext.extensionSettings) saveSettings();
+
+  return {
+    ok: true,
+    message: (prev ? '已更新' : '已新建') + '正则「' + op.name + '」',
+    undo: async () => {
+      const now = getRegexList();
+      const at = now.findIndex((r) => String(r.scriptName || '').trim() === op.name);
+      if (prev) { if (at >= 0) now[at] = prev; }
+      else if (at >= 0) now.splice(at, 1);
+      saveSettings();
+    },
+  };
+}
+
+async function deleteRegex(state, op) {
+  const list = getRegexList();
+  const idx = list.findIndex((r) => String(r.scriptName || '').trim() === op.name);
+  if (idx < 0) throw new Error('找不到正则「' + op.name + '」');
+  const prev = list[idx];
+  const pos = idx;
+  list.splice(idx, 1);
+  saveSettings();
+  return { ok: true, message: '已删除正则「' + op.name + '」', undo: async () => { getRegexList().splice(pos, 0, prev); saveSettings(); } };
+}
+
+/* ------------------------------ 角色卡 ------------------------------ */
+
+const FIELD_MAP = {
+  name: 'name', 名称: 'name', 卡名: 'name',
+  description: 'description', 描述: 'description', 角色描述: 'description',
+  personality: 'personality', 性格: 'personality', 性格摘要: 'personality',
+  scenario: 'scenario', 场景: 'scenario',
+  first_mes: 'first_mes', 首条消息: 'first_mes', 开场白: 'first_mes', 第一句话: 'first_mes',
+  mes_example: 'mes_example', 对话示例: 'mes_example', 示例对话: 'mes_example',
+  creator_notes: 'creator_notes', 作者注释: 'creator_notes', 创作者注释: 'creator_notes',
+  system_prompt: 'system_prompt', 系统提示: 'system_prompt', 主提示: 'system_prompt',
+  post_history_instructions: 'post_history_instructions', 越狱提示: 'post_history_instructions', 历史后指令: 'post_history_instructions',
+  tags: 'tags', 标签: 'tags',
+};
+
+function resolveField(rawName) {
+  const key = String(rawName || '').trim().toLowerCase();
+  return FIELD_MAP[key] || FIELD_MAP[String(rawName || '').trim()] || null;
+}
+
+async function upsertCharacter(state, op) {
+  const field = resolveField(op.name) || resolveField(op.fields.field);
+  if (!field) throw new Error('不认识的角色卡字段「' + op.name + '」（可用：名称/描述/性格/场景/首条消息/对话示例/作者注释/系统提示/标签）');
+  const content = String(op.fields.content || op.fields.value || '');
+  const prev = JSON.parse(JSON.stringify(state.draft[field] === undefined ? null : state.draft[field]));
+
+  if (field === 'tags') {
+    state.draft.tags = content.split(/[,，、|]/).map((s) => s.trim()).filter(Boolean);
+  } else if (toBool(op.fields.append, false) && typeof state.draft[field] === 'string') {
+    state.draft[field] = (state.draft[field] + '\n' + content).trim();
+  } else {
+    state.draft[field] = content;
+  }
+
+  return {
+    ok: true,
+    message: '角色卡字段「' + op.name + '」已写入草稿（' + content.length + ' 字）',
+    resource: { type: 'character', name: field },
+    undo: async () => { state.draft[field] = prev; },
+  };
+}
+
+export function buildCardSpec(draft) {
+  const data = {
+    name: draft.name || '未命名角色',
+    description: draft.description || '',
+    personality: draft.personality || '',
+    scenario: draft.scenario || '',
+    first_mes: draft.first_mes || '',
+    mes_example: draft.mes_example || '',
+    creator_notes: draft.creator_notes || '',
+    system_prompt: draft.system_prompt || '',
+    post_history_instructions: draft.post_history_instructions || '',
+    alternate_greetings: draft.alternate_greetings || [],
+    tags: draft.tags || [],
+    creator: 'Neohero521',
+    character_version: '1.0',
+    extensions: draft.extensions || {},
+  };
+  return {
+    spec: 'chara_card_v2',
+    spec_version: '2.0',
+    data,
+    // 兼容旧字段读取
+    name: data.name,
+    description: data.description,
+    personality: data.personality,
+    scenario: data.scenario,
+    first_mes: data.first_mes,
+    mes_example: data.mes_example,
+    creatorcomment: data.creator_notes,
+  };
+}
+
+/** 直接落进酒馆角色列表：优先官方 createOrEditCharacter，退到 REST */
+export async function saveCharacterToTavern(draft) {
+  const spec = buildCardSpec(draft);
+  const data = spec.data;
+  const fn = window.createOrEditCharacter || window.createCharacter || window.createOrEditCharacterData;
+  if (typeof fn === 'function') {
+    try { await fn({ avatar: null, data }); return { via: 'createOrEditCharacter' }; } catch (_) { /* 试位置参数 */ }
+    try { await fn(data); return { via: 'createOrEditCharacter(data)' }; } catch (_) { /* 继续兜底 */ }
+  }
+
+  try {
+    const res = await fetch('/api/characters/create', {
+      method: 'POST',
+      headers: (getCtx() && getCtx().getRequestHeaders) ? getCtx().getRequestHeaders() : {},
+      body: (() => {
+        const fd = new FormData();
+        fd.append('ch_name', data.name);
+        fd.append('description', data.description);
+        fd.append('personality', data.personality);
+        fd.append('scenario', data.scenario);
+        fd.append('first_mes', data.first_mes);
+        fd.append('mes_example', data.mes_example);
+        fd.append('creator_notes', data.creator_notes);
+        fd.append('system_prompt', data.system_prompt);
+        fd.append('post_history_instructions', data.post_history_instructions);
+        fd.append('tags', (data.tags || []).join(','));
+        return fd;
+      })(),
+    });
+    if (!res.ok) throw new Error('characters/create ' + res.status);
+    return { via: 'rest' };
+  } catch (err) {
+    throw new Error('自动建卡不可用（' + (err.message || err) + '），请用「导出卡 JSON」后手动导入');
+  }
+}
+
+export function downloadJson(obj, filename) {
+  const blob = new Blob([JSON.stringify(obj, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename || 'character.json';
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+
+/* ------------------------------- 脚本 ------------------------------- */
+/** 脚本进会话草稿，随卡一起交付；装了酒馆助手时额外尝试写进脚本库 */
+async function upsertScript(state, op) {
+  const name = op.name;
+  const content = String(op.fields.content || '');
+  const prev = state.scripts.findIndex((s) => s.name === name);
+  const before = prev >= 0 ? state.scripts[prev] : null;
+  if (prev >= 0) state.scripts[prev] = { name, content, updatedAt: Date.now() };
+  else state.scripts.push({ name, content, updatedAt: Date.now() });
+
+  let extra = '';
+  const th = window.TavernHelper;
+  try {
+    if (th && typeof th.updateScripts === 'function') { th.updateScripts(); extra = '，已同步酒馆助手脚本库'; }
+  } catch (_) { extra = '，酒馆助手同步失败但本地草稿已存'; }
+
+  return {
+    ok: true,
+    message: '脚本「' + name + '」已入草稿' + extra,
+    undo: async () => {
+      const at = state.scripts.findIndex((s) => s.name === name);
+      if (before && at >= 0) state.scripts[at] = before;
+      else if (at >= 0) state.scripts.splice(at, 1);
+    },
+  };
+}
+
+/* ------------------------------- 分发 ------------------------------- */
+
+export async function executeOp(op, state) {
+  const action = op.action;
+  switch (op.kind) {
+    case 'character':
+      return upsertCharacter(state, op);
+    case 'worldinfo':
+      return action === 'delete' ? deleteWorldInfo(state, op) : upsertWorldInfo(state, op);
+    case 'regex':
+      return action === 'delete' ? deleteRegex(state, op) : upsertRegex(state, op);
+    case 'script':
+      return action === 'delete'
+        ? (async () => {
+            const idx = state.scripts.findIndex((s) => s.name === op.name);
+            if (idx < 0) throw new Error('找不到脚本「' + op.name + '」');
+            const prev = state.scripts[idx];
+            state.scripts.splice(idx, 1);
+            return { ok: true, message: '已删除脚本「' + op.name + '」', undo: async () => { state.scripts.splice(idx, 0, prev); } };
+          })()
+        : upsertScript(state, op);
+    case 'vars': {
+      const raw = String(op.fields.content || op.fields.value || '');
+      try {
+        state.vars = Object.assign({}, state.vars, JSON.parse(raw));
+      } catch (_) {
+        state.vars = Object.assign({}, state.vars, { [op.name]: raw });
+      }
+      return { ok: true, message: '变量已写入草稿（' + Object.keys(state.vars).length + ' 项）' };
+    }
+    default:
+      throw new Error('不支持的操作类型 ' + op.kind);
+  }
+}
+
+export function describeResources(state) {
+  const ctx = getCtx();
+  const regex = getRegexList().map((r) => r.scriptName).filter(Boolean);
+  return {
+    book: resolveBookName(state),
+    regex,
+    scripts: (state.scripts || []).map((s) => s.name),
+    hasCtx: !!ctx,
+  };
+}
+
+export { resolveBookName };

@@ -1,0 +1,161 @@
+/**
+ * ::: 操作块解析（写卡器唯一交付协议）
+ *
+ * 规范写法：
+ *   ::: upsert worldinfo:世界规则
+ *   keys: 魔法, 元素
+ *   content: |
+ *     正文……
+ *
+ *   ::: upsert regex:隐藏思考
+ *   find: <think[\s\S]*?</think>
+ *   replace:
+ *
+ *   ::: upsert character:首条消息
+ *   content: |
+ *     *她抬眼，把杯子推过来。*
+ *
+ *   ::: delete worldinfo:旧条目
+ *
+ * 兼容：散装 ```javascript 代码块不会被当脚本执行，只提示用户改格式。
+ */
+
+const HEAD = /^\s*:::\s*(upsert|delete|patch|remove)\s+([A-Za-z]+)\s*(?::\s*(.+?))?\s*$/;
+
+export const KIND_ALIAS = {
+  char: 'character', card: 'character', character: 'character',
+  wi: 'worldinfo', world: 'worldinfo', lore: 'worldinfo', worldinfo: 'worldinfo',
+  regex: 'regex', regexp: 'regex', regex_script: 'regex',
+  script: 'script', scripts: 'script', js: 'script',
+  vars: 'vars', variable: 'vars', mvu: 'vars',
+};
+
+export const KINDS = ['character', 'worldinfo', 'regex', 'script', 'vars'];
+
+const FIELD_ALIAS = {
+  key: 'keys', keyword: 'keys', keywords: 'keys', triggers: 'keys', 触发词: 'keys',
+  body: 'content', text: 'content', 正文: 'content', 内容: 'content',
+  pattern: 'find', 查找: 'find', 正则: 'find',
+  to: 'replace', 替换: 'replace', 替换为: 'replace',
+  flag: 'flags',
+  pos: 'position', 位置: 'position',
+  seq: 'order', 顺序: 'order',
+  depth_scan: 'scanDepth',
+};
+
+function dedent(lines) {
+  const nonEmpty = lines.filter((l) => l.trim() !== '');
+  if (!nonEmpty.length) return '';
+  const min = Math.min(...nonEmpty.map((l) => (l.match(/^[ \t]*/) || [''])[0].length));
+  return lines.map((l) => (l.trim() === '' ? '' : l.slice(min))).join('\n');
+}
+
+function parseFields(lines) {
+  const fields = {};
+  let i = 0;
+  while (i < lines.length) {
+    const line = lines[i];
+    if (!line.trim()) { i += 1; continue; }
+    const m = line.match(/^\s*([A-Za-z_\u4e00-\u9fff][\w\u4e00-\u9fff-]*)\s*:\s*(.*)$/);
+    if (!m) { i += 1; continue; }
+    const key = (FIELD_ALIAS[m[1].toLowerCase()] || m[1].toLowerCase());
+    const inline = m[2];
+    if (inline.trim() === '|' || inline.trim() === '') {
+      // 块式取值：吃掉后续所有缩进行
+      const block = [];
+      i += 1;
+      while (i < lines.length) {
+        const cur = lines[i];
+        if (cur.trim() === '') { block.push(''); i += 1; continue; }
+        if (!/^[ \t]/.test(cur)) break;
+        block.push(cur);
+        i += 1;
+      }
+      while (block.length && block[block.length - 1].trim() === '') block.pop();
+      fields[key] = dedent(block);
+      continue;
+    }
+    fields[key] = inline.trim();
+    i += 1;
+  }
+  return fields;
+}
+
+function normalizeAction(action) {
+  return action === 'remove' ? 'delete' : action;
+}
+
+export function parseOps(rawText) {
+  const text = String(rawText || '').replace(/\r\n?/g, '\n');
+  const lines = text.split('\n');
+  const ops = [];
+  let current = null;
+
+  for (let i = 0; i < lines.length; i += 1) {
+    const m = lines[i].match(HEAD);
+    if (m) {
+      if (current) ops.push(finalize(current));
+      const kindRaw = m[2].toLowerCase();
+      current = {
+        action: normalizeAction(m[1].toLowerCase()),
+        kind: KIND_ALIAS[kindRaw] || kindRaw,
+        name: String(m[3] || '').trim(),
+        body: [],
+        line: i + 1,
+      };
+      continue;
+    }
+    if (current) current.body.push(lines[i]);
+  }
+  if (current) ops.push(finalize(current));
+
+  return ops.filter((op) => KINDS.includes(op.kind));
+}
+
+function finalize(op) {
+  return Object.assign({}, op, { fields: parseFields(op.body) });
+}
+
+export function validateOp(op) {
+  if (!KINDS.includes(op.kind)) return { ok: false, reason: '未知类型 ' + op.kind + '（只支持 character / worldinfo / regex / script / vars）' };
+  if (op.action !== 'delete' && !op.name) return { ok: false, reason: op.kind + ' 缺少名字（写成 ::: upsert ' + op.kind + ':名字）' };
+
+  const f = op.fields || {};
+  switch (op.kind) {
+    case 'character': {
+      if (op.action === 'delete') return { ok: false, reason: 'character 不支持 delete，只能改写字段' };
+      if (!f.content && !f.value) return { ok: false, reason: 'character 缺少 content（要写入该字段的正文）' };
+      return { ok: true };
+    }
+    case 'worldinfo': {
+      if (op.action === 'delete') return { ok: true };
+      if (!f.content) return { ok: false, reason: 'worldinfo 缺少 content 正文' };
+      if (!f.keys) return { ok: false, reason: 'worldinfo 缺少 keys（蓝灯触发词，逗号分隔；常驻条目写 constant: true）' };
+      return { ok: true };
+    }
+    case 'regex': {
+      if (op.action === 'delete') return { ok: true };
+      if (!f.find) return { ok: false, reason: 'regex 缺少 find（查找正则本体，不带首尾斜杠）' };
+      return { ok: true };
+    }
+    case 'script': {
+      if (op.action === 'delete') return { ok: true };
+      if (!f.content) return { ok: false, reason: 'script 缺少 content（脚本正文）' };
+      return { ok: true };
+    }
+    case 'vars': {
+      if (!f.content && !f.value) return { ok: false, reason: 'vars 缺少 content（JSON 或变量清单）' };
+      return { ok: true };
+    }
+    default:
+      return { ok: false, reason: '未处理的类型' };
+  }
+}
+
+/** 把模型输出里的操作块部分摘出来，用于渲染与高亮 */
+export function splitOps(text) {
+  const s = String(text || '');
+  const first = s.search(/^:::/m);
+  if (first < 0) return { prose: s.trim(), opsText: '' };
+  return { prose: s.slice(0, first).trim(), opsText: s.slice(first).trim() };
+}
