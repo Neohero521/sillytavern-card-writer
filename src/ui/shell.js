@@ -320,6 +320,9 @@ export function createShell(opts) {
       '<label class="cw-settings-row">提示词预算（token）',
       '  <input type="number" min="1500" max="20000" step="500" data-set="budget" value="' + (settings.budget || 6000) + '">',
       '</label>',
+      '<label class="cw-settings-row">单次读取预算（token）',
+      '  <input type="number" min="500" max="6000" step="250" data-set="readBudget" value="' + (settings.readBudget || 2000) + '">',
+      '</label>',
       '<label class="cw-settings-row">流式输出',
       '  <input type="checkbox" data-set="stream"' + (settings.stream !== false ? ' checked' : '') + '>',
       '</label>',
@@ -333,7 +336,7 @@ export function createShell(opts) {
       '<label class="cw-settings-row">目标世界书（留空按卡名新建）',
       '  <input type="text" data-set="bookName" value="' + String(settings.bookName || '') + '">',
       '</label>',
-      '<div class="cw-settings-hint">世界书写入走 /api/worldinfo/edit；正则写进酒馆正则扩展设置；脚本走酒馆助手脚本库（没装则留草稿）；角色卡走 createOrEditCharacter。</div>',
+      '<div class="cw-settings-hint">世界书写入走 /api/worldinfo/edit；单次读取预算控制 read/search 回灌长度；正则写进酒馆正则扩展设置；脚本走酒馆助手脚本库（没装则留草稿）；角色卡走 createOrEditCharacter。</div>',
     ].join('');
     block.addEventListener('change', (e) => {
       const key = e.target.dataset.set;

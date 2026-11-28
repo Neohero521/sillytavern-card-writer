@@ -43,18 +43,35 @@ export class ChangeSet {
  * 执行一批操作，返回给模型看的观察文本。
  * 单条失败不中断整批——模型需要知道"哪条挂了、为什么"，才能自己改。
  */
+function clipObservation(text, budgetTokens) {
+  const chars = Math.max(1200, Math.min(12000, Number(budgetTokens || 2000) * 2));
+  const raw = String(text || '');
+  if (raw.length <= chars) return raw;
+  let cut = raw.lastIndexOf('\n', chars);
+  if (cut < chars / 2) cut = chars;
+  return raw.slice(0, cut) + '\n…结果过长，已按单次读取预算 ' + Number(budgetTokens || 2000) + ' tokens 截断；需要后续内容就把范围缩小（read 用 _lines、search 换更具体的关键词）';
+}
+
 export async function executeOps(ops, { state, changes }) {
   const lines = [];
   let lastAsk = null;
   const holder = (state && state.session) || state || {};
   holder.opCounts = holder.opCounts || {};
+  const writtenThisTurn = new Set();
+  const warnedThisTurn = new Set();
 
   for (const op of ops) {
     const label = op.action + ' ' + op.kind + (op.name ? ':' + op.name : '');
+    const isWrite = op.action !== 'read' && op.action !== 'search';
     const sig = [op.action, op.kind, op.name || '', String((op.fields && (op.fields.content || op.fields._lines)) || '').slice(0, 120)].join('|');
+    if (isWrite && writtenThisTurn.has(sig)) {
+      lines.push('- ↺ ' + label + ' → 本轮已经写过同样的内容，跳过重复写入（要改内容就换 content）');
+      continue;
+    }
     const count = (holder.opCounts[sig] || 0) + 1;
     holder.opCounts[sig] = count;
-    if (count === 3 || count === 5 || count === 8) {
+    if ((count === 3 || count === 5 || count === 8) && !warnedThisTurn.has(sig)) {
+      warnedThisTurn.add(sig);
       lines.push('- ⚠ ' + label + ' 已经连续第 ' + count + ' 次，确认是不是在原地打转；换个做法或先 read 看看现状');
       if (count >= 8) continue;
     }
@@ -69,7 +86,12 @@ export async function executeOps(ops, { state, changes }) {
       if (changes && result && typeof result.undo === 'function') {
         changes.record({ label, kind: op.kind, name: op.name, message: result.message || '', undo: result.undo });
       }
-      lines.push('- ' + label + ' → 成功：' + (result.message || '已写入'));
+      if (isWrite) writtenThisTurn.add(sig);
+      const budget = state && state.settings ? state.settings.readBudget : 2000;
+      const msg = !isWrite && (op.action === 'read' || op.action === 'search')
+        ? clipObservation(result.message || '', budget)
+        : (result.message || '已写入');
+      lines.push('- ' + label + ' → ' + (isWrite ? '✅ 已写入：' : '成功：') + msg);
     } catch (err) {
       lines.push('- ' + label + ' → 失败：' + (err && err.message ? err.message : String(err)));
     }
