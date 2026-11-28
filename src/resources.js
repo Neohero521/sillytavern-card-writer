@@ -507,15 +507,16 @@ function allowCharacterRegex(ctx, avatar, regexes) {
  *  找到就更新，找不到才新建——“执行写入”不再每点一次多一张卡。 */
 function findExistingCharacter(ctx, draft, opts) {
   if (!ctx) return null;
-  const avatar = String((opts && opts.avatar) || '').trim();
+  const name = String((draft && draft.name) || '').trim();
   const chars = Array.isArray(ctx.characters) ? ctx.characters : [];
+  // 当前打开的就是同名卡时优先改它：用户在酒馆里选中哪张，就写回哪张。
+  const current = (ctx.characters && ctx.characters[ctx.characterId]) || null;
+  if (name && current && String(current.name || '').trim() === name) return current;
+  const avatar = String((opts && opts.avatar) || '').trim();
   if (avatar) {
     const hit = chars.find((c) => c && (c.avatar === avatar || c.avatar_url === avatar));
     if (hit) return hit;
   }
-  const name = String((draft && draft.name) || '').trim();
-  const current = (ctx.characters && ctx.characters[ctx.characterId]) || null;
-  if (name && current && String(current.name || '').trim() === name) return current;
   return null;
 }
 
