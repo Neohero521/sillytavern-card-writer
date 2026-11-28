@@ -101,6 +101,57 @@ export async function generate(prompt) {
   throw new Error('生成失败：' + (lastError && lastError.message ? lastError.message : String(lastError || '未知错误')));
 }
 
+/* ------------------------- 流式生成（连接配置） ------------------------- */
+
+export function getStreamProfile() {
+  const ctx = getCtx();
+  const svc = ctx && ctx.ConnectionManagerRequestService;
+  if (!svc) return null;
+  let profiles = [];
+  try { profiles = svc.getSupportedProfiles() || []; } catch (_) { return null; }
+  if (!profiles.length) return null;
+  const selected = ctx.extensionSettings && ctx.extensionSettings.connectionManager
+    && ctx.extensionSettings.connectionManager.selectedProfile;
+  return profiles.find((p) => p.id === selected) || profiles[0];
+}
+
+export function streamSupported() {
+  return !!getStreamProfile();
+}
+
+/**
+ * 走 ConnectionManagerRequestService 的流式接口。
+ * sendRequest(..., {stream:true, extractData:false}) 返回一个生成器工厂，
+ * 生成器每次 yield { text } 且 text 是累计文本，这里换算成增量回调。
+ */
+export async function generateStream(prompt, onDelta, signal) {
+  const ctx = getCtx();
+  const svc = ctx && ctx.ConnectionManagerRequestService;
+  if (!svc) throw new Error('当前酒馆没有连接配置服务');
+  const profile = getStreamProfile();
+  if (!profile) throw new Error('没有可用的连接配置（先装并启用 Connection Manager 扩展）');
+
+  const started = await svc.sendRequest(profile.id, prompt, 4096, {
+    stream: true,
+    extractData: false,
+    includePreset: true,
+    includeInstruct: true,
+    signal: signal || null,
+  });
+  if (typeof started !== 'function') throw new Error('连接配置没有返回流');
+
+  let last = '';
+  for await (const chunk of started()) {
+    const text = chunk && typeof chunk.text === 'string' ? chunk.text : last;
+    if (text.length > last.length) {
+      const delta = text.slice(last.length);
+      last = text;
+      if (onDelta) onDelta(delta, last);
+    }
+  }
+  return last;
+}
+
 export function userName() {
   const ctx = getCtx();
   return (ctx && (ctx.name1 || ctx.userName)) || 'User';

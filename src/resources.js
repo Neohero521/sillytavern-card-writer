@@ -365,6 +365,81 @@ export function downloadJson(obj, filename) {
 
 /* ------------------------------- 脚本 ------------------------------- */
 /** 脚本进会话草稿，随卡一起交付；装了酒馆助手时额外尝试写进脚本库 */
+/* ------------------------- 酒馆助手脚本库（JS-Slash-Runner） ------------------------- */
+
+const SCRIPT_SCOPE_LABEL = { character: '角色脚本', preset: '预设脚本', global: '全局脚本' };
+
+export function scriptHelperAvailable() {
+  const th = window.TavernHelper;
+  return !!(th && typeof th.getScriptTrees === 'function' && typeof th.replaceScriptTrees === 'function');
+}
+
+export function cloneTrees(scope) {
+  try {
+    return JSON.parse(JSON.stringify(window.TavernHelper.getScriptTrees({ type: scope }) || []));
+  } catch (_) {
+    return [];
+  }
+}
+
+function findInTrees(trees, name) {
+  for (const tree of trees) {
+    if (!tree) continue;
+    if (tree.type === 'script' && tree.name === name) return { holder: trees, node: tree };
+    if (tree.type === 'folder' && Array.isArray(tree.scripts)) {
+      const hit = tree.scripts.find((x) => x && x.type === 'script' && x.name === name);
+      if (hit) return { holder: tree.scripts, node: hit };
+    }
+  }
+  return null;
+}
+
+function newScriptNode(name, content) {
+  return {
+    type: 'script',
+    enabled: true,
+    name,
+    id: uuid(),
+    content,
+    info: '',
+    button: { enabled: true, buttons: [] },
+    data: {},
+    export_with: { data: true, button: true },
+  };
+}
+
+export function writeHelperScript(scope, name, content) {
+  const th = window.TavernHelper;
+  if (!scriptHelperAvailable()) throw new Error('酒馆助手没装或版本不支持脚本库接口');
+  const before = cloneTrees(scope);
+  th.updateScriptTreesWith((trees) => {
+    const next = JSON.parse(JSON.stringify(trees || []));
+    const hit = findInTrees(next, name);
+    if (hit) {
+      hit.node.content = content;
+      hit.node.enabled = true;
+    } else {
+      next.push(newScriptNode(name, content));
+    }
+    return next;
+  }, { type: scope });
+  return before;
+}
+
+export function restoreHelperTrees(scope, snapshot) {
+  try {
+    window.TavernHelper.replaceScriptTrees(snapshot, { type: scope });
+  } catch (_) { /* ignore */ }
+}
+
+export function listHelperScripts(scope) {
+  if (!scriptHelperAvailable()) return [];
+  return cloneTrees(scope)
+    .flatMap((tree) => (tree.type === 'folder' ? (tree.scripts || []) : [tree]))
+    .filter((x) => x && x.type === 'script')
+    .map((x) => x.name);
+}
+
 async function upsertScript(state, op) {
   const name = op.name;
   const content = String(op.fields.content || '');
@@ -373,19 +448,61 @@ async function upsertScript(state, op) {
   if (prev >= 0) state.scripts[prev] = { name, content, updatedAt: Date.now() };
   else state.scripts.push({ name, content, updatedAt: Date.now() });
 
+  const scope = (state.settings && state.settings.scriptScope) || 'character';
+  const scopeLabel = SCRIPT_SCOPE_LABEL[scope] || scope;
   let extra = '';
-  const th = window.TavernHelper;
-  try {
-    if (th && typeof th.updateScripts === 'function') { th.updateScripts(); extra = '，已同步酒馆助手脚本库'; }
-  } catch (_) { extra = '，酒馆助手同步失败但本地草稿已存'; }
+  let snapshot = null;
+
+  if (scriptHelperAvailable()) {
+    try {
+      snapshot = writeHelperScript(scope, name, content);
+      extra = '，已写入酒馆助手脚本库（' + scopeLabel + '）';
+    } catch (err) {
+      extra = '，脚本库写入失败（' + (err.message || err) + '），只留在草稿';
+    }
+  } else {
+    extra = '，酒馆助手不在，只留在草稿';
+  }
 
   return {
     ok: true,
-    message: '脚本「' + name + '」已入草稿' + extra,
+    message: '脚本「' + name + '」已更新' + extra,
     undo: async () => {
+      if (snapshot) restoreHelperTrees(scope, snapshot);
       const at = state.scripts.findIndex((s) => s.name === name);
       if (before && at >= 0) state.scripts[at] = before;
       else if (at >= 0) state.scripts.splice(at, 1);
+    },
+  };
+}
+
+async function deleteScript(state, op) {
+  const name = op.name;
+  const idx = state.scripts.findIndex((s) => s.name === name);
+  const scope = (state.settings && state.settings.scriptScope) || 'character';
+  let snapshot = null;
+
+  if (scriptHelperAvailable() && listHelperScripts(scope).includes(name)) {
+    snapshot = cloneTrees(scope);
+    window.TavernHelper.updateScriptTreesWith((trees) => {
+      const next = JSON.parse(JSON.stringify(trees || []));
+      const hit = findInTrees(next, name);
+      if (hit) hit.holder.splice(hit.holder.indexOf(hit.node), 1);
+      return next;
+    }, { type: scope });
+  } else if (idx < 0) {
+    throw new Error('脚本草稿和脚本库里都没有「' + name + '」');
+  }
+
+  const prev = idx >= 0 ? state.scripts[idx] : null;
+  if (idx >= 0) state.scripts.splice(idx, 1);
+
+  return {
+    ok: true,
+    message: '已删除脚本「' + name + '」' + (snapshot ? '（含脚本库）' : ''),
+    undo: async () => {
+      if (snapshot) restoreHelperTrees(scope, snapshot);
+      if (prev && idx >= 0) state.scripts.splice(idx, 0, prev);
     },
   };
 }
@@ -471,15 +588,7 @@ export async function executeOp(op, state) {
     case 'regex':
       return action === 'delete' ? deleteRegex(state, op) : upsertRegex(state, op);
     case 'script':
-      return action === 'delete'
-        ? (async () => {
-            const idx = state.scripts.findIndex((s) => s.name === op.name);
-            if (idx < 0) throw new Error('找不到脚本「' + op.name + '」');
-            const prev = state.scripts[idx];
-            state.scripts.splice(idx, 1);
-            return { ok: true, message: '已删除脚本「' + op.name + '」', undo: async () => { state.scripts.splice(idx, 0, prev); } };
-          })()
-        : upsertScript(state, op);
+      return action === 'delete' ? deleteScript(state, op) : upsertScript(state, op);
     case 'vars': {
       const raw = String(op.fields.content || op.fields.value || '');
       try {
@@ -501,6 +610,9 @@ export function describeResources(state) {
     book: resolveBookName(state),
     regex,
     scripts: (state.scripts || []).map((s) => s.name),
+    helperAvailable: scriptHelperAvailable(),
+    helperScripts: scriptHelperAvailable() ? listHelperScripts((state.settings && state.settings.scriptScope) || 'character') : [],
+    helperScriptScope: (state.settings && state.settings.scriptScope) || 'character',
     hasCtx: !!ctx,
   };
 }

@@ -15,6 +15,8 @@ export const DEFAULT_SETTINGS = {
   autoApply: true,          // 生成后直接落盘；关闭则只出变更集
   historyLimit: 6,          // 回灌给模型的最近消息条数
   bookName: '',             // 目标世界书名，空则按卡名自动建
+  stream: true,             // 走连接配置的流式生成（不可用时自动退回整段）
+  scriptScope: 'character', // 脚本写进酒馆助手哪个范围：character | preset | global
   panel: { width: 0, height: 0 },
   float: { x: null, y: null },
 };

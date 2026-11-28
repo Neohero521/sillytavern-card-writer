@@ -262,3 +262,12 @@
 .cw-slot-main span { font-size: 10.5px; color: var(--cw-fg-soft); }
 .cw-slot-del { background: transparent; border: 0; padding: 2px 7px; color: var(--cw-fg-soft); cursor: pointer; font-size: 14px; line-height: 1; }
 .cw-slot-del:hover { color: #e06c6c; }
+
+/* 流式气泡与光标 */
+.cw-streaming .cw-bubble { border-style: dashed; }
+.cw-caret {
+  display: inline-block; width: 7px; height: 13px; margin-left: 2px;
+  background: var(--cw-accent); vertical-align: -2px; border-radius: 1px;
+  animation: cw-blink 1s steps(2, start) infinite;
+}
+@keyframes cw-blink { to { visibility: hidden; } }

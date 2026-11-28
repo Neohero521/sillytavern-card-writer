@@ -2,7 +2,7 @@
 
 写在酒馆里的 AI 写卡 Agent：一句需求进去，角色卡字段、世界书条目、正则、脚本各自落到酒馆真正的位置，而不是先攒一堆 JSON 再手动粘贴。
 
-> 版本 **2.0.0**，完全重写。旧 v329 单文件版留作归档，不再从这个仓库加载。
+> 版本 **2.2.0**，完全重写。旧 v329 单文件版留作归档，不再从这个仓库加载。
 
 ## 安装
 
@@ -81,7 +81,7 @@ content: |
 manifest.json          酒馆扩展清单
 index.js               入口：加载模块、单实例保护
 src/st.js              酒馆原生适配（context / generate / REST / toast）
-src/store.js           配置持久化 + IndexedDB 会话
+src/store.js           配置持久化 + IndexedDB 会话（含多槽位）
 src/ops.js             ::: 操作块解析与校验
 src/resources.js       世界书 / 正则 / 角色卡 / 脚本 的真实读写
 src/agent.js           变更集、批量执行、观察回灌
@@ -107,6 +107,25 @@ style.css              面板样式
 - **导出 JSON**：`chara_card_v2` 结构，直接可导入
 - **导出 PNG**：`POST /api/characters/export`（`{name, format:'png'}`）拿回 blob 下载，卡必须先「建卡进酒馆」
 
+## 流式输出
+
+设置里勾上「流式输出」（默认开）后，生成走连接配置的流式接口：
+
+- 取 `SillyTavern.getContext().ConnectionManagerRequestService`，挑已选或第一个受支持的连接配置
+- `sendRequest(profileId, prompt, 4096, {stream:true, extractData:false})` 返回生成器工厂，逐块 `yield {text}`（累计文本），扩展换算成增量打字
+- 对话区出现带光标的实时气泡，状态栏显示第几轮；点「停止」用 `AbortController` 直接掐断
+- 连接配置没装、被禁用、没有可用档案，或流中途报错 → 自动退回 `generateQuietPrompt` 整段生成，不打断任务
+
+## 脚本写入（酒馆助手脚本库）
+
+选上 `::: upsert script:` 时，不再只存草稿：
+
+- 检测 `window.TavernHelper`，用 `getScriptTrees({type})` / `updateScriptTreesWith(fn,{type})` 写进 JS-Slash-Runner 的脚本树
+- 写的是真实 Script 结构：`{type:'script', enabled, name, id, content, info, button:{enabled, buttons}, data, export_with}`
+- 写入范围在扩展设置里选：角色脚本 / 预设脚本 / 全局脚本
+- 同名脚本是覆盖（保留原 id），不新建；`::: delete script:` 会连脚本库一起删
+- 每次写入前快照整棵脚本树，回滚本轮用 `replaceScriptTrees` 还原；没装酒馆助手时退回旧行为（只存草稿并随卡交付）
+
 ## 变更集与回滚
 
 每次写入都带一条 undo：世界书回滚恢复原条目（新增的删掉），正则回滚恢复原脚本或删除新增，卡字段回滚恢复旧值。整轮结束点「回滚本轮」按倒序撤回，避免模型一次跑偏毁掉攒好的卡。
@@ -116,7 +135,7 @@ style.css              面板样式
 - 角色卡建卡依赖 `createOrEditCharacter`；部分酒馆分支没有这个全局函数，会退到 REST，再不行就给导出 JSON 自己导入
 - 脚本目前存进会话草稿并随卡交付；装了酒馆助手时才会尝试同步脚本库
 - 世界书写入后，酒馆里已打开的条目编辑器要刷新一次才能看到
-- 生成是整段返回，没有逐字流式（`generateQuietPrompt` 本身不带流式事件）
+- 流式依赖 Connection Manager 的连接档案，用它的预设而不是当前聊天预设；不想用就在设置里关掉
 - 选上「MVU 变量」段时，模型只交 `::: upsert vars:` 清单与状态栏脚本，变量是否真被 MVU 接管取决于酒馆里装的 MVU 框架版本
 
 ## License

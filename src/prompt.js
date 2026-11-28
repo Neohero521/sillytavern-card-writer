@@ -42,6 +42,7 @@ export const SECTIONS = [
       '::: delete worldinfo:条目名',
       '',
       '规则：一次只写必要字段；名字用中文短语，避免重名；多行内容必须走 `|` 块；character 只能 upsert，不能 delete。',
+      'script 会写进酒馆助手脚本库（范围在扩展设置里选），正文要是能直接跑的 JS，不要包 ``` 代码块。',
     ].join('\n'),
   },
   {
@@ -153,6 +154,8 @@ function resourceSnapshot(res) {
     '- 目标世界书：' + (res.book || '未定'),
     '- 已有正则：' + (res.regex && res.regex.length ? res.regex.slice(0, 12).join('、') : '无'),
     '- 草稿内脚本：' + (res.scripts && res.scripts.length ? res.scripts.join('、') : '无'),
+    '- 脚本库（' + ({ character: '角色', preset: '预设', global: '全局' }[res.helperScriptScope] || '角色') + '）：'
+      + (res.helperScripts && res.helperScripts.length ? res.helperScripts.slice(0, 12).join('、') : '空或未装酒馆助手'),
   ].join('\n');
 }
 

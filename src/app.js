@@ -1,7 +1,7 @@
 /**
  * 应用编排：状态、Agent 循环、存档槽位、卡导入导出
  */
-import { getCtx, generate, toast, charName } from './st.js';
+import { getCtx, generate, generateStream, streamSupported, toast, charName } from './st.js';
 import { loadSettings, persistSettings, getSession, putSession, listSessions, removeSession, emptySession } from './store.js';
 import { buildPrompt, defaultEnabled, sectionStats } from './prompt.js';
 import { parseOps, splitOps } from './ops.js';
@@ -80,6 +80,7 @@ export async function boot({ base, version }) {
     if (app.running) return;
     app.running = true;
     app.stopRequested = false;
+    app.abort = new AbortController();
     app.changes = new ChangeSet();
     app.ui.setBusy(true);
 
@@ -103,20 +104,49 @@ export async function boot({ base, version }) {
         });
 
         let reply = '';
-        try {
-          reply = await generate(prompt);
-        } catch (err) {
-          app.session.history.push({ role: 'system', content: '生成失败：' + (err.message || err) });
-          refresh();
-          break;
+        const useStream = app.settings.stream !== false && streamSupported();
+
+        if (useStream) {
+          let paintAt = 0;
+          app.session.history.push({ role: 'assistant', content: '', streaming: true });
+          try {
+            reply = await generateStream(prompt, (delta, full) => {
+              const msg = app.session.history[app.session.history.length - 1];
+              if (msg && msg.streaming) msg.content = full;
+              const now = Date.now();
+              if (now - paintAt > 140) { paintAt = now; app.ui.renderChat(app.session.history); }
+            }, app.abort ? app.abort.signal : null);
+          } catch (err) {
+            const liveIdx = app.session.history.findIndex((m) => m.streaming);
+            if (liveIdx >= 0) app.session.history.splice(liveIdx, 1);
+            if (app.stopRequested) { app.ui.setStatus('已停止'); break; }
+            app.session.history.push({ role: 'system', content: '流式不可用，改用整段生成：' + (err.message || err) });
+            try {
+              reply = await generate(prompt);
+            } catch (err2) {
+              app.session.history.push({ role: 'system', content: '生成失败：' + (err2.message || err2) });
+              refresh();
+              break;
+            }
+            app.session.history.push({ role: 'assistant', content: reply });
+          }
+          const tail = app.session.history[app.session.history.length - 1];
+          if (tail && tail.streaming) { tail.streaming = false; tail.content = reply; }
+        } else {
+          try {
+            reply = await generate(prompt);
+          } catch (err) {
+            app.session.history.push({ role: 'system', content: '生成失败：' + (err.message || err) });
+            refresh();
+            break;
+          }
+          app.session.history.push({ role: 'assistant', content: reply });
         }
 
         if (!reply || !String(reply).trim()) {
           app.session.history.push({ role: 'system', content: '模型返回空内容，本轮结束。' });
           break;
         }
-
-        app.session.history.push({ role: 'assistant', content: reply });
         const ops = parseOps(reply);
         const { prose } = splitOps(reply);
         void prose;
@@ -138,6 +168,7 @@ export async function boot({ base, version }) {
       }
     } finally {
       app.running = false;
+      app.abort = null;
       app.ui.setBusy(false);
       await persist();
       refresh();
@@ -149,7 +180,11 @@ export async function boot({ base, version }) {
     version,
     settings,
     onSend: (text) => runLoop(text),
-    onStop: () => { app.stopRequested = true; app.ui.setStatus('正在收尾…'); },
+    onStop: () => {
+      app.stopRequested = true;
+      try { if (app.abort) app.abort.abort(); } catch (_) { /* ignore */ }
+      app.ui.setStatus('正在收尾…');
+    },
     onReset: async () => {
       await persist();
       app.session = emptySession();

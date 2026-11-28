@@ -249,15 +249,25 @@ export function createShell(opts) {
       '<label class="cw-settings-row">提示词预算（token）',
       '  <input type="number" min="1500" max="20000" step="500" data-set="budget" value="' + (settings.budget || 6000) + '">',
       '</label>',
+      '<label class="cw-settings-row">流式输出',
+      '  <input type="checkbox" data-set="stream"' + (settings.stream !== false ? ' checked' : '') + '>',
+      '</label>',
+      '<label class="cw-settings-row">脚本写入范围',
+      '  <select data-set="scriptScope">',
+      '    <option value="character"' + (settings.scriptScope !== 'preset' && settings.scriptScope !== 'global' ? ' selected' : '') + '>角色脚本</option>',
+      '    <option value="preset"' + (settings.scriptScope === 'preset' ? ' selected' : '') + '>预设脚本</option>',
+      '    <option value="global"' + (settings.scriptScope === 'global' ? ' selected' : '') + '>全局脚本</option>',
+      '  </select>',
+      '</label>',
       '<label class="cw-settings-row">目标世界书（留空按卡名新建）',
       '  <input type="text" data-set="bookName" value="' + String(settings.bookName || '') + '">',
       '</label>',
-      '<div class="cw-settings-hint">世界书写入走 /api/worldinfo/edit；正则写进酒馆正则扩展设置；角色卡走 createOrEditCharacter。</div>',
+      '<div class="cw-settings-hint">世界书写入走 /api/worldinfo/edit；正则写进酒馆正则扩展设置；脚本走酒馆助手脚本库（没装则留草稿）；角色卡走 createOrEditCharacter。</div>',
     ].join('');
     block.addEventListener('change', (e) => {
       const key = e.target.dataset.set;
       if (!key) return;
-      let value = e.target.value;
+      let value = e.target.type === 'checkbox' ? e.target.checked : e.target.value;
       if (e.target.type === 'number') value = Number.parseInt(value, 10) || 0;
       settings[key] = value;
       opts.onSettingsChange({ [key]: value });

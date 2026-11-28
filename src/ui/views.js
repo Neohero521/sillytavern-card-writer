@@ -65,6 +65,9 @@ function renderMessage(msg) {
   if (role === 'user') {
     return '<div class="cw-msg cw-msg-user"><div class="cw-bubble">' + escapeHtml(msg.content) + '</div></div>';
   }
+  if (msg.streaming) {
+    return '<div class="cw-msg cw-msg-ai cw-streaming"><div class="cw-bubble">' + (msg.content ? escapeHtml(msg.content) : '<span class="cw-muted">正在生成…</span>') + '<span class="cw-caret"></span></div></div>';
+  }
   if (role === 'system') {
     return '<details class="cw-msg cw-msg-system"><summary>系统 · 执行结果</summary><pre>' + escapeHtml(msg.content) + '</pre></details>';
   }
@@ -132,7 +135,8 @@ export function renderPreview(container, data, opts) {
     '  <div class="cw-preview-sec-head">资源</div>',
     '  <div class="cw-meta-row"><span>世界书</span><b>' + escapeHtml(resources.book || '未定') + '</b></div>',
     '  <div class="cw-meta-row"><span>正则</span><b>' + ((resources.regex || []).length) + ' 条</b></div>',
-    '  <div class="cw-meta-row"><span>脚本</span><b>' + (scripts.length ? escapeHtml(scripts.map((s) => s.name).join('、')) : '无') + '</b></div>',
+    '  <div class="cw-meta-row"><span>脚本草稿</span><b>' + (scripts.length ? escapeHtml(scripts.map((s) => s.name).join('、')) : '无') + '</b></div>',
+    '  <div class="cw-meta-row"><span>脚本库</span><b>' + ((resources.helperScripts || []).length ? escapeHtml(resources.helperScripts.join('、')) : (resources.helperAvailable ? '空' : '未装酒馆助手')) + '</b></div>',
     '</div>',
   ].join('');
 
