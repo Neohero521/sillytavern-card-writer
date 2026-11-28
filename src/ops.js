@@ -138,7 +138,8 @@ export function validateOp(op) {
     return { ok: true };
   }
   if (op.kind === 'plan') {
-    if (!op.fields || (!op.fields.content && !op.fields._task)) return { ok: false, reason: 'plan 缺少 content（一行一步）' };
+    const body = (op.body || []).filter((x) => String(x || '').trim());
+    if (!op.fields || (!op.fields.content && !op.fields._task && !body.length)) return { ok: false, reason: 'plan 缺少步骤（::: plan 下面一行一步）' };
     return { ok: true };
   }
   if (op.kind === 'todo') {
