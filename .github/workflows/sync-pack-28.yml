@@ -1,5 +1,5 @@
 # retry-marker
-# retry-3
+# retry-4
 name: sync-pack-28
 on:
   push:
@@ -12,19 +12,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-        with:
-          ref: main
-      - name: apply
+      - name: probe
         run: |
-          curl -fsSL --retry 3 -o /tmp/p.b64 https://paste.c-net.org/WavingTopped
-          base64 -d /tmp/p.b64 > /tmp/v28.patch
-          git apply --whitespace=nowarn /tmp/v28.patch
-          grep -n "const VERSION" index.js
-      - name: commit
-        run: |
+          date -u > ci-probe.txt
           git config user.name "pack-bot"
           git config user.email "pack@bot.local"
-          git add -A
-          git diff --cached --stat
-          git commit -m "release: v2.8.0 深度皮肤 + Agent 轨迹 + 阶段灯"
+          git add ci-probe.txt
+          git commit -m "ci: probe"
           git push origin HEAD:main
