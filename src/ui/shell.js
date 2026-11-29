@@ -275,6 +275,14 @@ export function createShell(opts) {
       hideFloatMenu();
     }, true);
 
+    // 安卓 WebView 上 click 偶尔会被长按/合成事件吞掉：存档入口直接在 pointerdown 就打开
+    root.addEventListener('pointerdown', (e) => {
+      const btn = e.target.closest('[data-act="slots"], [data-act="floatMenuSlots"]');
+      if (!btn) return;
+      e.preventDefault();
+      openSlPage();
+    }, true);
+
     root.addEventListener('click', (e) => {
       const tab = e.target.closest('.cw-tab');
       if (tab) {
@@ -778,7 +786,16 @@ export function createShell(opts) {
     const msgs = (s.history || []).length;
     const fallbackName = s.name && s.name !== '未命名草稿' ? s.name : '';
     const name = String(draftName || fallbackName || '').trim();
-    return !!name || msgs > 0;
+    if (name || msgs > 0) return true;
+    // 只有草稿字段、还没聊过天的新卡在列表里也必须看得见（原版按卡内容判空白）
+    const d = s.draft || {};
+    const fields = ['description','personality','scenario','first_mes','mes_example','creator_notes','system_prompt','post_history_instructions'];
+    if (fields.some((k) => String(d[k] || '').trim())) return true;
+    if (Array.isArray(d.tags) && d.tags.length) return true;
+    if (Array.isArray(d.alternate_greetings) && d.alternate_greetings.length) return true;
+    if (Array.isArray(s.scripts) && s.scripts.length) return true;
+    if (Array.isArray(s.regexes) && s.regexes.length) return true;
+    return false;
   }
 
   function slName(s) {
@@ -818,32 +835,43 @@ export function createShell(opts) {
   }
 
   function ensureSlPage() {
-    if (slPage && root && root.contains(slPage)) return;
-    if (!root) return;
-    slPage = document.createElement('div');
-    slPage.className = 'cw-sl-page';
-    slPage.id = 'cw-sl-page';
-    slPage.hidden = true;
-    slPage.innerHTML = '<div class="cw-sl-wrap"><div class="cw-sl-list" id="cw-sl-list"></div></div>';
+    if (!slPage) {
+      slPage = document.createElement('div');
+      slPage.className = 'cw-root cw-sl-page';
+      slPage.id = 'cw-sl-page';
+      slPage.hidden = true;
+      slPage.innerHTML = '<div class="cw-sl-wrap"><div class="cw-sl-list" id="cw-sl-list"></div></div>';
+      bindSlPage();
+    }
+    // 挂在 body 上时自己也要带 .cw-root，列表内部所有 .cw-root 选择器才会生效
+    slPage.classList.add('cw-root');
+    // 列表页直接挂 body，避免酒馆里任何父级 transform/层叠上下文把它压住
+    if (slPage.parentNode !== document.body) document.body.appendChild(slPage);
     // 即使样式表被酒馆缓存成旧版，也保证列表页一定能盖在最上层显示
-    slPage.style.cssText = 'position:fixed;left:0;top:0;right:0;bottom:0;z-index:2147482400;background:#141518;display:none;flex-direction:column;';
-    root.appendChild(slPage);
+    slPage.style.cssText = 'position:fixed;left:0;top:0;right:0;bottom:0;z-index:2147482400;background:#141518;display:none;flex-direction:column;pointer-events:auto;';
     slListEl = slPage.querySelector('#cw-sl-list');
-    bindSlPage();
   }
 
   function openSlPage() {
-    ensureSlPage();
+    try { ensureSlPage(); } catch (_) {}
     if (!slPage) return;
-    closeSettings();
-    hideFloatMenu(true);
-    if (panel.hidden) open(true);
-    slPage.hidden = false;
-    slPage.style.display = 'flex';
-    slPage.classList.add('cw-sl-open');
-    document.documentElement.setAttribute('data-cw-saves', '1');
-    renderSlPage();
+    // 先把列表页画出来，再做关设置/开面板这些可能失败的动作。
+    // 以前先 open(true) 再显示列表，只要开面板那一步抛错，用户就完全看不到列表。
+    try { slPage.hidden = false; } catch (_) {}
+    try { slPage.style.display = 'flex'; } catch (_) {}
+    try { slPage.style.zIndex = '2147482400'; } catch (_) {}
+    try { slPage.classList.add('cw-sl-open'); } catch (_) {}
+    try { document.documentElement.setAttribute('data-cw-saves', '1'); } catch (_) {}
+    try {
+      renderSlPage();
+    } catch (err) {
+      console.warn('[写卡器] 存档列表渲染失败', err);
+      if (slListEl) slListEl.innerHTML = '<div class="cw-sl-empty">还没有存档<br>点一下悬浮图标就能开一张新卡</div>';
+    }
     if (slListEl) slListEl.scrollTop = 0;
+    try { closeSettings(); } catch (_) {}
+    try { hideFloatMenu(true); } catch (_) {}
+    try { if (panel.hidden) open(true); } catch (_) {}
     // 打开瞬间先画一次，再用最新落盘数据补一遍，避免列表读到旧快照变成空白
     try {
       const pending = opts.onListSessions ? opts.onListSessions() : null;
