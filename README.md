@@ -2,14 +2,15 @@
 
 写在酒馆里的 AI 写卡 Agent：一句需求进去，角色卡字段、世界书条目、正则、脚本各自落到酒馆真正的位置。
 
-> 版本 **3.0.1**：把写卡器 329.59 原脚本整体移植为酒馆扩展。界面、存档、悬浮图标、热插拔、生成管线保持原样，只把 Agent 执行层换成真实资源层。
+> 版本 **3.0.3**：写卡器 329.59 原脚本在酒馆扩展里恢复成原版完整 Agent。UI、存档、悬浮图标、生成循环、行级编辑语义全部照原版；只修了“真实写入酒馆”这一层。
 
-## v3.0.1：原脚本整体移植
+## v3.0.3：原版 Agent 恢复 + 真实酒馆写入
 
-- `src/v329/cardwriter.js` 直接保留 329.59 原脚本正文，仅 6 个资产执行函数改为走 Agent 桥；不改样式、文案、动画、存档格式和 localStorage/IDB 键名。
-- `src/compat/tavern-helper.js` 优先代理酒馆助手；没有酒馆助手时回退 `getContext` / REST，并自建事件与生成兜底。
-- `src/bridge.js` 把原操作块转成真实资源操作，支持 read、search、行级 replace/insert/delete/append、整段 upsert，并保留固定 MVU 脚本与固定正则保护。
-- `index.js` 只负责加载兼容层、Agent 桥和原脚本；旧 v2 自建 UI 已删除，不再向宿主注入旧样式。
+- `src/v329/cardwriter.js` 保留 329.59 原脚本正文，六个资产函数（脚本 / 正则 / 世界书条目 / 删除 / 字段 / 重命名）逐字恢复原版逻辑，不再经过简化桥接。
+- Agent 编辑能力与原版一致：`_action: read/search/replace/delete/insert/insert_before/append`，用 `find:` 逐字原文 + `replace:` 在单个文件任意位置改；保留 `_version` 版本 CAS、语法体检、编辑回显、回滚与观察账本。原版已停用行号替换，行号仅用于阅读。
+- 唯一运行时补丁是 `_tavern()`：SillyTavern 1.19 把 `characters/getCharacters/unshallowCharacter/loadWorldInfo` 放在 `getContext()` 里，原版直读 `SillyTavern.characters` 会失败；改为先查全局再委托 `getContext()`，不改 `saveCharacter` 业务。
+- 真实写入已修复：新建角色卡、世界书、条目、脚本、正则均可落盘；世界书会绑定到角色卡 `data.extensions.world`。
+- `src/bridge.js` 已删除；`index.js` 只加载兼容层和原脚本。
 
 ## v2.18.0：329.59 前端复刻 + 真 Agent 写卡
 
@@ -224,16 +225,9 @@ content: |
 ```
 manifest.json          酒馆扩展清单
 index.js               入口：加载模块、单实例保护
-src/st.js              酒馆原生适配（context / generate / REST / toast）
-src/store.js           配置持久化 + IndexedDB 会话（含多槽位）
-src/ops.js             ::: 操作块解析与校验
-src/resources.js       世界书 / 正则 / 角色卡 / 脚本 的真实读写
-src/agent.js           变更集、批量执行、观察回灌
-src/prompt.js          提示词分段编排（可开关、带预算裁剪）
-src/ui/shell329.js     329.59 原版前端壳层（顶栏 / 三栏 / composer / 存档页）
-src/ui/v329-base.css   329.59 IFRAME_CSS 全量移植（作用域到面板）
-src/ui/v329-slots.css  329.59 存档列表样式
-style.css              面板样式
+src/v329/cardwriter.js   329.59 原脚本正文（唯一前端与 Agent 内核）
+src/compat/tavern-helper.js  真实宿主代理：TavernHelper / getContext / REST / 生成兜底
+src/st.js、store.js、ops.js、resources.js、agent.js、prompt.js  旧 v2 模块，仅测试保留，运行时不加载
 ```
 
 ## 存档槽位
