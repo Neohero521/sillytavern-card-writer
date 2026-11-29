@@ -3,6 +3,7 @@
  * 只用酒馆页面自己的 DOM，不做 iframe。
  */
 import { renderChat, renderInspector, renderPreview, renderSessions, renderFloors } from './views.js';
+import { escapeHtml } from '../st.js';
 import { icon } from './icons.js';
 import { FLOAT_ICON_URL, FLOAT_ICON_FALLBACK } from '../float-icon.js';
 
@@ -23,6 +24,110 @@ function quickMenuItem(action, ico, title, desc, extra) {
 }
 
 
+
+/* v329 存档列表：圆角卡片外圈「电子脉冲」长按波 */
+const SL_HOLD_ENTER_MS = 480;
+
+function slPointAt(s, W, H, r) {
+  const lw = W - 2 * r, lh = H - 2 * r, arc = Math.PI * r / 2;
+  const P = 2 * lw + 2 * lh + 4 * arc;
+  s = ((s % P) + P) % P;
+  if (s < lw) return { x: r + s, y: 0, nx: 0, ny: -1 };
+  s -= lw;
+  if (s < arc) { const a = -Math.PI / 2 + s / r; return { x: W - r + r * Math.cos(a), y: r + r * Math.sin(a), nx: Math.cos(a), ny: Math.sin(a) }; }
+  s -= arc;
+  if (s < lh) return { x: W, y: r + s, nx: 1, ny: 0 };
+  s -= lh;
+  if (s < arc) { const a = s / r; return { x: W - r + r * Math.cos(a), y: H - r + r * Math.sin(a), nx: Math.cos(a), ny: Math.sin(a) }; }
+  s -= arc;
+  if (s < lw) return { x: W - r - s, y: H, nx: 0, ny: 1 };
+  s -= lw;
+  if (s < arc) { const a = Math.PI / 2 + s / r; return { x: r + r * Math.cos(a), y: H - r + r * Math.sin(a), nx: Math.cos(a), ny: Math.sin(a) }; }
+  s -= arc;
+  if (s < lh) return { x: 0, y: H - r - s, nx: -1, ny: 0 };
+  s -= lh;
+  const a = Math.PI + s / r;
+  return { x: r + r * Math.cos(a), y: r + r * Math.sin(a), nx: Math.cos(a), ny: Math.sin(a) };
+}
+
+function slWaveOff(s, t) {
+  return 3.1 * Math.sin(s * 0.145 + t * 3.1) + 1.7 * Math.sin(s * 0.052 - t * 1.9);
+}
+
+function slStrokeWave(ctx, W, H, pr, t, lit, r) {
+  const N = Math.max(200, Math.round((W + H) * 2));
+  const P = 2 * (W - 2 * r) + 2 * (H - 2 * r) + 2 * Math.PI * r;
+  const count = lit ? Math.max(3, Math.round(N * pr)) : N;
+  ctx.beginPath();
+  for (let k = 0; k <= count; k++) {
+    const ss = k / N * P;
+    const p = slPointAt(ss, W, H, r);
+    const wv = slWaveOff(ss, t);
+    const x = p.x + p.nx * wv, y = p.y + p.ny * wv;
+    if (k === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  }
+  if (!lit) ctx.closePath();
+  ctx.stroke();
+}
+
+function slDrawWave(cv, W, H, pr, t) {
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) {
+    cv.width = Math.round(W * dpr);
+    cv.height = Math.round(H * dpr);
+    cv.style.width = W + 'px';
+    cv.style.height = H + 'px';
+  }
+  const ctx = cv.getContext('2d');
+  if (!ctx) return;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, W, H);
+  const inset = 5;
+  const ww = Math.max(8, W - inset * 2), hh = Math.max(8, H - inset * 2);
+  ctx.save();
+  ctx.translate(inset, inset);
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  const r = 13;
+  ctx.lineWidth = 1.6;
+  ctx.strokeStyle = 'rgba(70,120,225,.22)';
+  ctx.shadowBlur = 0;
+  slStrokeWave(ctx, ww, hh, 0, t, false, r);
+  if (pr > 0.001) {
+    ctx.lineWidth = 2.2;
+    ctx.strokeStyle = 'rgba(140,185,255,.96)';
+    ctx.shadowColor = 'rgba(95,155,255,.95)';
+    ctx.shadowBlur = 9;
+    slStrokeWave(ctx, ww, hh, pr, t, true, r);
+  }
+  ctx.shadowBlur = 0;
+  ctx.lineCap = 'round';
+  const P = 2 * (ww - 2 * r) + 2 * (hh - 2 * r) + 2 * Math.PI * r;
+  const headS = pr * P;
+  const hp = slPointAt(headS, ww, hh, r);
+  const hw = slWaveOff(headS, t);
+  ctx.beginPath();
+  ctx.arc(hp.x + hp.nx * hw, hp.y + hp.ny * hw, 3, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(240,248,255,1)';
+  ctx.shadowColor = 'rgba(120,175,255,1)';
+  ctx.shadowBlur = 15;
+  ctx.fill();
+  for (let d = 0; d < 2; d++) {
+    const sp = ((pr * P * 0.65 + d * P / 2 + t * 55) % P + P) % P;
+    if (pr > 0.02 && sp > pr * P) continue;
+    const p = slPointAt(sp, ww, hh, r);
+    const wv = slWaveOff(sp, t);
+    ctx.beginPath();
+    ctx.arc(p.x + p.nx * wv, p.y + p.ny * wv, 1.8, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(190,220,255,.95)';
+    ctx.shadowColor = 'rgba(120,175,255,.9)';
+    ctx.shadowBlur = 8;
+    ctx.fill();
+  }
+  ctx.restore();
+  ctx.shadowBlur = 0;
+}
+
 export function createShell(opts) {
   const { version, settings } = opts;
   let root = null;
@@ -40,6 +145,18 @@ export function createShell(opts) {
   let layoutRaf = 0;
   let menuOpenedAt = 0;
   let menuHideTimer = 0;
+  let slPage = null;
+  let slListEl = null;
+  let slData = { sessions: [], currentId: '' };
+  let slSwipe = null;
+  let slOpenItem = null;
+  let slHoldEl = null;
+  let slHoldTimer = 0;
+  let slHoldRaf = 0;
+  let slHoldStart = 0;
+  let slEntering = false;
+  let slLastSwipe = 0;
+  let slSuppressClickUntil = 0;
 
   function ensureRoot() {
     if (root && document.body.contains(root)) return root;
@@ -113,6 +230,9 @@ export function createShell(opts) {
         '  </aside>',
         '  <div class="cw-resize" title="拖动调整大小"></div>',
       '</div>',
+      '<div class="cw-sl-page" id="cw-sl-page" hidden>',
+      '  <div class="cw-sl-wrap"><div class="cw-sl-list" id="cw-sl-list"></div></div>',
+      '</div>',
     ].join('\n');
     document.body.appendChild(root);
 
@@ -123,6 +243,9 @@ export function createShell(opts) {
     phaseEl = root.querySelector('#cw-phase');
     slotsEl = root.querySelector('#cw-slots');
     floorsEl = root.querySelector('#cw-floors');
+    slPage = root.querySelector('#cw-sl-page');
+    slListEl = root.querySelector('#cw-sl-list');
+    bindSlPage();
     sendBtn = root.querySelector('[data-act="send"]');
     stopBtn = root.querySelector('[data-act="stop"]');
     swipeInd = root.querySelector('#cw-swipe-ind');
@@ -164,7 +287,7 @@ export function createShell(opts) {
       if (act === 'saveCard' && opts.onSaveCard) opts.onSaveCard();
       if (act === 'settings') openSettings();
       if (act === 'settingsClose') closeSettings();
-      if (act === 'slots') toggleSlots();
+      if (act === 'slots') openSlPage();
       if (act === 'floors') {
         if (floorsEl) floorsEl.hidden = !floorsEl.hidden;
         if (slotsEl) slotsEl.hidden = true;
@@ -182,8 +305,13 @@ export function createShell(opts) {
         const inp = root.querySelector('#cw-float-icon-file');
         if (inp) inp.click();
       }
-      if (act === 'floatMenuSlots') { hideFloatMenu(true); toggleSlots(); }
-      if (act === 'floatMenuNew') { hideFloatMenu(true); opts.onReset(); }
+      if (act === 'floatMenuSlots') openSlPage();
+      if (act === 'floatMenuNew') {
+        hideFloatMenu(true);
+        closeSlPage(true);
+        if (panel.hidden) open(true);
+        opts.onReset();
+      }
       if (act === 'floatMenuIcon') {
         hideFloatMenu(true);
         if (settings.floatIcon) {
@@ -197,6 +325,7 @@ export function createShell(opts) {
       }
       if (act === 'floatMenuHide') {
         hideFloatMenu(true);
+        closeSlPage(true);
         const el = root.querySelector('#cw-float');
         if (el) el.hidden = true;
         if (window.toastr) window.toastr.info('图标已隐藏，刷新页面后恢复', '写卡器', { timeOut: 3600 });
@@ -265,6 +394,7 @@ export function createShell(opts) {
       if (e.key !== 'Escape') return;
       const menu = root.querySelector('#cw-float-menu');
       if (menu && !menu.hidden) { hideFloatMenu(true); return; }
+      if (slPage && !slPage.hidden) { closeSlPage(true); return; }
       if (panel && !panel.hidden) close();
     });
 
@@ -624,6 +754,268 @@ export function createShell(opts) {
     }
   }
 
+
+  /* v329 存档列表：打开即整页列表，长按卡片进入，左滑删除 */
+  function slToast(type, msg) {
+    try {
+      const t = window.toastr && window.toastr[type];
+      if (typeof t === 'function') t(msg, '写卡器');
+    } catch (_) {}
+  }
+
+  function slTime(ts) {
+    try {
+      const d = new Date(ts || Date.now());
+      const p2 = (n) => (n < 10 ? '0' : '') + n;
+      return (d.getMonth() + 1) + '月' + d.getDate() + '日 ' + p2(d.getHours()) + ':' + p2(d.getMinutes());
+    } catch (_) { return ''; }
+  }
+
+  function slVisible(s) {
+    if (!s) return false;
+    const draftName = s.draft && s.draft.name;
+    const msgs = (s.history || []).length;
+    const name = String(draftName || s.name || '').trim();
+    return !!name || msgs > 0;
+  }
+
+  function slName(s) {
+    return String((s.draft && s.draft.name) || s.name || '未命名存档').trim() || '未命名存档';
+  }
+
+  function slItemHTML(s, isCurrent) {
+    const name = escapeHtml(slName(s));
+    const msgs = (s.history || []).length;
+    const sub = escapeHtml((msgs ? msgs + ' 条消息 · ' : '') + slTime(s.updatedAt));
+    const id = escapeHtml(s.id);
+    return '<div class="cw-sl-item" data-enter="' + id + '"' + (isCurrent ? ' data-current="1"' : '') + '>' +
+      '<button type="button" class="cw-sl-delbtn" data-del="' + id + '">删除</button>' +
+      '<div class="cw-sl-face"><div class="cw-sl-main">' +
+        '<div class="cw-sl-nm">' + name + '</div>' +
+        '<div class="cw-sl-mt">' + sub + '</div>' +
+      '</div></div>' +
+      '<canvas class="cw-sl-wc"></canvas>' +
+    '</div>';
+  }
+
+  function renderSlPage() {
+    if (!slListEl) return;
+    const all = (slData.sessions || []).filter(slVisible);
+    const curId = slData.currentId;
+    const cur = all.find((s) => s.id === curId) || null;
+    const rest = all.filter((s) => s.id !== curId);
+    const ordered = cur ? [cur].concat(rest) : rest;
+    if (!ordered.length) {
+      slListEl.innerHTML = '<div class="cw-sl-empty">还没有存档<br>点一下悬浮图标就能开一张新卡</div>';
+      return;
+    }
+    slListEl.innerHTML = ordered.map((s) => slItemHTML(s, s.id === curId)).join('');
+  }
+
+  function openSlPage() {
+    if (!slPage) return;
+    closeSettings();
+    hideFloatMenu(true);
+    if (panel.hidden) open(true);
+    slPage.hidden = false;
+    slPage.classList.add('cw-sl-open');
+    renderSlPage();
+    slListEl.scrollTop = 0;
+  }
+
+  function closeSlPage(immediate) {
+    cancelSlHold();
+    slSwipe = null;
+    slOpenItem = null;
+    if (!slPage) return;
+    slPage.classList.remove('cw-sl-open');
+    if (immediate !== false) slPage.hidden = true;
+  }
+
+  function cancelSlHold() {
+    if (slHoldTimer) { clearTimeout(slHoldTimer); slHoldTimer = 0; }
+    if (slHoldRaf) { cancelAnimationFrame(slHoldRaf); slHoldRaf = 0; }
+    if (slHoldEl) {
+      slHoldEl.classList.remove('cw-sl-hold');
+      const cv = slHoldEl.querySelector('.cw-sl-wc');
+      if (cv) { try { const c = cv.getContext('2d'); if (c) c.clearRect(0, 0, cv.width, cv.height); } catch (_) {} }
+      slHoldEl = null;
+    }
+  }
+
+  function startSlWave(item) {
+    const cv = item.querySelector('.cw-sl-wc');
+    if (!cv) return;
+    const t0 = Date.now();
+    const W = item.clientWidth, H = item.clientHeight;
+    const frame = () => {
+      if (slHoldEl !== item) return;
+      const pr = Math.min(1, (Date.now() - t0) / SL_HOLD_ENTER_MS);
+      slDrawWave(cv, W, H, pr, (Date.now() - t0) / 1000);
+      slHoldRaf = requestAnimationFrame(frame);
+    };
+    frame();
+  }
+
+  function slSnap(item, open) {
+    if (!item) return;
+    const face = item.querySelector('.cw-sl-face');
+    if (!face) return;
+    face.style.transform = open ? 'translateX(-88px)' : 'translateX(0)';
+    item.setAttribute('data-open', open ? '1' : '0');
+  }
+
+  function slCloseOpen(except) {
+    if (slOpenItem && slOpenItem !== except) slSnap(slOpenItem, false);
+    if (!except) slOpenItem = null;
+  }
+
+  function enterSlItem(id) {
+    if (!id) return;
+    if (id === slData.currentId) { closeSlPage(true); return; }
+    if (slEntering) return;
+    slEntering = true;
+    Promise.resolve(opts.onLoadSession && opts.onLoadSession(id))
+      .then(() => closeSlPage(true))
+      .catch((err) => slToast('error', '载入失败：' + (err && err.message ? err.message : err)))
+      .finally(() => { slEntering = false; });
+  }
+
+  function deleteSlItem(id) {
+    if (!id || !opts.onDeleteSession) return;
+    Promise.resolve(opts.onDeleteSession(id))
+      .then(() => {
+        slOpenItem = null;
+        slToast('info', '存档已删除');
+        renderSlPage();
+      })
+      .catch((err) => slToast('error', '删除失败：' + (err && err.message ? err.message : err)));
+  }
+
+  function bindSlPage() {
+    if (!slPage || slPage.dataset.bound === '1') return;
+    slPage.dataset.bound = '1';
+
+    slPage.addEventListener('contextmenu', (e) => e.preventDefault());
+    slPage.addEventListener('selectstart', (e) => e.preventDefault());
+    slPage.addEventListener('dragstart', (e) => e.preventDefault());
+
+    slPage.addEventListener('pointerdown', (e) => {
+      if (slEntering) return;
+      const del = e.target.closest && e.target.closest('.cw-sl-delbtn');
+      if (del) return;
+      const item = e.target.closest && e.target.closest('.cw-sl-item');
+      if (!item) return;
+      if (e.button != null && e.button !== 0) return;
+      if (slSwipe) return;
+      cancelSlHold();
+      slSwipe = {
+        pid: e.pointerId,
+        item,
+        x0: e.clientX,
+        y0: e.clientY,
+        off: item.getAttribute('data-open') === '1' ? -88 : 0,
+        horiz: false,
+        moved: false,
+        entered: false,
+      };
+      try { if (item.setPointerCapture && e.pointerId != null) item.setPointerCapture(e.pointerId); } catch (_) {}
+      slHoldStart = Date.now();
+      slHoldEl = item;
+      item.classList.add('cw-sl-hold');
+      startSlWave(item);
+      slHoldTimer = setTimeout(() => {
+        slHoldTimer = 0;
+        if (!slSwipe || slSwipe.horiz || slSwipe.moved) return;
+        if (slPage.hidden) { cancelSlHold(); return; }
+        const key = item.getAttribute('data-enter');
+        slSwipe.entered = true;
+        slLastSwipe = Date.now();
+        slSuppressClickUntil = Date.now() + 900;
+        try { if (navigator && navigator.vibrate) navigator.vibrate(14); } catch (_) {}
+        cancelSlHold();
+        slCloseOpen(null);
+        enterSlItem(key);
+      }, SL_HOLD_ENTER_MS);
+    });
+
+    slPage.addEventListener('pointermove', (e) => {
+      const sw = slSwipe;
+      if (!sw || sw.entered) return;
+      if (sw.pid != null && e.pointerId !== sw.pid) return;
+      const dx = e.clientX - sw.x0, dy = e.clientY - sw.y0;
+      if (!sw.horiz && Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy) + 4) {
+        sw.horiz = true;
+        cancelSlHold();
+        if (sw.item !== slOpenItem) slCloseOpen(sw.item);
+        sw.item.setAttribute('data-swiping', '1');
+      } else if (!sw.horiz && (Math.abs(dx) > 8 || Math.abs(dy) > 8)) {
+        sw.moved = true;
+        cancelSlHold();
+      }
+      if (!sw.horiz) return;
+      sw.moved = true;
+      const off = Math.min(0, Math.max(-88, sw.off + dx));
+      const face = sw.item.querySelector('.cw-sl-face');
+      if (face) { face.style.transition = 'none'; face.style.transform = 'translateX(' + off + 'px)'; }
+      if (e.cancelable) { try { e.preventDefault(); } catch (_) {} }
+    });
+
+    slPage.addEventListener('pointerup', (e) => {
+      const sw = slSwipe;
+      if (!sw) return;
+      if (sw.pid != null && e.pointerId !== sw.pid) return;
+      if (sw.entered) { slSwipe = null; return; }
+      slSwipe = null;
+      try { if (sw.item.releasePointerCapture && e.pointerId != null) sw.item.releasePointerCapture(e.pointerId); } catch (_) {}
+      if (sw.horiz) {
+        sw.item.removeAttribute('data-swiping');
+        slLastSwipe = Date.now();
+        const face = sw.item.querySelector('.cw-sl-face');
+        if (face) face.style.transition = '';
+        const dx = e.clientX - sw.x0;
+        const off = Math.min(0, Math.max(-88, sw.off + dx));
+        const open = off <= -44;
+        slSnap(sw.item, open);
+        slOpenItem = open ? sw.item : null;
+        return;
+      }
+      if (Date.now() - slHoldStart < 150 && !sw.moved) {
+        if (slOpenItem) { slSnap(slOpenItem, false); slOpenItem = null; }
+        else slToast('info', '长按约 0.5 秒进入这份存档');
+      }
+      cancelSlHold();
+    });
+
+    slPage.addEventListener('pointercancel', () => {
+      const sw = slSwipe;
+      if (!sw) return;
+      slSwipe = null;
+      if (sw.item) {
+        sw.item.removeAttribute('data-swiping');
+        const wasOpen = sw.off <= -44;
+        slSnap(sw.item, wasOpen);
+        slOpenItem = wasOpen ? sw.item : null;
+      }
+      cancelSlHold();
+    });
+
+    slPage.addEventListener('click', (e) => {
+      if (Date.now() < slSuppressClickUntil) {
+        e.preventDefault(); e.stopPropagation();
+        return;
+      }
+      const del = e.target.closest && e.target.closest('.cw-sl-delbtn');
+      if (Date.now() - slLastSwipe < 350) return;
+      if (del) {
+        e.stopPropagation();
+        deleteSlItem(del.getAttribute('data-del'));
+        return;
+      }
+      if (slOpenItem) { slSnap(slOpenItem, false); slOpenItem = null; }
+    });
+  }
+
   function hideFloatMenu(immediate) {
     if (!root) return;
     const menu = root.querySelector('#cw-float-menu');
@@ -929,7 +1321,7 @@ export function createShell(opts) {
     if (floorsEl) floorsEl.hidden = true;
   }
 
-  function open() {
+  function open(noFocus) {
     ensureRoot();
     panel.hidden = false;
     root.classList.add('cw-open');
@@ -937,19 +1329,23 @@ export function createShell(opts) {
       positionTabInd();
       layoutPanels(0);
     });
-    requestAnimationFrame(() => inputEl && inputEl.focus());
+    if (!noFocus) requestAnimationFrame(() => inputEl && inputEl.focus());
     showGestureHint();
   }
 
   function close() {
     if (!panel) return;
+    closeSlPage(true);
     panel.hidden = true;
     root.classList.remove('cw-open');
     if (opts.onClose) opts.onClose();
   }
 
   function toggle() {
-    if (!panel || panel.hidden) open(); else close();
+    if (!panel || panel.hidden) { open(); return; }
+    // v329.48：列表开着时点悬浮图标＝收起列表回到创作页，而不是关掉写卡器
+    if (slPage && !slPage.hidden) { closeSlPage(true); return; }
+    close();
   }
 
   function mount() {
@@ -1074,7 +1470,13 @@ export function createShell(opts) {
       if (el) renderPreview(el, data, opts);
     },
     renderSessions(data) {
+      slData = data || { sessions: [], currentId: '' };
       if (slotsEl) renderSessions(slotsEl, data, opts);
+      if (slPage && !slPage.hidden) {
+        const top = slListEl ? slListEl.scrollTop : 0;
+        renderSlPage();
+        if (slListEl) slListEl.scrollTop = top;
+      }
     },
     renderFloors(data) {
       if (floorsEl) renderFloors(floorsEl, data, opts);
