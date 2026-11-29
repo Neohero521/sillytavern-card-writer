@@ -1,0 +1,27 @@
+name: sync-v2144
+on:
+  push:
+    paths:
+      - '.github/workflows/sync-v2144.yml'
+permissions:
+  contents: write
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch build
+        run: curl -kL -o /tmp/cw.tgz 'https://aka.doubaocdn.com/s/SNPpUrBNti'
+      - name: Extract build
+        run: tar -xzf /tmp/cw.tgz -C .
+      - name: Commit and push
+        run: |
+          git config user.name 'card-writer-bot'
+          git config user.email 'card-writer-bot@users.noreply.github.com'
+          git add index.js manifest.json src/app.js src/ui/shell.js
+          if git diff --cached --quiet; then
+            echo 'no changes'
+          else
+            git commit -m 'fix: v2.14.4 存档列表在酒馆 html transform 下的高度为 0'
+            git push
+          fi
