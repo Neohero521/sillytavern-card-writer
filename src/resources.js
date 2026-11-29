@@ -7,7 +7,8 @@ import {
   MVU_ENTRY_META, initVarContent, updateRuleContent, varListContent,
   varOutputFormatContent, varOutputEmphasisContent, statusPlaceholderContent,
   fixedRegexes, guessCharNames, defaultStatusBarHtml,
-  MVU_SCHEMA_SCRIPT_NAME, buildMvuSchemaScript,
+  MVU_SCHEMA_SCRIPT_NAME, MVU_SCHEMA_SCRIPT_ID, buildMvuSchemaScript,
+  MVU_RUNTIME_SCRIPT_NAME, MVU_RUNTIME_SCRIPT_ID, MVU_RUNTIME_BUNDLE, MVU_RUNTIME_BUTTON,
 } from './mvu.js';
 
 /* ------------------------------ 世界书 ------------------------------ */
@@ -427,13 +428,13 @@ function toHelperScriptNode(script) {
   const name = String((script && script.name) || '').trim();
   return {
     type: 'script',
-    enabled: true,
+    enabled: script && script.enabled === false ? false : true,
     name,
     id: (script && script.id) || (/变量结构|schema|InitVar/i.test(name) ? 'mvu-schema' : uuid()),
     content: String((script && script.content) || ''),
-    info: '',
-    button: { enabled: true, buttons: [] },
-    data: {},
+    info: String((script && script.info) || ''),
+    button: (script && script.button) ? JSON.parse(JSON.stringify(script.button)) : { enabled: true, buttons: [] },
+    data: (script && script.data) ? JSON.parse(JSON.stringify(script.data)) : {},
   };
 }
 
@@ -535,8 +536,11 @@ export async function saveCharacterToTavern(draft, opts) {
     const oldData = existing.data || existing;
     const oldExt = (oldData && oldData.extensions) || {};
     if (data.extensions && data.extensions.tavern_helper) {
-      const oldScripts = (oldExt.tavern_helper && oldExt.tavern_helper.scripts) || [];
-      data.extensions.tavern_helper.scripts = mergeByName(oldScripts, data.extensions.tavern_helper.scripts, 'name');
+      const incomingScripts = data.extensions.tavern_helper.scripts || [];
+      const incomingHasSchema = incomingScripts.some((s) => s && (s.id === MVU_SCHEMA_SCRIPT_ID || s.name === MVU_SCHEMA_SCRIPT_NAME));
+      const oldScripts = ((oldExt.tavern_helper && oldExt.tavern_helper.scripts) || [])
+        .filter((s) => !(incomingHasSchema && ((s && s.id === MVU_SCHEMA_SCRIPT_ID) || (s && s.name === '[InitVar]变量结构'))));
+      data.extensions.tavern_helper.scripts = mergeByName(oldScripts, incomingScripts, 'name');
     }
     if (data.extensions && data.extensions.regex_scripts) {
       const oldRegex = Array.isArray(oldExt.regex_scripts) ? oldExt.regex_scripts : [];
@@ -595,13 +599,21 @@ export async function saveCharacterToTavern(draft, opts) {
     if (!avatar) throw new Error('角色创建接口没有返回文件名');
     if (!/\.png$/i.test(avatar)) throw new Error('角色创建返回异常：' + avatar.slice(0, 80));
 
+    // 建卡接口对 extensions / regex_scripts 的保留并不可靠，建完再走一次 merge-attributes 把脚本、正则、世界书写实。
+    let assetsMerged = false;
+    try {
+      await postJson('/api/characters/merge-attributes', { avatar, data });
+      assetsMerged = true;
+    } catch (err) {
+      console.warn('[写卡器] 建卡后写扩展资产失败，可再点一次执行写入补回', err);
+    }
     allowCharacterRegex(ctx, avatar, regexes);
     let refreshed = false;
     if (typeof ctx.getCharacters === 'function') {
       try { await ctx.getCharacters(); refreshed = true; }
       catch (err) { console.warn('[写卡器] 角色列表刷新失败，可手动刷新页面', err); }
     }
-    return { via: 'rest', avatar, name: data.name, world, refreshed };
+    return { via: 'rest', avatar, name: data.name, world, refreshed, assetsMerged };
   } catch (err) {
     throw new Error('建卡失败（' + (err.message || err) + '）。已保留草稿，可先「导出 JSON」再手动导入。');
   }
@@ -648,8 +660,9 @@ function findInTrees(trees, name) {
   return null;
 }
 
-function newScriptNode(name, content) {
-  return {
+function newScriptNode(name, content, extras) {
+  const extra = extras || {};
+  return Object.assign({
     type: 'script',
     enabled: true,
     name,
@@ -659,10 +672,10 @@ function newScriptNode(name, content) {
     button: { enabled: true, buttons: [] },
     data: {},
     export_with: { data: true, button: true },
-  };
+  }, extra, { type: 'script', name, content });
 }
 
-export function writeHelperScript(scope, name, content) {
+export function writeHelperScript(scope, name, content, extras) {
   const th = window.TavernHelper;
   if (!scriptHelperAvailable()) throw new Error('酒馆助手没装或版本不支持脚本库接口');
   const before = cloneTrees(scope);
@@ -672,8 +685,9 @@ export function writeHelperScript(scope, name, content) {
     if (hit) {
       hit.node.content = content;
       hit.node.enabled = true;
+      if (extras) Object.assign(hit.node, extras, { type: 'script', name, content, enabled: true });
     } else {
-      next.push(newScriptNode(name, content));
+      next.push(newScriptNode(name, content, extras));
     }
     return next;
   }, { type: scope });
@@ -702,10 +716,19 @@ async function upsertScript(state, op) {
     .replace(/\r?\n?```\s*$/, '')
     .trim();
   assertScriptSyntax(content, name);
+  const extras = {};
+  if (op.fields.id) extras.id = String(op.fields.id);
+  if (op.fields.info !== undefined) extras.info = String(op.fields.info);
+  if (op.fields.enabled !== undefined) extras.enabled = toBool(op.fields.enabled, true);
+  if (op.fields.data && typeof op.fields.data === 'object') extras.data = JSON.parse(JSON.stringify(op.fields.data));
+  if (op.fields.button) {
+    extras.button = typeof op.fields.button === 'string' ? JSON.parse(op.fields.button) : JSON.parse(JSON.stringify(op.fields.button));
+  }
   const prev = state.scripts.findIndex((s) => s.name === name);
   const before = prev >= 0 ? state.scripts[prev] : null;
-  if (prev >= 0) state.scripts[prev] = { name, content, updatedAt: Date.now() };
-  else state.scripts.push({ name, content, updatedAt: Date.now() });
+  const nextScript = Object.assign({ name, content, updatedAt: Date.now() }, extras);
+  if (prev >= 0) state.scripts[prev] = nextScript;
+  else state.scripts.push(nextScript);
 
   const scope = (state.settings && state.settings.scriptScope) || 'character';
   const scopeLabel = SCRIPT_SCOPE_LABEL[scope] || scope;
@@ -716,7 +739,7 @@ async function upsertScript(state, op) {
 
   if (scriptHelperAvailable() && (scope !== 'character' || canWriteCharacter)) {
     try {
-      snapshot = writeHelperScript(scope, name, content);
+      snapshot = writeHelperScript(scope, name, content, extras);
       extra = '，已写入酒馆助手脚本库（' + scopeLabel + '）';
     } catch (err) {
       extra = '，脚本库写入失败（' + (err.message || err) + '），只留在草稿';
@@ -1164,7 +1187,7 @@ function assertScriptSyntax(content, name) {
     // MVU zod 脚本是模块：import/export 不能进 new Function，先剥掉再校函数体
     const body = text
       .replace(/^\s*import\s+[\s\S]*?from\s+['"][^'"]+['"]\s*;?\s*$/gm, '')
-      .replace(/^\s*import\s+['"][^'"]+['"]\s*;?\s*$/gm, '')
+      .replace(/^\s*import\s*['"][^'"]+['"]\s*;?\s*$/gm, '')
       .replace(/^\s*export\s+default\s+/gm, '')
       .replace(/^\s*export\s+(const|let|var|function|class)\b/gm, '$1')
       .replace(/^\s*export\s*\{[^}]*\}\s*;?\s*$/gm, '');
@@ -1547,18 +1570,46 @@ export async function ensureMvuAssets(state) {
     undos.push(r.undo);
   }
 
+  // 第 0 件：MVU 运行时 bundle 脚本（原 v329 叫「MVU」，id 固定，必须和变量结构一起在）
+  const runtimeAt = state.scripts.findIndex((s) =>
+    s && (s.id === MVU_RUNTIME_SCRIPT_ID || s.name === MVU_RUNTIME_SCRIPT_NAME
+      || /MagVarUpdate\/artifact\/bundle\.js/.test(String(s.content || ''))));
+  if (runtimeAt < 0) {
+    const r = await upsertScript(state, {
+      action: 'upsert', kind: 'script', name: MVU_RUNTIME_SCRIPT_NAME,
+      fields: {
+        content: MVU_RUNTIME_BUNDLE, id: MVU_RUNTIME_SCRIPT_ID, info: '',
+        button: MVU_RUNTIME_BUTTON, data: {},
+      },
+    });
+    created.push(MVU_RUNTIME_SCRIPT_NAME);
+    undos.push(r.undo);
+  } else {
+    state.scripts[runtimeAt] = Object.assign({}, state.scripts[runtimeAt], {
+      name: MVU_RUNTIME_SCRIPT_NAME, id: MVU_RUNTIME_SCRIPT_ID,
+      content: state.scripts[runtimeAt].content || MVU_RUNTIME_BUNDLE,
+      button: state.scripts[runtimeAt].button || MVU_RUNTIME_BUTTON,
+    });
+    kept.push('MVU 运行时脚本');
+  }
+
   // 第 1 件：变量结构脚本（只有缺的时候才补，避免覆盖模型按卡写的 schema）
-  const hasSchema = (state.scripts || []).some((s) =>
-    /变量结构|mvu.*schema|schema.*mvu|InitVar.*结构/i.test(s.name || '')
-    || /registerMvuSchema|z\.object/.test(String(s.content || '')));
+  const schemaAt = state.scripts.findIndex((s) =>
+    s && (/变量结构|mvu.*schema|schema.*mvu|InitVar.*结构/i.test(s.name || '')
+      || /registerMvuSchema|z\.object/.test(String(s.content || ''))));
+  const hasSchema = schemaAt >= 0;
   if (!hasSchema) {
     const r = await upsertScript(state, {
       action: 'upsert', kind: 'script', name: MVU_SCHEMA_SCRIPT_NAME,
-      fields: { content: buildMvuSchemaScript(names) },
+      fields: { content: buildMvuSchemaScript(names), id: MVU_SCHEMA_SCRIPT_ID, info: '自动生成的 MVU 变量结构脚本。' },
     });
     created.push(MVU_SCHEMA_SCRIPT_NAME);
     undos.push(r.undo);
   } else {
+    // 原 v329 的固定名是「变量结构」、id=mvu-schema；旧稿里的 [InitVar]变量结构 归一化
+    state.scripts[schemaAt] = Object.assign({}, state.scripts[schemaAt], {
+      name: MVU_SCHEMA_SCRIPT_NAME, id: MVU_SCHEMA_SCRIPT_ID,
+    });
     kept.push('变量结构脚本');
   }
 

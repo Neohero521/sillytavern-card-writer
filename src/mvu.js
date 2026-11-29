@@ -192,7 +192,7 @@ export function beautifyThinkingHtml() { return BEAUTIFY_THINKING_HTML; }
 export function fixedRegexes(statusBarHtml) {
   return [
     {
-      id: 'mvu-think-only',
+      id: 'd668c8a6-fa6a-444d-a5d6-8f68b73a3c36',
       name: '仅格式思维链',
       find: '<Analysis>[\\s\\S]+?<\\/Analysis>',
       flags: 'gm',
@@ -202,7 +202,7 @@ export function fixedRegexes(statusBarHtml) {
       markdownOnly: false,
     },
     {
-      id: 'mvu-latest-2',
+      id: '5bb4b588-23ca-4564-8df5-882104eff764',
       name: '只发送最新2楼的变量更新',
       find: '<(UpdateVariable|JSONPatch|initvar)>[\\s\\S]*?<\\/\\1>',
       flags: 'gm',
@@ -221,7 +221,7 @@ export function fixedRegexes(statusBarHtml) {
       placement: 'ai',
       promptOnly: false,
       markdownOnly: true,
-      runOnEdit: true,
+      runOnEdit: false,
     },
     {
       id: 'bf1b7441-5cf1-426d-bd6c-911332be9923',
@@ -232,7 +232,7 @@ export function fixedRegexes(statusBarHtml) {
       placement: 'ai',
       promptOnly: false,
       markdownOnly: true,
-      runOnEdit: true,
+      runOnEdit: false,
     },
     {
       id: 'mvu-status-hide',
@@ -260,7 +260,22 @@ export function fixedRegexes(statusBarHtml) {
 
 
 /** 变量结构脚本：按 InitVar 的顶层角色/世界结构生成 zod 4 Schema，缺脚本时由写卡器兜底 */
-export const MVU_SCHEMA_SCRIPT_NAME = '[InitVar]变量结构';
+export const MVU_SCHEMA_SCRIPT_NAME = '变量结构';
+export const MVU_SCHEMA_SCRIPT_ID = 'mvu-schema';
+export const MVU_RUNTIME_SCRIPT_NAME = 'MVU';
+export const MVU_RUNTIME_SCRIPT_ID = '961f366d-e403-45c2-8155-3d14ec86de53';
+export const MVU_RUNTIME_BUNDLE = "import'https://testingcf.jsdelivr.net/gh/MagicalAstrogy/MagVarUpdate/artifact/bundle.js';";
+export const MVU_RUNTIME_BUTTON = {
+  enabled: true,
+  buttons: [
+    { name: '重新处理变量', visible: false },
+    { name: '重新读取初始变量', visible: false },
+    { name: '快照楼层', visible: false },
+    { name: '重演楼层', visible: false },
+    { name: '重试额外模型解析', visible: false },
+    { name: '清除旧楼层变量', visible: false },
+  ],
+};
 
 function jsKey(name) {
   const n = String(name || '').trim();

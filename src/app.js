@@ -432,7 +432,11 @@ export async function boot({ base, version }) {
         });
         app.session.avatar = r.avatar;
         if (r.world) app.session.draft.world = r.world;
-        toast('success', '角色卡「' + r.name + '」' + (r.updated ? '已更新到原卡' : '已建') + '（' + r.avatar + '）' + (r.refreshed ? '，角色列表已刷新' : '，刷新页面后可见'));
+        if (r.assetsMerged === false) {
+          toast('warning', '角色卡已建，但脚本/正则扩展回写失败，请再点一次「执行写入」补回');
+        } else {
+          toast('success', '角色卡「' + r.name + '」' + (r.updated ? '已更新到原卡' : '已建') + '（' + r.avatar + '）' + (r.refreshed ? '，角色列表已刷新' : '，刷新页面后可见'));
+        }
         await persist();
       } catch (err) {
         toast('error', err.message || '建卡失败');

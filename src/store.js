@@ -20,6 +20,8 @@ export const DEFAULT_SETTINGS = {
   regexScope: 'character',  // 正则写进哪里：character（卡内，默认）| global（全局正则）
   panel: { width: 0, height: 0 },
   float: { x: null, y: null },
+  floatIcon: '',
+  floatSize: 64,
 };
 
 let dbPromise = null;

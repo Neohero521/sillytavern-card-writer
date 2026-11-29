@@ -4,8 +4,7 @@
  */
 import { renderChat, renderInspector, renderPreview, renderSessions, renderFloors } from './views.js';
 import { icon } from './icons.js';
-
-const SVG = icon('bolt', 21);
+import { FLOAT_ICON_URL, FLOAT_ICON_FALLBACK } from '../float-icon.js';
 
 export function createShell(opts) {
   const { version, settings } = opts;
@@ -26,7 +25,12 @@ export function createShell(opts) {
     root = document.createElement('div');
     root.className = 'cw-root';
     root.innerHTML = [
-      '<div class="cw-float" id="cw-float" title="我的写卡器（单击打开）"><span class="cw-float-halo"></span><span class="cw-float-ic">', SVG, '</span><span class="cw-float-label">写卡器</span></div>',
+      '<div class="cw-float" id="cw-float" title="我的写卡器（单击打开）"><span class="cw-float-halo"></span><img class="cw-float-img" alt="写卡器" src="' + FLOAT_ICON_URL + '" draggable="false"><span class="cw-float-label">写卡器</span></div>',
+      '<div class="cw-float-menu" id="cw-float-menu" hidden>',
+      '  <button data-act="floatIconUpload">上传图标</button>',
+      '  <button data-act="floatIconReset">恢复默认</button>',
+      '</div>',
+      '<input id="cw-float-icon-file" type="file" accept="image/*" hidden>',
       '<div class="cw-panel" id="cw-panel" hidden>',
         '  <header class="cw-head">',
         '    <div class="cw-head-brand">',
@@ -99,6 +103,22 @@ export function createShell(opts) {
     bindResize(root.querySelector('.cw-resize'));
     const drawer = root.querySelector('#cw-settings-drawer');
     if (drawer) drawer.addEventListener('change', applySettingChange);
+    const iconFile = root.querySelector('#cw-float-icon-file');
+    if (iconFile) {
+      iconFile.addEventListener('change', () => {
+        hideFloatMenu();
+        setFloatIconFromFile(iconFile.files && iconFile.files[0]).catch((err) => {
+          if (window.toastr) window.toastr.error('图标上传失败：' + (err.message || err), '写卡器');
+        });
+        iconFile.value = '';
+      });
+    }
+    document.addEventListener('pointerdown', (e) => {
+      const menu = root.querySelector('#cw-float-menu');
+      if (!menu || menu.hidden) return;
+      if (e.target.closest('#cw-float-menu') || e.target.closest('#cw-float')) return;
+      hideFloatMenu();
+    }, true);
 
     root.addEventListener('click', (e) => {
       const tab = e.target.closest('.cw-tab');
@@ -128,6 +148,17 @@ export function createShell(opts) {
       if (act === 'avatar') {
         const inp = root.querySelector('#cw-avatar');
         if (inp) inp.click();
+      }
+      if (act === 'floatIconUpload') {
+        hideFloatMenu();
+        const inp = root.querySelector('#cw-float-icon-file');
+        if (inp) inp.click();
+      }
+      if (act === 'floatIconReset') {
+        hideFloatMenu();
+        settings.floatIcon = '';
+        applyFloatIcon();
+        opts.onSettingsChange({ floatIcon: '' });
       }
       if (act === 'reset') opts.onReset();
       if (act === 'send') {
@@ -221,11 +252,80 @@ export function createShell(opts) {
     }
   }
 
+  function applyFloatIcon() {
+    if (!root) return;
+    const img = root.querySelector('.cw-float-img');
+    if (!img) return;
+    const fallback = settings.floatIcon ? '' : FLOAT_ICON_FALLBACK;
+    img.onerror = () => {
+      if (fallback && img.src !== fallback) img.src = fallback;
+    };
+    img.src = settings.floatIcon || FLOAT_ICON_URL;
+  }
+
+  async function setFloatIconFromFile(file) {
+    if (!file || !/^image\//.test(file.type || '')) return;
+    const dataUrl = await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ''));
+      reader.onerror = () => reject(reader.error || new Error('读图失败'));
+      reader.readAsDataURL(file);
+    });
+    const img = await new Promise((resolve, reject) => {
+      const i = new Image();
+      i.onload = () => resolve(i);
+      i.onerror = () => reject(new Error('图片解码失败'));
+      i.src = dataUrl;
+    });
+    const side = 256;
+    const canvas = document.createElement('canvas');
+    canvas.width = side; canvas.height = side;
+    const g = canvas.getContext('2d');
+    const scale = Math.max(side / img.width, side / img.height);
+    const w = img.width * scale; const h = img.height * scale;
+    g.drawImage(img, (side - w) / 2, (side - h) / 2, w, h);
+    let out = '';
+    try { out = canvas.toDataURL('image/webp', 0.9); } catch (_) { out = canvas.toDataURL('image/png'); }
+    settings.floatIcon = out;
+    applyFloatIcon();
+    opts.onSettingsChange({ floatIcon: out });
+  }
+
+  function applyFloatSize(el) {
+    const size = Math.min(96, Math.max(36, Number(settings.floatSize) || 64));
+    el.style.setProperty('--cw-float-size', size + 'px');
+  }
+
+  function hideFloatMenu() {
+    if (!root) return;
+    const menu = root.querySelector('#cw-float-menu');
+    if (menu) menu.hidden = true;
+  }
+
+  function showFloatMenu(el) {
+    if (!root) return;
+    const menu = root.querySelector('#cw-float-menu');
+    if (!menu) return;
+    const r = el.getBoundingClientRect();
+    const w = 132;
+    const left = Math.min(Math.max(8, r.right - w), window.innerWidth - w - 8);
+    menu.style.left = left + 'px';
+    menu.hidden = false;
+    const mh = menu.offsetHeight || 86;
+    let top = r.top - mh - 10;
+    if (top < 8) top = Math.min(window.innerHeight - mh - 8, r.bottom + 10);
+    menu.style.top = Math.max(8, top) + 'px';
+  }
+
   function bindFloat(el) {
     let dragging = false;
     let moved = false;
+    let longPressed = false;
+    let holdTimer = 0;
     let startX = 0; let startY = 0; let originX = 0; let originY = 0;
 
+    applyFloatSize(el);
+    applyFloatIcon();
     const pos = settings.float || {};
     if (typeof pos.x === 'number' && typeof pos.y === 'number') {
       el.style.left = pos.x + 'px';
@@ -238,17 +338,28 @@ export function createShell(opts) {
     window.addEventListener('orientationchange', () => setTimeout(() => clampFloat(el), 260));
 
     el.addEventListener('pointerdown', (e) => {
-      dragging = true; moved = false;
+      hideFloatMenu();
+      dragging = true; moved = false; longPressed = false;
       startX = e.clientX; startY = e.clientY;
       const r = el.getBoundingClientRect();
       originX = r.left; originY = r.top;
+      clearTimeout(holdTimer);
+      holdTimer = window.setTimeout(() => {
+        if (dragging && !moved) {
+          longPressed = true;
+          showFloatMenu(el);
+        }
+      }, 520);
       el.setPointerCapture(e.pointerId);
     });
 
     el.addEventListener('pointermove', (e) => {
       if (!dragging) return;
       const dx = e.clientX - startX; const dy = e.clientY - startY;
-      if (Math.abs(dx) + Math.abs(dy) > 3) moved = true;
+      if (Math.abs(dx) + Math.abs(dy) > 3) {
+        moved = true;
+        clearTimeout(holdTimer);
+      }
       el.style.left = Math.max(4, originX + dx) + 'px';
       el.style.top = Math.max(4, originY + dy) + 'px';
       el.style.right = 'auto';
@@ -256,16 +367,28 @@ export function createShell(opts) {
     });
 
     el.addEventListener('pointerup', () => {
+      clearTimeout(holdTimer);
       if (!dragging) return;
       dragging = false;
+      if (longPressed) { longPressed = false; return; }
       if (moved) {
         const r = el.getBoundingClientRect();
         settings.float = { x: Math.round(r.left), y: Math.round(r.top) };
         opts.onSettingsChange({ float: settings.float });
       } else {
+        el.classList.add('cw-float-tap');
+        window.setTimeout(() => el.classList.remove('cw-float-tap'), 460);
         toggle();
       }
     });
+    el.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      const step = (e.deltaY < 0 ? 4 : -4);
+      settings.floatSize = Math.min(96, Math.max(36, (Number(settings.floatSize) || 64) + step));
+      applyFloatSize(el);
+      clampFloat(el);
+      opts.onSettingsChange({ floatSize: settings.floatSize });
+    }, { passive: false });
   }
 
   function bindPanel(head) {
@@ -381,6 +504,7 @@ export function createShell(opts) {
       '<label class="cw-settings-row">目标世界书（留空按卡名新建）',
       '  <input type="text" data-set="bookName" value="' + String(settings.bookName || '') + '">',
       '</label>',
+      '<div class="cw-settings-row cw-float-row"><span>悬浮图标</span><span class="cw-float-row-btns"><button class="cw-btn" data-act="floatIconUpload">上传</button><button class="cw-btn" data-act="floatIconReset">默认</button></span></div>',
       '<div class="cw-settings-hint">世界书走 /api/worldinfo/edit；正则默认写角色扩展 regex_scripts（不污染全局）；脚本进酒馆助手脚本库（没装则留草稿）；建卡走 /api/characters/create 并自动刷新角色列表。</div>',
     ].join('');
   }
