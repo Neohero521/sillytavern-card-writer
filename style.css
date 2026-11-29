@@ -2004,3 +2004,5 @@
   line-height: 1.9;
   text-align: center;
 }
+
+html[data-cw-saves="1"] body { overflow: hidden; }

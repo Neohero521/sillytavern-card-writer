@@ -246,6 +246,7 @@ export function createShell(opts) {
     slPage = root.querySelector('#cw-sl-page');
     slListEl = root.querySelector('#cw-sl-list');
     bindSlPage();
+    bindSlGlobalGuards();
     sendBtn = root.querySelector('[data-act="send"]');
     stopBtn = root.querySelector('[data-act="stop"]');
     swipeInd = root.querySelector('#cw-swipe-ind');
@@ -800,6 +801,9 @@ export function createShell(opts) {
 
   function renderSlPage() {
     if (!slListEl) return;
+    cancelSlHold();
+    slSwipe = null;
+    slOpenItem = null;
     const all = (slData.sessions || []).filter(slVisible);
     const curId = slData.currentId;
     const cur = all.find((s) => s.id === curId) || null;
@@ -819,6 +823,7 @@ export function createShell(opts) {
     if (panel.hidden) open(true);
     slPage.hidden = false;
     slPage.classList.add('cw-sl-open');
+    document.documentElement.setAttribute('data-cw-saves', '1');
     renderSlPage();
     slListEl.scrollTop = 0;
   }
@@ -829,6 +834,7 @@ export function createShell(opts) {
     slOpenItem = null;
     if (!slPage) return;
     slPage.classList.remove('cw-sl-open');
+    document.documentElement.removeAttribute('data-cw-saves');
     if (immediate !== false) slPage.hidden = true;
   }
 
@@ -875,8 +881,10 @@ export function createShell(opts) {
     if (id === slData.currentId) { closeSlPage(true); return; }
     if (slEntering) return;
     slEntering = true;
+    slLastSwipe = Date.now();
+    slSuppressClickUntil = Math.max(slSuppressClickUntil, Date.now() + 900);
+    closeSlPage(true);
     Promise.resolve(opts.onLoadSession && opts.onLoadSession(id))
-      .then(() => closeSlPage(true))
       .catch((err) => slToast('error', '载入失败：' + (err && err.message ? err.message : err)))
       .finally(() => { slEntering = false; });
   }
@@ -890,6 +898,25 @@ export function createShell(opts) {
         renderSlPage();
       })
       .catch((err) => slToast('error', '删除失败：' + (err && err.message ? err.message : err)));
+  }
+
+  function bindSlGlobalGuards() {
+    if (document.__cwSlClickGuard) return;
+    document.__cwSlClickGuard = true;
+    // 长按进入后列表已收起，合成 click 会落到下面的聊天/头像上；原版在文档级吞掉这一下
+    document.addEventListener('click', (e) => {
+      if (Date.now() < slSuppressClickUntil) {
+        try { e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation(); } catch (_) {}
+      }
+    }, true);
+    // 松手后把 900ms 的抑制窗口收短，避免进入存档后点击头像/顶栏一段时间没反应
+    ['pointerup', 'touchend', 'mouseup'].forEach((uev) => {
+      document.addEventListener(uev, () => {
+        if (slSuppressClickUntil && Date.now() < slSuppressClickUntil) {
+          slSuppressClickUntil = Math.min(slSuppressClickUntil, Date.now() + 300);
+        }
+      }, true);
+    });
   }
 
   function bindSlPage() {
@@ -1470,7 +1497,7 @@ export function createShell(opts) {
       if (el) renderPreview(el, data, opts);
     },
     renderSessions(data) {
-      slData = data || { sessions: [], currentId: '' };
+      slData = data || { sessions: [], currentId: '', current: null };
       if (slotsEl) renderSessions(slotsEl, data, opts);
       if (slPage && !slPage.hidden) {
         const top = slListEl ? slListEl.scrollTop : 0;
