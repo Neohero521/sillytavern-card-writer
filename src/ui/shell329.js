@@ -147,7 +147,6 @@ function shellHtml(version) {
     '        <button class="mm-item" id="cw-corrupt-btn" data-act="exportCorrupt" title="导出最近一次损坏存档的原始内容（仅用于排查或外部恢复）">' + icon('fileExport', 16) + ' 导出损坏存档</button>',
     '      </div>',
     '    </div>',
-    '    <button class="icon-btn" id="cw-close" aria-label="关闭" title="关闭">' + icon('close', 16) + ' 关闭</button>',
     '  </div>',
     '</div>',
     '<div class="main cw-main-body" data-tab="chat">',
@@ -390,8 +389,7 @@ export function createShell(opts) {
       const msgs = (s.history && s.history.length) || s.msgs || 0;
       const at = s.updatedAt || s.at || Date.now();
       const name = s.name || (s.draft && s.draft.name) || '未命名存档';
-      const active = s.id === currentId ? ' is-active' : '';
-      return '<div class="szxq-sl-item' + active + '" data-enter="' + escapeHtml(s.id) + '">' +
+      return '<div class="szxq-sl-item" data-enter="' + escapeHtml(s.id) + '">' +
         '<button type="button" class="szxq-sl-delbtn" data-del="' + escapeHtml(s.id) + '">删除</button>' +
         '<div class="szxq-sl-face"><div class="szxq-sl-main">' +
         '<div class="szxq-sl-nm">' + escapeHtml(name) + '</div>' +
@@ -402,7 +400,15 @@ export function createShell(opts) {
 
   async function openSlots() {
     if (!slPage) return;
+    // 329.59：存档列表是一级界面，创作页是它下面的二级界面。
+    // 先从菜单进列表时也把创作页铺在底层，进入/退出存档都只是切换层级，不会露出空白。
+    if (panel && panel.hidden) {
+      panel.hidden = false;
+      root.classList.add('cw-open');
+      applyTheme(settings.theme || 'auto');
+    }
     slPage.hidden = false;
+    try { document.documentElement.setAttribute('data-szxq-saves', '1'); } catch (_) {}
     try {
       const data = opts.onListSessions ? await opts.onListSessions() : slData;
       if (data) slData = data;
@@ -413,13 +419,7 @@ export function createShell(opts) {
   function closeSlots() {
     if (!slPage) return;
     slPage.hidden = true;
-  }
-
-  function bindSlotsPageClose() {
-    if (!slPage) return;
-    slPage.addEventListener('click', (e) => {
-      if (e.target === slPage || e.target.classList.contains('szxq-sl-wrap')) closeSlots();
-    });
+    try { document.documentElement.removeAttribute('data-szxq-saves'); } catch (_) {}
   }
 
   function ensureRoot() {
@@ -470,7 +470,6 @@ export function createShell(opts) {
     bindEvents();
     bindMainSwipe();
     bindSlots();
-    bindSlotsPageClose();
   }
 
   function toastInfo(msg) {
@@ -786,61 +785,271 @@ export function createShell(opts) {
     }, { passive: true });
   }
 
+  // ===== 329.59 存档条目：0.48s 长按「不规则电子脉冲」满格进入，轻点只提示 =====
+  const SL_HOLD_MS = 480;
+  function slPointAt(arc, W, H, r) {
+    const lw = W - 2 * r, lh = H - 2 * r, corner = Math.PI * r / 2;
+    const P = 2 * lw + 2 * lh + 4 * corner;
+    arc = ((arc % P) + P) % P;
+    if (arc < lw) return { x: r + arc, y: 0, nx: 0, ny: -1 };
+    arc -= lw;
+    if (arc < corner) { const a = -Math.PI / 2 + arc / r; return { x: W - r + r * Math.cos(a), y: r + r * Math.sin(a), nx: Math.cos(a), ny: Math.sin(a) }; }
+    arc -= corner;
+    if (arc < lh) return { x: W, y: r + arc, nx: 1, ny: 0 };
+    arc -= lh;
+    if (arc < corner) { const a = arc / r; return { x: W - r + r * Math.cos(a), y: H - r + r * Math.sin(a), nx: Math.cos(a), ny: Math.sin(a) }; }
+    arc -= corner;
+    if (arc < lw) return { x: W - r - arc, y: H, nx: 0, ny: 1 };
+    arc -= lw;
+    if (arc < corner) { const a = Math.PI / 2 + arc / r; return { x: r + r * Math.cos(a), y: H - r + r * Math.sin(a), nx: Math.cos(a), ny: Math.sin(a) }; }
+    arc -= corner;
+    if (arc < lh) return { x: 0, y: H - r - arc, nx: -1, ny: 0 };
+    arc -= lh;
+    const a = Math.PI + arc / r;
+    return { x: r + r * Math.cos(a), y: r + r * Math.sin(a), nx: Math.cos(a), ny: Math.sin(a) };
+  }
+  function slWaveOff(arc, t) {
+    return 3.1 * Math.sin(arc * 0.145 + t * 3.1) + 1.7 * Math.sin(arc * 0.052 - t * 1.9);
+  }
+  function slStrokeWave(ctx, W, H, progress, t, lit, r) {
+    const N = Math.max(200, Math.round((W + H) * 2));
+    const P = 2 * (W - 2 * r) + 2 * (H - 2 * r) + 2 * Math.PI * r;
+    const count = lit ? Math.max(3, Math.round(N * progress)) : N;
+    ctx.beginPath();
+    for (let k = 0; k <= count; k++) {
+      const arc = k / N * P;
+      const pt = slPointAt(arc, W, H, r);
+      const off = slWaveOff(arc, t);
+      const x = pt.x + pt.nx * off, y = pt.y + pt.ny * off;
+      if (k === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    }
+    if (!lit) ctx.closePath();
+    ctx.stroke();
+  }
+  function slDrawWave(cv, W, H, progress, t) {
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) {
+      cv.width = Math.round(W * dpr);
+      cv.height = Math.round(H * dpr);
+      cv.style.width = W + 'px';
+      cv.style.height = H + 'px';
+    }
+    const ctx = cv.getContext('2d');
+    if (!ctx) return;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+    const inset = 5;
+    const ww = Math.max(8, W - inset * 2), hh = Math.max(8, H - inset * 2);
+    ctx.save();
+    ctx.translate(inset, inset);
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    const r = 13;
+    ctx.lineWidth = 1.6;
+    ctx.strokeStyle = 'rgba(70,120,225,.22)';
+    ctx.shadowBlur = 0;
+    slStrokeWave(ctx, ww, hh, 0, t, false, r);
+    if (progress > 0.001) {
+      ctx.lineWidth = 2.2;
+      ctx.strokeStyle = 'rgba(140,185,255,.96)';
+      ctx.shadowColor = 'rgba(95,155,255,.95)';
+      ctx.shadowBlur = 9;
+      slStrokeWave(ctx, ww, hh, progress, t, true, r);
+    }
+    ctx.shadowBlur = 0;
+    const P = 2 * (ww - 2 * r) + 2 * (hh - 2 * r) + 2 * Math.PI * r;
+    const head = slPointAt(progress * P, ww, hh, r);
+    const hoff = slWaveOff(progress * P, t);
+    ctx.beginPath();
+    ctx.arc(head.x + head.nx * hoff, head.y + head.ny * hoff, 3, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(240,248,255,1)';
+    ctx.shadowColor = 'rgba(120,175,255,1)';
+    ctx.shadowBlur = 15;
+    ctx.fill();
+    for (let d = 0; d < 2; d++) {
+      const sp = ((progress * P * 0.65 + d * P / 2 + t * 55) % P + P) % P;
+      if (progress > 0.02 && sp > progress * P) continue;
+      const pt = slPointAt(sp, ww, hh, r);
+      const off = slWaveOff(sp, t);
+      ctx.beginPath();
+      ctx.arc(pt.x + pt.nx * off, pt.y + pt.ny * off, 1.8, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(190,220,255,.95)';
+      ctx.shadowColor = 'rgba(120,175,255,.9)';
+      ctx.shadowBlur = 8;
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
   function bindSlots() {
     if (!slPage) return;
-    let sx = 0, sy = 0, item = null, face = null, tracking = false, opened = false;
-    function reset(itemEl) {
-      if (!itemEl) return;
-      itemEl.removeAttribute('data-swiping');
-      itemEl.removeAttribute('data-open');
-      const f = itemEl.querySelector('.szxq-sl-face');
-      if (f) f.style.transform = '';
-    }
-    slPage.addEventListener('touchstart', (e) => {
-      const t = e.touches && e.touches[0];
-      const it = e.target.closest('.szxq-sl-item');
-      if (!t || !it) return;
-      sx = t.clientX; sy = t.clientY; item = it; face = it.querySelector('.szxq-sl-face');
-      tracking = true; opened = it.getAttribute('data-open') === '1';
-    }, { passive: true });
-    slPage.addEventListener('touchmove', (e) => {
-      if (!tracking || !item || !face) return;
-      const t = e.touches && e.touches[0];
-      if (!t) return;
-      const dx = t.clientX - sx;
-      if (Math.abs(dx) < Math.abs(t.clientY - sy) * 1.4 && !item.getAttribute('data-swiping')) return;
-      if (dx < 0) {
-        item.setAttribute('data-swiping', '1');
-        face.style.transform = 'translateX(' + Math.max(-92, dx) + 'px)';
+    let swipe = null;
+    let holdEl = null;
+    let holdTimer = 0;
+    let holdRaf = 0;
+    let waveRaf = 0;
+    let lastSwipe = 0;
+    let openItem = null;
+
+    function cancelHold() {
+      if (holdTimer) { clearTimeout(holdTimer); holdTimer = 0; }
+      if (holdRaf) { cancelAnimationFrame(holdRaf); holdRaf = 0; }
+      if (waveRaf) { cancelAnimationFrame(waveRaf); waveRaf = 0; }
+      if (holdEl) {
+        holdEl.classList.remove('szxq-sl-hold');
+        const cv = holdEl.querySelector('.szxq-sl-wc');
+        if (cv) { try { const c = cv.getContext('2d'); if (c) c.clearRect(0, 0, cv.width, cv.height); } catch (_) {} }
+        holdEl = null;
       }
-    }, { passive: true });
-    slPage.addEventListener('touchend', (e) => {
-      if (!tracking || !item || !face) return;
-      tracking = false;
-      const t = e.changedTouches && e.changedTouches[0];
-      const dx = t ? t.clientX - sx : 0;
-      if (dx < -44) { item.setAttribute('data-open', '1'); face.style.transform = 'translateX(-88px)'; }
-      else if (!opened) reset(item);
-      item = null; face = null;
-    }, { passive: true });
+    }
+    function startWave(item) {
+      const cv = item.querySelector('.szxq-sl-wc');
+      if (!cv) return;
+      const t0 = Date.now();
+      const W = item.clientWidth, H = item.clientHeight;
+      const frame = () => {
+        if (holdEl !== item) return;
+        const pr = Math.min(1, (Date.now() - t0) / SL_HOLD_MS);
+        try { slDrawWave(cv, W, H, pr, (Date.now() - t0) / 1000); } catch (_) {}
+        waveRaf = requestAnimationFrame(frame);
+      };
+      frame();
+    }
+    function snap(item, open) {
+      if (!item) return;
+      const face = item.querySelector('.szxq-sl-face');
+      if (face) face.style.transform = open ? 'translateX(-88px)' : 'translateX(0)';
+      item.setAttribute('data-open', open ? '1' : '0');
+    }
+    function closeOpen(except) {
+      if (openItem && openItem !== except) snap(openItem, false);
+      if (!except) openItem = null;
+    }
+    function enterSlot(key) {
+      if (!key) return;
+      if (key === (slData && slData.currentId)) { closeSlots(); return; }
+      closeSlots();
+      if (opts.onLoadSession) opts.onLoadSession(key);
+    }
+
+    slPage.addEventListener('contextmenu', (e) => e.preventDefault());
+    slPage.addEventListener('selectstart', (e) => e.preventDefault());
+    slPage.addEventListener('pointerdown', (e) => {
+      const del = e.target.closest && e.target.closest('.szxq-sl-delbtn');
+      if (del) return;
+      const item = e.target.closest && e.target.closest('.szxq-sl-item');
+      if (!item) return;
+      if (e.button != null && e.button !== 0) return;
+      if (swipe) return;
+      cancelHold();
+      swipe = {
+        pid: typeof e.pointerId === 'number' ? e.pointerId : null,
+        item,
+        x0: e.clientX,
+        y0: e.clientY,
+        off: item.getAttribute('data-open') === '1' ? -88 : 0,
+        horiz: false,
+        moved: false,
+        holdFired: false,
+        holdReady: false,
+        holdCleared: false,
+      };
+      try { item.setPointerCapture && item.setPointerCapture(e.pointerId); } catch (_) {}
+      holdEl = item;
+      item.classList.add('szxq-sl-hold');
+      startWave(item);
+      holdTimer = window.setTimeout(() => {
+        holdTimer = 0;
+        if (!swipe || swipe.horiz || swipe.moved || swipe.holdCleared) return;
+        if (!slPage || slPage.hidden) { cancelHold(); return; }
+        const key = item.getAttribute('data-enter');
+        swipe.holdReady = true;
+        swipe.holdFired = true;
+        swipe.entered = true;
+        lastSwipe = Date.now();
+        try { if (navigator.vibrate) navigator.vibrate(14); } catch (_) {}
+        cancelHold();
+        closeOpen(null);
+        enterSlot(key); // 329.59：满格立刻进入，不等松手
+      }, SL_HOLD_MS);
+    }, true);
+
+    slPage.addEventListener('pointermove', (e) => {
+      const sw = swipe;
+      if (!sw || sw.entered) return;
+      if (sw.pid != null && typeof e.pointerId === 'number' && e.pointerId !== sw.pid) return;
+      const dx = e.clientX - sw.x0, dy = e.clientY - sw.y0;
+      if (!sw.horiz && Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy) + 4) {
+        sw.horiz = true;
+        cancelHold();
+        sw.holdCleared = true;
+        sw.holdReady = false;
+        sw.holdFired = false;
+        if (sw.item !== openItem) closeOpen(sw.item);
+        sw.item.setAttribute('data-swiping', '1');
+      } else if (!sw.horiz && !sw.holdCleared && (Math.abs(dx) > 8 || Math.abs(dy) > 8)) {
+        sw.moved = true;
+        sw.holdCleared = true;
+        cancelHold();
+      }
+      if (!sw.horiz) return;
+      sw.moved = true;
+      const off = Math.min(0, Math.max(-88, sw.off + dx));
+      const face = sw.item.querySelector('.szxq-sl-face');
+      if (face) { face.style.transition = 'none'; face.style.transform = 'translateX(' + off + 'px)'; }
+      if (e.cancelable) e.preventDefault();
+    }, true);
+
+    slPage.addEventListener('pointerup', (e) => {
+      const sw = swipe;
+      if (!sw) return;
+      if (sw.pid != null && typeof e.pointerId === 'number' && e.pointerId !== sw.pid) return;
+      if (sw.entered) { swipe = null; return; }
+      swipe = null;
+      try { sw.item.releasePointerCapture && sw.item.releasePointerCapture(e.pointerId); } catch (_) {}
+      if (sw.horiz) {
+        sw.item.removeAttribute('data-swiping');
+        lastSwipe = Date.now();
+        const face = sw.item.querySelector('.szxq-sl-face');
+        if (face) face.style.transition = '';
+        const dx = e.clientX - sw.x0;
+        const off = Math.min(0, Math.max(-88, sw.off + dx));
+        snap(sw.item, off <= -44);
+        openItem = off <= -44 ? sw.item : null;
+        return;
+      }
+      if (!sw.holdFired && !sw.moved && !sw.holdReady) {
+        if (openItem) { snap(openItem, false); openItem = null; }
+        else toastInfo('长按约 0.5 秒进入这份存档');
+      }
+      cancelHold();
+    }, true);
+
+    slPage.addEventListener('pointercancel', (e) => {
+      const sw = swipe;
+      if (!sw) return;
+      swipe = null;
+      if (sw.item) {
+        sw.item.removeAttribute('data-swiping');
+        if (sw.off <= -44) snap(sw.item, true); else snap(sw.item, false);
+      }
+      cancelHold();
+    }, true);
+
     slPage.addEventListener('click', (e) => {
-      const del = e.target.closest('[data-del]');
+      const del = e.target.closest && e.target.closest('.szxq-sl-delbtn');
+      if (Date.now() - lastSwipe < 350) return;
       if (del) {
-        e.preventDefault(); e.stopPropagation();
+        e.preventDefault();
+        e.stopPropagation();
         const id = del.dataset.del;
-        if (id === 'current') return;
-        if (opts.onDeleteSession && window.confirm('删除这份存档？')) {
-          opts.onDeleteSession(id).then(() => openSlots()).catch(() => {});
+        if (!id) return;
+        if (opts.onDeleteSession) {
+          opts.onDeleteSession(id).then(() => { openItem = null; renderSlotList(); }).catch(() => {});
         }
         return;
       }
-      const it = e.target.closest('.szxq-sl-item');
-      if (it && it.getAttribute('data-open') === '1') { reset(it); return; }
-      const entry = e.target.closest('[data-enter]');
-      if (!entry) return;
-      const id = entry.dataset.enter;
-      closeSlots();
-      if (opts.onLoadSession) opts.onLoadSession(id);
+      if (openItem) { snap(openItem, false); openItem = null; }
     });
   }
 
@@ -888,23 +1097,24 @@ export function createShell(opts) {
     let holdTimer = 0;
     let holdRaf = 0;
     let holdFired = false;
-    let menuCloseTimer = 0;
-    let menuOpenedAt = 0;
     const saved = loadFloatPos();
     let scale = Math.max(40, Math.min(160, Number(saved && saved.scale) || 100));
     let animOn = !saved || saved.anim !== false;
     let dock = (saved && saved.dock) || null;
+    let posLeft = saved && Number.isFinite(saved.left) ? saved.left : null;
+    let posTop = saved && Number.isFinite(saved.top) ? saved.top : null;
 
     function iconSize() {
       return Math.round(FLOAT_BASE * scale / 100);
     }
-    function clampPos(left, top) {
+    function clampPos(left, top, edge) {
       const w = window.innerWidth || document.documentElement.clientWidth || 0;
       const h = window.innerHeight || document.documentElement.clientHeight || 0;
       const bw = iconSize();
       const bh = iconSize();
+      const e = edge == null ? 4 : edge;
       return {
-        left: Math.max(4, Math.min(Math.max(4, w - bw - 4), left)),
+        left: Math.max(e, Math.min(Math.max(e, w - bw - e), left)),
         top: Math.max(4, Math.min(Math.max(4, h - bh - 4), top)),
       };
     }
@@ -918,11 +1128,13 @@ export function createShell(opts) {
       const w = window.innerWidth || document.documentElement.clientWidth || 0;
       const h = window.innerHeight || document.documentElement.clientHeight || 0;
       const bw = iconSize();
-      let left = saved && Number.isFinite(saved.left) ? saved.left : w - bw - 24;
-      let top = saved && Number.isFinite(saved.top) ? saved.top : h - bw - 96;
+      let left = posLeft == null ? w - bw - 24 : posLeft;
+      let top = posTop == null ? h - bw - 96 : posTop;
       if (dock === 'left') left = 0;
       else if (dock === 'right') left = w - bw;
-      const p = clampPos(left, top);
+      const p = clampPos(left, top, dock ? 0 : 4);
+      posLeft = p.left;
+      posTop = p.top;
       float.style.left = p.left + 'px';
       float.style.top = p.top + 'px';
       float.classList.toggle('szxq-fi-dock-left', dock === 'left');
@@ -934,8 +1146,8 @@ export function createShell(opts) {
     function saveState() {
       try {
         localStorage.setItem('cw_float_pos_v329', JSON.stringify({
-          left: parseInt(float.style.left, 10) || 0,
-          top: parseInt(float.style.top, 10) || 0,
+          left: Math.round(posLeft || 0),
+          top: Math.round(posTop || 0),
           scale,
           anim: animOn,
           dock,
@@ -983,8 +1195,35 @@ export function createShell(opts) {
       applyAnim();
     }
 
-    float.addEventListener('pointerdown', (e) => {
-      if (e.button === 2 || drag) return;
+    function dockIcon(side) {
+      if (!side) return;
+      dock = side;
+      const w = window.innerWidth || document.documentElement.clientWidth || 0;
+      posLeft = side === 'left' ? 0 : w - iconSize();
+      applyPosition();
+      saveState();
+    }
+    function undockIcon(instant) {
+      if (!dock) return;
+      const side = dock;
+      const w = window.innerWidth || document.documentElement.clientWidth || 0;
+      dock = null;
+      posLeft = side === 'left' ? 4 : Math.max(4, w - iconSize() - 4);
+      if (instant) {
+        const old = float.style.transition;
+        float.style.transition = 'none';
+        applyPosition();
+        void float.offsetWidth;
+        float.style.transition = old;
+      } else {
+        applyPosition();
+      }
+      saveState();
+    }
+
+    function onFloatDown(e) {
+      if (drag) return; // 只跟第一根手指，避免多指抢占
+      if (e.button === 2) return; // 右键留给快捷菜单
       e.preventDefault();
       const r = float.getBoundingClientRect();
       drag = {
@@ -995,6 +1234,11 @@ export function createShell(opts) {
         sx: e.clientX,
         sy: e.clientY,
         moved: false,
+        holdCleared: false,
+        wasDocked: dock || null,
+        side: dock || null,
+        summed: false,
+        menuWasOpen: floatMenuOpen,
       };
       holdFired = false;
       try { float.setPointerCapture(e.pointerId); } catch (_) {}
@@ -1002,50 +1246,94 @@ export function createShell(opts) {
       float.classList.remove('szxq-fi-anim-on');
       hideFloatMenu(true);
       startHold();
-    });
-    float.addEventListener('pointermove', (e) => {
+    }
+    function onFloatMove(e) {
       if (!drag) return;
       if (drag.id != null && typeof e.pointerId === 'number' && e.pointerId !== drag.id) return;
-      if (holdFired) return;
+      if (holdFired) return; // 长按已弹出菜单：锁定拖拽
+      // 贴边停靠时，向屏幕内侧横滑先呼出图标，再继续跟手
+      if (drag.wasDocked) {
+        const inward = drag.wasDocked === 'left' ? (e.clientX - drag.sx) : (drag.sx - e.clientX);
+        if (inward <= 8) return;
+        drag.wasDocked = null;
+        drag.summed = true;
+        drag.moved = true;
+        dock = null;
+        const w = window.innerWidth || document.documentElement.clientWidth || 0;
+        posLeft = drag.side === 'left' ? 4 : Math.max(4, w - iconSize() - 4);
+        float.classList.add('szxq-fi-summoning');
+        applyPosition();
+        saveState();
+        drag.sx = e.clientX;
+        drag.sy = e.clientY;
+        drag.ox = e.clientX - posLeft;
+        drag.oy = e.clientY - posTop;
+        if (!drag.holdCleared) { stopHold(); drag.holdCleared = true; }
+      }
       const dx = e.clientX - drag.sx;
       const dy = e.clientY - drag.sy;
       if (Math.abs(dx) > 6 || Math.abs(dy) > 6) {
         drag.moved = true;
-        stopHold();
+        if (!drag.holdCleared) { stopHold(); drag.holdCleared = true; }
       }
       if (!drag.moved) return;
       const p = clampPos(e.clientX - drag.ox, e.clientY - drag.oy);
+      posLeft = p.left;
+      posTop = p.top;
       float.style.left = p.left + 'px';
       float.style.top = p.top + 'px';
-    });
-    float.addEventListener('pointerup', (e) => {
+    }
+    function onFloatUp(e) {
       if (!drag) return;
       if (drag.id != null && typeof e.pointerId === 'number' && e.pointerId !== drag.id) return;
-      const moved = drag.moved;
-      const type = drag.type;
+      const d = drag;
       const wasHold = holdFired;
-      finishDrag();
+      drag = null;
+      stopHold();
+      holdFired = false;
+      float.classList.remove('szxq-fi-dragging');
+      float.classList.remove('szxq-fi-summoning');
+      applyAnim();
+      // 长按已经弹出菜单：松手后不再触发单击开合
       if (wasHold) return;
-      if (moved) {
-        if (type !== 'touch') {
-          const w = window.innerWidth || 0;
-          const left = parseInt(float.style.left, 10) || 0;
-          if (left <= 18) dock = 'left';
-          else if (left + iconSize() >= w - 18) dock = 'right';
-        }
-        applyPosition();
-        saveState();
+      // 贴边：轻点=滑出呼出，不打开界面；没滑够=继续停靠
+      if (d.wasDocked) {
+        if (!d.moved) undockIcon(false);
         return;
       }
-      pulseIcon();
-      toggle();
-    });
-    float.addEventListener('pointercancel', () => finishDrag());
+      const wasClick = !d.moved && !d.menuWasOpen;
+      if (wasClick) {
+        pulseIcon();
+        toggle();
+        return;
+      }
+      saveState();
+      if (d.moved && !d.summed && d.type !== 'touch') {
+        const w = window.innerWidth || 0;
+        if (posLeft <= 18) dockIcon('left');
+        else if (posLeft + iconSize() >= w - 18) dockIcon('right');
+      }
+    }
+    function onFloatCancel(e) {
+      if (!drag) return;
+      if (drag.id != null && typeof e.pointerId === 'number' && e.pointerId !== drag.id) return;
+      drag = null;
+      holdFired = false;
+      stopHold();
+      float.classList.remove('szxq-fi-dragging');
+      float.classList.remove('szxq-fi-summoning');
+      applyAnim();
+    }
+
+    float.addEventListener('pointerdown', onFloatDown);
+    document.addEventListener('pointermove', onFloatMove, true);
+    document.addEventListener('pointerup', onFloatUp, true);
+    document.addEventListener('pointercancel', onFloatCancel, true);
     float.addEventListener('contextmenu', (e) => {
       e.preventDefault();
       e.stopPropagation();
       stopHold();
-      if (dock) { dock = null; applyPosition(); saveState(); }
+      if (dock) undockIcon(true);
       showFloatMenu();
     });
 
@@ -1057,7 +1345,7 @@ export function createShell(opts) {
         if (!item) return;
         const act = item.getAttribute('data-action');
         if (act === 'list') { hideFloatMenu(true); openSlots(); return; }
-        if (act === 'new') { hideFloatMenu(true); if (opts.onReset) opts.onReset(); else toastInfo('已开新草稿'); return; }
+        if (act === 'new') { hideFloatMenu(true); open(true); if (opts.onReset) opts.onReset(); else toastInfo('已开新草稿'); return; }
         if (act === 'icon') {
           hideFloatMenu(true);
           if (localStorage.getItem('cw_float_icon_v329')) resetFloatIcon();
@@ -1374,7 +1662,6 @@ export function createShell(opts) {
     return html;
   }
 
-  const WELCOME_TEXT = '你好！我是你的全能写卡Agent 🤖\n\n在一个对话里，我可以帮你完成角色卡创作的一切：\n   • **角色卡主体**：世界观、角色设定、世界书条目、开场白\n   • **MVU变量系统**：变量结构、初始变量、更新规则等8条工作流资产 + HTML状态栏\n   • **前端界面**：正文美化、结构化数据面板\n   • **全自动托管**：直接说你的需求即可\n\n请先告诉我尺度和方向，我们就可以开始创作了！';
 
   function actionBar(index, role, disabled) {
     const items = [
@@ -1392,8 +1679,8 @@ export function createShell(opts) {
   function renderChat(messages, trace) {
     if (!logEl) return;
     const list = Array.isArray(messages) ? messages : [];
-    const showWelcome = !list.length;
-    const items = showWelcome ? [{ role: 'assistant', content: WELCOME_TEXT, index: -1, welcome: true }] : list.map((m, index) => ({ role: m && m.role === 'user' ? 'user' : (m && m.role === 'system' ? 'system' : 'assistant'), content: (m && m.content) || '', reasoning: m && m.reasoning, streaming: m && m.streaming, time: m && (m.time || m.at), index, raw: m })).filter((m) => m.role !== 'system');
+    // 329.59：没有记录时点图标直接开新卡，不再插一层「开始一张新的角色卡」欢迎界面。
+    const items = list.map((m, index) => ({ role: m && m.role === 'user' ? 'user' : (m && m.role === 'system' ? 'system' : 'assistant'), content: (m && m.content) || '', reasoning: m && m.reasoning, streaming: m && m.streaming, time: m && (m.time || m.at), index, raw: m })).filter((m) => m.role !== 'system');
     let html = '';
     items.forEach((m) => {
       const raw = String(m.content || '');
@@ -1624,15 +1911,7 @@ export function createShell(opts) {
     const resources = (data && data.resources) || {};
     const world = (resources && Array.isArray(resources.world)) ? resources.world : [];
     const scripts = (data && Array.isArray(data.scripts)) ? data.scripts : [];
-    const hasBody = !!(String(draft.name || '').trim() || String(draft.description || '').trim() || world.length || scripts.length);
     let h = '';
-
-    if (!hasBody) {
-      h += '<div class="pv-empty-banner"><div class="peb-icon">' + icon('sparkle', 22) + '</div>' +
-        '<strong>卡片还是空的</strong>' +
-        '<span>在聊天里描述你的想法：世界观 / 角色设定 / 世界书条目 / 开场白，<br>或 MVU 变量系统、状态栏、前端界面——Agent 会帮你从零搭起。</span>' +
-        '<button class="peb-btn" data-peb="card">' + icon('book', 14) + ' 开始写角色卡</button></div>';
-    }
 
     h += pvSection('globe', '世界名称', draft.name, '');
     h += pvSection('scroll', '世界观描述', draft.description, draft.description ? String(draft.description).length + '字' : '');
@@ -1714,8 +1993,6 @@ export function createShell(opts) {
         if (sec) sec.classList.toggle('collapsed');
       });
     });
-    const peb = $$(previewEl, '[data-peb="card"]')[0];
-    if (peb) peb.addEventListener('click', () => { if (inputEl) inputEl.focus(); });
   }
 
   function renderSessions(data) {

@@ -44,7 +44,7 @@ export async function boot({ base, version }) {
   try { slots = await listSessions(); } catch (err) { console.warn('[写卡器] 读存档列表失败', err); }
 
   // v329.48：点图标重新打开直接进入上次记录；跳过空白欢迎页/只有问候没有内容的空卡
-  const resumeSlot = slots.find(sessionHasBody) || slots[0] || null;
+  const resumeSlot = slots.find(sessionHasBody) || null;
   let session = resumeSlot;
   if (!session) session = emptySession();
   else if (!session.draft) session = Object.assign(emptySession(session.id, session.name), session);

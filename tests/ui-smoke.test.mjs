@@ -40,16 +40,23 @@ await new Promise((r) => setTimeout(r, 20));
 const panel = document.querySelector('#cw-panel');
 if (!panel || panel.hidden) throw new Error('面板没有打开');
 if (!panel.classList.contains('app')) throw new Error('面板没有使用 329.59 的 .app 外壳');
-if (panel.querySelector('#closeBtn') || panel.querySelector('.cw-hbtn-close')) throw new Error('不应存在右上角关闭按钮');
+if (panel.querySelector('#closeBtn') || panel.querySelector('#cw-close') || panel.querySelector('.cw-hbtn-close')) throw new Error('不应存在右上角关闭按钮');
 if (!panel.querySelector('.topbar.topbar--main')) throw new Error('缺少 329.59 顶栏');
 if (!panel.querySelector('.chat-panel .chat-messages')) throw new Error('缺少原版 chat-panel/chat-messages');
 if (!panel.querySelector('.send-content-panel') || !panel.querySelector('.preview-panel')) throw new Error('缺少原版三栏');
 if (!panel.querySelector('.composer .chat-input')) throw new Error('缺少原版 composer');
+if (panel.querySelector('.pv-empty-banner') || panel.querySelector('[data-peb="card"]')) throw new Error('不应再有「开始写角色卡」空卡欢迎界面');
+
 // 悬浮图标：原版 64px 圆角头像 + 长按快捷菜单，且使用内嵌图避免移动端断网消失
 const float = document.querySelector('#cw-float');
 if (!float || !float.querySelector('.szxq-fi-anim img') || !float.querySelector('.szxq-fi-ring')) throw new Error('悬浮图标没有按 329.59 挂载');
 if (!float.querySelector('img').src.startsWith('data:image/webp;base64,')) throw new Error('悬浮图标没有使用内嵌原版头像');
 if (!document.querySelector('#cw-float-menu .szxq-qm-items [data-action="icon"]')) throw new Error('悬浮快捷菜单缺少上传图标');
+const cssText = (await import('node:fs')).readFileSync(new URL('../style.css', import.meta.url), 'utf8');
+if (!/\.szxq-sl-page\{[^}]*z-index:2147483500/.test(cssText)) throw new Error('存档列表必须压在其他界面上');
+if (!/#cw-float\{[^}]*z-index:2147483647/.test(cssText)) throw new Error('悬浮图标必须始终在界面之上');
+if (!/#cw-float\{[^}]*pointer-events:auto/.test(cssText)) throw new Error('悬浮图标必须可点击');
+
 
 
 // 存档列表：原版全屏页 + 原版卡片
@@ -60,6 +67,11 @@ if (!slPage || slPage.hidden) throw new Error('存档页没有显示');
 if (slPage.querySelector('.szxq-sl-head')) throw new Error('存档页不应再有自建标题栏');
 if (!slPage.querySelector('.szxq-sl-list')) throw new Error('存档列表没有按 329.59 结构渲染');
 slPage.click();
+if (slPage.hidden) throw new Error('点列表空白不应退回二级界面');
+
+// 新卡不再有欢迎页
+shell.renderChat([], []);
+if (document.querySelector('#cw-log').innerHTML) throw new Error('空卡不应再渲染「开始一张新的角色卡」欢迎界面');
 
 // 真实 DOM 渲染
 shell.renderChat([{ role: 'user', content: '写个白娅' }, { role: 'assistant', content: '开场白写好了', reasoning: '先确定语气', time: Date.now() }], []);
