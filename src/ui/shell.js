@@ -6,6 +6,23 @@ import { renderChat, renderInspector, renderPreview, renderSessions, renderFloor
 import { icon } from './icons.js';
 import { FLOAT_ICON_URL, FLOAT_ICON_FALLBACK } from '../float-icon.js';
 
+/* v329 原版长按快捷面板图标 */
+const QM_ICONS = {
+  list: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h16M4 18h16"/></svg>',
+  new: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>',
+  upload: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4"/><path d="M7 9l5-5 5 5"/><path d="M20 16v3a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-3"/></svg>',
+  reset: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 12a8.5 8.5 0 1 0 2.4-5.9"/><path d="M3 4.5v4.6h4.6"/></svg>',
+  hide: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.9 17.9A10.6 10.6 0 0 1 12 20c-5 0-9-4-10.5-8a14 14 0 0 1 3-4.6"/><path d="M9.9 4.2A10 10 0 0 1 12 4c5 0 9 4 10.5 8a14 14 0 0 1-2.4 3.9"/><path d="M14.1 14.1a3 3 0 1 1-4.2-4.2"/><path d="M3 3l18 18"/></svg>',
+};
+
+function quickMenuItem(action, ico, title, desc, extra) {
+  return '<button type="button" class="cw-qm-item' + (extra ? ' ' + extra : '') + '" data-act="' + action + '">' +
+    '<span class="cw-qm-ico">' + ico + '</span>' +
+    '<span class="cw-qm-txt"><span class="cw-qm-t">' + title + '</span><span class="cw-qm-d">' + desc + '</span></span>' +
+    '</button>';
+}
+
+
 export function createShell(opts) {
   const { version, settings } = opts;
   let root = null;
@@ -21,19 +38,30 @@ export function createShell(opts) {
   let phaseEl = null;
   let swipeInd = null;
   let layoutRaf = 0;
+  let menuOpenedAt = 0;
+  let menuHideTimer = 0;
 
   function ensureRoot() {
     if (root && document.body.contains(root)) return root;
     root = document.createElement('div');
     root.className = 'cw-root';
     root.innerHTML = [
-      '<div class="cw-float" id="cw-float" title="我的写卡器（单击打开）"><span class="cw-float-halo"></span><img class="cw-float-img" alt="写卡器" src="' + FLOAT_ICON_URL + '" draggable="false"><span class="cw-float-label">写卡器</span></div>',
-      '<div class="cw-float-menu" id="cw-float-menu" hidden>',
-      '  <button data-act="floatMenuSlots">存档列表</button>',
-      '  <button data-act="floatMenuNew">新卡创作</button>',
-      '  <button data-act="floatIconUpload">上传图标</button>',
-      '  <button data-act="floatIconReset">恢复默认</button>',
-      '  <button data-act="floatMenuHide">隐藏图标</button>',
+      '<div class="cw-float" id="cw-float" title="我的写卡器 · 单击打开/关闭 / 长按快捷菜单 / 拖拽移动 / 拖到屏幕边缘可收起 / 滚轮缩放" aria-label="我的写卡器悬浮图标">',
+      '  <span class="cw-float-ring"></span>',
+      '  <div class="cw-float-anim">',
+      '    <img class="cw-float-img" alt="写卡器" src="' + FLOAT_ICON_URL + '" draggable="false">',
+      '    <span class="cw-float-face"></span>',
+      '    <span class="cw-float-chev"></span>',
+      '  </div>',
+      '</div>',
+      '<div class="cw-float-menu" id="cw-float-menu" role="menu" hidden>',
+      '  <div class="cw-qm-items">',
+      quickMenuItem('floatMenuSlots', QM_ICONS.list, '存档列表', '查看全部存档 / 切换'),
+      quickMenuItem('floatMenuNew', QM_ICONS.new, '新卡创作', '从零开始一张新卡'),
+      quickMenuItem('floatMenuIcon', QM_ICONS.upload, '上传图标', '换成你自己的图（支持动图）'),
+      '    <div class="cw-qm-divider"></div>',
+      quickMenuItem('floatMenuHide', QM_ICONS.hide, '隐藏图标', '刷新页面后恢复', 'cw-qm-danger'),
+      '  </div>',
       '</div>',
       '<input id="cw-float-icon-file" type="file" accept="image/*" hidden>',
       '<div class="cw-panel" id="cw-panel" hidden>',
@@ -54,12 +82,6 @@ export function createShell(opts) {
         '    </div>',
         '  </header>',
         '  <span class="cw-swipe-ind" id="cw-swipe-ind"></span>',
-        '  <div class="cw-tabs" id="cw-tabs">',
-        '    <span class="cw-tab-ind" id="cw-tab-ind"></span>',
-        '    <button class="cw-tab cw-tab-on" data-tab="chat">', icon('chat', 14), '<span>对话</span></button>',
-        '    <button class="cw-tab" data-tab="inspector">', icon('clipboard', 14), '<span>内容</span></button>',
-        '    <button class="cw-tab" data-tab="preview">', icon('eye', 14), '<span>预览</span></button>',
-        '  </div>',
         '  <div class="cw-body" data-tab="chat">',
         '    <aside class="cw-col cw-inspector"></aside>',
         '    <main class="cw-col cw-main">',
@@ -125,6 +147,7 @@ export function createShell(opts) {
       const menu = root.querySelector('#cw-float-menu');
       if (!menu || menu.hidden) return;
       if (e.target.closest('#cw-float-menu') || e.target.closest('#cw-float')) return;
+      if (Date.now() - menuOpenedAt < 450) return;
       hideFloatMenu();
     }, true);
 
@@ -159,14 +182,24 @@ export function createShell(opts) {
         const inp = root.querySelector('#cw-float-icon-file');
         if (inp) inp.click();
       }
-      if (act === 'floatMenuSlots') { hideFloatMenu(); toggleSlots(); }
-      if (act === 'floatMenuNew') { hideFloatMenu(); opts.onReset(); }
+      if (act === 'floatMenuSlots') { hideFloatMenu(true); toggleSlots(); }
+      if (act === 'floatMenuNew') { hideFloatMenu(true); opts.onReset(); }
+      if (act === 'floatMenuIcon') {
+        hideFloatMenu(true);
+        if (settings.floatIcon) {
+          settings.floatIcon = '';
+          applyFloatIcon();
+          opts.onSettingsChange({ floatIcon: '' });
+        } else {
+          const inp = root.querySelector('#cw-float-icon-file');
+          if (inp) inp.click();
+        }
+      }
       if (act === 'floatMenuHide') {
-        hideFloatMenu();
-        settings.floatHidden = true;
+        hideFloatMenu(true);
         const el = root.querySelector('#cw-float');
         if (el) el.hidden = true;
-        opts.onSettingsChange({ floatHidden: true });
+        if (window.toastr) window.toastr.info('图标已隐藏，刷新页面后恢复', '写卡器', { timeOut: 3600 });
       }
       if (act === 'floatShow') {
         settings.floatHidden = false;
@@ -229,7 +262,10 @@ export function createShell(opts) {
     });
 
     document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && panel && !panel.hidden) close();
+      if (e.key !== 'Escape') return;
+      const menu = root.querySelector('#cw-float-menu');
+      if (menu && !menu.hidden) { hideFloatMenu(true); return; }
+      if (panel && !panel.hidden) close();
     });
 
     applyRect();
@@ -461,23 +497,65 @@ export function createShell(opts) {
     opts.onSend(text);
   }
 
-  /** 把悬浮球夹回视口内：桌面拖过的小屏打开、旋转屏都不会飘到屏幕外 */
-  function clampFloat(el) {
+  function floatSize(el) {
+    return Math.round(el.offsetWidth || Number(settings.floatSize) || 64);
+  }
+
+  /** 原版定位：停靠时水平锁边；非停靠时夹回视口，并同步 dock 形变 class */
+  function applyFloatPosition(el) {
     if (!el) return;
-    const r = el.getBoundingClientRect();
     const w = window.innerWidth || document.documentElement.clientWidth;
     const h = window.innerHeight || document.documentElement.clientHeight;
     if (!w || !h) return;
-    let x = r.left;
-    let y = r.top;
-    if (x + r.width > w - 4 || x < 4 || y + r.height > h - 4 || y < 4) {
-      x = Math.min(Math.max(4, x), Math.max(4, w - r.width - 4));
-      y = Math.min(Math.max(4, y), Math.max(4, h - r.height - 4));
-      el.style.left = x + 'px';
-      el.style.top = y + 'px';
-      el.style.right = 'auto';
-      el.style.bottom = 'auto';
+    const size = floatSize(el);
+    const dock = settings.floatDock === 'left' || settings.floatDock === 'right' ? settings.floatDock : null;
+    settings.floatDock = dock;
+    el.classList.toggle('cw-dock-left', dock === 'left');
+    el.classList.toggle('cw-dock-right', dock === 'right');
+    const pos = settings.float || {};
+    let x = typeof pos.x === 'number' ? pos.x : w - size - 24;
+    let y = typeof pos.y === 'number' ? pos.y : h - size - 96;
+    if (dock === 'left') x = 0;
+    else if (dock === 'right') x = Math.max(0, w - size);
+    else x = Math.min(Math.max(4, x), Math.max(4, w - size - 4));
+    y = Math.min(Math.max(4, y), Math.max(4, h - size - 4));
+    el.style.left = Math.round(x) + 'px';
+    el.style.top = Math.round(y) + 'px';
+    el.style.right = 'auto';
+    el.style.bottom = 'auto';
+    settings.float = { x: Math.round(x), y: Math.round(y) };
+  }
+
+  function dockFloatIcon(el, side) {
+    if (!el || (side !== 'left' && side !== 'right')) return;
+    const w = window.innerWidth || document.documentElement.clientWidth;
+    const size = floatSize(el);
+    settings.floatDock = side;
+    settings.float = { x: side === 'left' ? 0 : Math.max(0, w - size), y: settings.float && typeof settings.float.y === 'number' ? settings.float.y : 4 };
+    applyFloatPosition(el);
+    opts.onSettingsChange({ float: settings.float, floatDock: side });
+  }
+
+  function undockFloatIcon(el, instant) {
+    if (!el || !settings.floatDock) return;
+    const side = settings.floatDock;
+    const w = window.innerWidth || document.documentElement.clientWidth;
+    const size = floatSize(el);
+    const y = settings.float && typeof settings.float.y === 'number' ? settings.float.y : 4;
+    settings.floatDock = null;
+    settings.float = { x: side === 'left' ? 4 : Math.max(4, w - size - 4), y };
+    el.classList.add('cw-float-summoning');
+    if (instant) {
+      const old = el.style.transition;
+      el.style.transition = 'none';
+      applyFloatPosition(el);
+      void el.offsetWidth;
+      el.style.transition = old;
+    } else {
+      applyFloatPosition(el);
     }
+    window.setTimeout(() => el.classList.remove('cw-float-summoning'), 320);
+    opts.onSettingsChange({ float: settings.float, floatDock: null });
   }
 
   function applyFloatIcon() {
@@ -520,29 +598,94 @@ export function createShell(opts) {
   }
 
   function applyFloatSize(el) {
-    const size = Math.min(96, Math.max(36, Number(settings.floatSize) || 64));
+    const size = Math.min(160, Math.max(40, Number(settings.floatSize) || 64));
+    settings.floatSize = size;
     el.style.setProperty('--cw-float-size', size + 'px');
+    applyFloatPosition(el);
   }
 
-  function hideFloatMenu() {
+  function refreshFloatMenuItem() {
+    if (!root) return;
+    const btn = root.querySelector('#cw-float-menu [data-act="floatMenuIcon"]');
+    if (!btn) return;
+    const ico = btn.querySelector('.cw-qm-ico');
+    const title = btn.querySelector('.cw-qm-t');
+    const desc = btn.querySelector('.cw-qm-d');
+    if (settings.floatIcon) {
+      if (ico) ico.innerHTML = QM_ICONS.reset;
+      if (title) title.textContent = '默认图标';
+      if (desc) desc.textContent = '恢复原来的动图图标';
+      btn.dataset.iconMode = 'reset';
+    } else {
+      if (ico) ico.innerHTML = QM_ICONS.upload;
+      if (title) title.textContent = '上传图标';
+      if (desc) desc.textContent = '换成你自己的图（支持动图）';
+      btn.dataset.iconMode = 'upload';
+    }
+  }
+
+  function hideFloatMenu(immediate) {
     if (!root) return;
     const menu = root.querySelector('#cw-float-menu');
-    if (menu) menu.hidden = true;
+    if (!menu) return;
+    if (menuHideTimer) { clearTimeout(menuHideTimer); menuHideTimer = 0; }
+    menu.classList.remove('cw-qm-open');
+    if (immediate !== false) {
+      menu.hidden = true;
+      menu.style.display = 'none';
+      return;
+    }
+    menuHideTimer = window.setTimeout(() => {
+      menuHideTimer = 0;
+      if (!menu.classList.contains('cw-qm-open')) {
+        menu.hidden = true;
+        menu.style.display = 'none';
+      }
+    }, 260);
   }
 
   function showFloatMenu(el) {
     if (!root) return;
     const menu = root.querySelector('#cw-float-menu');
     if (!menu) return;
-    const r = el.getBoundingClientRect();
-    const w = 132;
-    const left = Math.min(Math.max(8, r.right - w), window.innerWidth - w - 8);
-    menu.style.left = left + 'px';
+    if (menuHideTimer) { clearTimeout(menuHideTimer); menuHideTimer = 0; }
+    refreshFloatMenuItem();
     menu.hidden = false;
-    const mh = menu.offsetHeight || 86;
-    let top = r.top - mh - 10;
-    if (top < 8) top = Math.min(window.innerHeight - mh - 8, r.bottom + 10);
-    menu.style.top = Math.max(8, top) + 'px';
+    menu.style.display = 'block';
+    menu.classList.remove('cw-qm-open');
+    menu.style.visibility = 'hidden';
+    const mw = menu.offsetWidth || 232;
+    const mh = menu.offsetHeight || 210;
+    const vw = window.innerWidth || document.documentElement.clientWidth;
+    const vh = window.innerHeight || document.documentElement.clientHeight;
+    const ir = el.getBoundingClientRect();
+    const iconCY = ir.top + ir.height / 2;
+    const gap = 12;
+    let left = ir.right + gap;
+    let sideRight = true;
+    if (left + mw > vw - 8) {
+      left = ir.left - mw - gap;
+      sideRight = false;
+    }
+    if (left < 8) {
+      left = Math.max(8, Math.min(vw - mw - 8, ir.right + gap));
+      sideRight = left >= ir.right;
+    }
+    if (left + mw > vw - 8) left = Math.max(8, vw - mw - 8);
+    let top = iconCY - mh / 2;
+    top = Math.max(8, Math.min(vh - mh - 8, top));
+    menu.style.left = Math.round(left) + 'px';
+    menu.style.top = Math.round(top) + 'px';
+    menu.classList.toggle('cw-qm-caret-right', !sideRight);
+    menu.classList.toggle('cw-qm-caret-left', sideRight);
+    const caretY = Math.max(20, Math.min(mh - 20, iconCY - top));
+    menu.style.setProperty('--cw-qm-caret', Math.round(caretY) + 'px');
+    menu.style.setProperty('--cw-qm-origin', (sideRight ? '0%' : '100%') + ' ' + Math.round((caretY / mh) * 100) + '%');
+    menu.style.setProperty('--cw-qm-tx', sideRight ? '-10px' : '10px');
+    menu.style.visibility = '';
+    void menu.offsetWidth;
+    menu.classList.add('cw-qm-open');
+    menuOpenedAt = Date.now();
   }
 
   function bindFloat(el) {
@@ -550,72 +693,178 @@ export function createShell(opts) {
     let moved = false;
     let longPressed = false;
     let holdTimer = 0;
-    let startX = 0; let startY = 0; let originX = 0; let originY = 0;
+    let holdRaf = 0;
+    let holdAt = 0;
+    let startX = 0;
+    let startY = 0;
+    let originX = 0;
+    let originY = 0;
+    let wasDocked = null;
+    let undocked = false;
 
     applyFloatSize(el);
     applyFloatIcon();
     el.hidden = !!settings.floatHidden;
-    const pos = settings.float || {};
-    if (typeof pos.x === 'number' && typeof pos.y === 'number') {
-      el.style.left = pos.x + 'px';
-      el.style.top = pos.y + 'px';
-      el.style.right = 'auto';
-      el.style.bottom = 'auto';
+    applyFloatPosition(el);
+    el.classList.add('cw-float-anim-on');
+    window.addEventListener('resize', () => applyFloatPosition(el));
+    window.addEventListener('orientationchange', () => setTimeout(() => applyFloatPosition(el), 260));
+
+    function stopHoldAnim() {
+      if (holdRaf) { cancelAnimationFrame(holdRaf); holdRaf = 0; }
+      el.style.setProperty('--p', '0');
+      el.classList.remove('cw-float-holding');
     }
-    clampFloat(el);
-    window.addEventListener('resize', () => clampFloat(el));
-    window.addEventListener('orientationchange', () => setTimeout(() => clampFloat(el), 260));
+
+    function cancelHold() {
+      if (holdTimer) { clearTimeout(holdTimer); holdTimer = 0; }
+      stopHoldAnim();
+    }
+
+    function startHold() {
+      stopHoldAnim();
+      el.classList.add('cw-float-holding');
+      holdAt = Date.now();
+      const tick = () => {
+        if (!el.classList.contains('cw-float-holding')) return;
+        const p = Math.min(1, (Date.now() - holdAt) / 520);
+        el.style.setProperty('--p', String(p));
+        if (p < 1) holdRaf = requestAnimationFrame(tick);
+      };
+      tick();
+      holdTimer = window.setTimeout(() => {
+        holdTimer = 0;
+        longPressed = true;
+        try { if (navigator && navigator.vibrate) navigator.vibrate(12); } catch (_) {}
+        stopHoldAnim();
+        el.classList.remove('cw-float-dragging');
+        if (settings.floatDock) undockFloatIcon(el, true);
+        showFloatMenu(el);
+      }, 520);
+    }
+
+    function jolt() {
+      if (settings.floatDock) return;
+      el.classList.remove('cw-float-tap');
+      void el.offsetWidth;
+      el.classList.add('cw-float-tap');
+      window.setTimeout(() => el.classList.remove('cw-float-tap'), 640);
+    }
 
     el.addEventListener('pointerdown', (e) => {
+      if (e.button === 2) return;
+      e.preventDefault();
+      if (dragging) return;
       hideFloatMenu();
-      dragging = true; moved = false; longPressed = false;
-      startX = e.clientX; startY = e.clientY;
+      dragging = true;
+      moved = false;
+      longPressed = false;
+      undocked = false;
+      wasDocked = settings.floatDock;
+      startX = e.clientX;
+      startY = e.clientY;
       const r = el.getBoundingClientRect();
-      originX = r.left; originY = r.top;
-      clearTimeout(holdTimer);
-      holdTimer = window.setTimeout(() => {
-        if (dragging && !moved) {
-          longPressed = true;
-          showFloatMenu(el);
-        }
-      }, 520);
-      el.setPointerCapture(e.pointerId);
+      originX = r.left;
+      originY = r.top;
+      el.classList.add('cw-float-dragging');
+      el.classList.remove('cw-float-anim-on');
+      try { el.setPointerCapture(e.pointerId); } catch (_) {}
+      startHold();
     });
 
     el.addEventListener('pointermove', (e) => {
-      if (!dragging) return;
-      const dx = e.clientX - startX; const dy = e.clientY - startY;
-      if (Math.abs(dx) + Math.abs(dy) > 3) {
+      if (!dragging || longPressed) return;
+      const dx = e.clientX - startX;
+      const dy = e.clientY - startY;
+      // 停靠态：向内横滑超过 8px 才呼出，随后继续跟手拖动
+      if (wasDocked && !undocked) {
+        const inward = wasDocked === 'left' ? dx : -dx;
+        if (inward <= 8) return;
+        undockFloatIcon(el, true);
+        const r = el.getBoundingClientRect();
+        originX = r.left;
+        originY = r.top;
+        startX = e.clientX;
+        startY = e.clientY;
+        undocked = true;
         moved = true;
-        clearTimeout(holdTimer);
+        cancelHold();
+        return;
       }
-      el.style.left = Math.max(4, originX + dx) + 'px';
-      el.style.top = Math.max(4, originY + dy) + 'px';
+      if (Math.abs(dx) > 6 || Math.abs(dy) > 6) {
+        moved = true;
+        cancelHold();
+      }
+      if (!moved) return;
+      const size = floatSize(el);
+      const vw = window.innerWidth || document.documentElement.clientWidth;
+      const vh = window.innerHeight || document.documentElement.clientHeight;
+      el.style.left = Math.round(Math.max(4, Math.min(vw - size - 4, originX + dx))) + 'px';
+      el.style.top = Math.round(Math.max(4, Math.min(vh - size - 4, originY + dy))) + 'px';
       el.style.right = 'auto';
       el.style.bottom = 'auto';
     });
 
-    el.addEventListener('pointerup', () => {
-      clearTimeout(holdTimer);
+    function onUp() {
+      if (!dragging) return;
+      const wasDock = wasDocked;
+      const didUndock = undocked;
+      const didMove = moved;
+      dragging = false;
+      undocked = false;
+      wasDocked = null;
+      cancelHold();
+      el.classList.remove('cw-float-dragging');
+      el.classList.add('cw-float-anim-on');
+      if (longPressed) { longPressed = false; return; }
+      // 停靠态轻点：只滑出，不打开写卡器
+      if (wasDock && !didUndock) { undockFloatIcon(el, false); return; }
+      if (didMove) {
+        const r = el.getBoundingClientRect();
+        const vw = window.innerWidth || document.documentElement.clientWidth;
+        if (r.left <= 18) dockFloatIcon(el, 'left');
+        else if (r.left + r.width >= vw - 18) dockFloatIcon(el, 'right');
+        else {
+          settings.floatDock = null;
+          settings.float = { x: Math.round(r.left), y: Math.round(r.top) };
+          applyFloatPosition(el);
+          opts.onSettingsChange({ float: settings.float, floatDock: null });
+        }
+        return;
+      }
+      jolt();
+      toggle();
+    }
+
+    el.addEventListener('pointerup', onUp);
+    el.addEventListener('pointercancel', () => {
       if (!dragging) return;
       dragging = false;
-      if (longPressed) { longPressed = false; return; }
-      if (moved) {
-        const r = el.getBoundingClientRect();
-        settings.float = { x: Math.round(r.left), y: Math.round(r.top) };
-        opts.onSettingsChange({ float: settings.float });
-      } else {
-        el.classList.add('cw-float-tap');
-        window.setTimeout(() => el.classList.remove('cw-float-tap'), 460);
-        toggle();
-      }
+      undocked = false;
+      wasDocked = null;
+      cancelHold();
+      el.classList.remove('cw-float-dragging');
+      el.classList.add('cw-float-anim-on');
     });
+
+    // 安卓长按会弹原生“复制/选择”菜单：全部拦掉，只保留自己的长按进度与快捷面板
+    el.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      cancelHold();
+      if (settings.floatDock) undockFloatIcon(el, true);
+      const menu = root.querySelector('#cw-float-menu');
+      if (!menu.classList.contains('cw-qm-open')) showFloatMenu(el);
+    });
+    el.addEventListener('selectstart', (e) => e.preventDefault());
+    el.addEventListener('dragstart', (e) => e.preventDefault());
+
     el.addEventListener('wheel', (e) => {
       e.preventDefault();
+      e.stopPropagation();
       const step = (e.deltaY < 0 ? 4 : -4);
-      settings.floatSize = Math.min(96, Math.max(36, (Number(settings.floatSize) || 64) + step));
+      settings.floatSize = Math.min(160, Math.max(40, (Number(settings.floatSize) || 64) + step));
       applyFloatSize(el);
-      clampFloat(el);
       opts.onSettingsChange({ floatSize: settings.floatSize });
     }, { passive: false });
   }
