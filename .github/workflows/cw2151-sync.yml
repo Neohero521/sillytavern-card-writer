@@ -1,6 +1,8 @@
 name: sync cw2151
 on:
-  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/cw2151-sync.yml'
 permissions:
   contents: write
 jobs:
