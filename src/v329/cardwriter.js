@@ -19585,6 +19585,36 @@ function buildPrompt(cardData, cardGenerated, messages, agentDirective) {
   }
 
   // 转换内部正则格式到 SillyTavern 正则脚本格式（ri）— 对齐 tavern_helper TavernRegex 规范
+  // ★3.0.13：导出角色卡专用——转 ST 原生 RegexScript（camelCase，ST regex/engine.js 的读取结构）。
+  //   与 _convertRegexScript（TavernHelper API 入参，snake_case）用途不同，不可混用。
+  function _toStRegexScript(s) {
+    if (!s || typeof s !== 'object') return null;
+    const rawName = String(s.scriptName || s.script_name || s.name || '').trim();
+    if (!rawName) return null;   // 丢弃无名正则（ST 端会变成 scriptName=undefined 的脏条目）
+    const n = normalizeRegexScripts([s])[0] || {};
+    const name = rawName;
+    const _numOrNull = function(v) {
+      if (v === undefined || v === null || v === '') return null;
+      const _n = Number(v);
+      return isNaN(_n) ? null : _n;
+    };
+    return {
+      id: n.id || ('regex_script_' + Date.now() + '_' + Math.floor(Math.random() * 1e6)),
+      scriptName: name,
+      findRegex: String(n.findRegex || ''),
+      replaceString: String(n.replaceString || ''),
+      trimStrings: Array.isArray(n.trimStrings) ? n.trimStrings.slice() : [],
+      placement: Array.isArray(n.placement) && n.placement.length ? n.placement.slice() : [2],
+      disabled: !!n.disabled,
+      markdownOnly: !!n.markdownOnly,
+      promptOnly: !!n.promptOnly,
+      runOnEdit: !!n.runOnEdit,
+      substituteRegex: Number(n.substituteRegex) || 0,
+      minDepth: _numOrNull(n.minDepth),
+      maxDepth: _numOrNull(n.maxDepth)
+    };
+  }
+
   function _convertRegexScript(s) {
     s = s || {};
     const placement = s.placement || (s.source ? (function(src) {
@@ -21086,6 +21116,9 @@ function buildPrompt(cardData, cardGenerated, messages, agentDirective) {
       personality: cd.personality || '',
       scenario: cd.scenario || '',
       first_mes: cardFirstMes,
+      // ★3.0.13 修复：ST 导入 V3 卡只读 data.mes_example——原 builtCardData 漏了该字段（只写在顶层），
+      //   AI 用 ::: set mes_example 写的对话示例导出后直接丢失（真实导出卡实证：会话内 464 字，导出 JSON 无此键）
+      mes_example: cd.mes_example || '',
       creator_notes: cardCreatorNotes,
       system_prompt: cardSysPrompt,
       creator: '我的写卡器',
@@ -21278,10 +21311,13 @@ function buildPrompt(cardData, cardGenerated, messages, agentDirective) {
             mvuScripts.push(JSON.parse(JSON.stringify(EJS_PLUGIN_SCRIPT)));
           }
         }
-        // ★v221 修复：导出 JSON 的正则必须转 ST 标准 snake_case + source/destination 结构
-        //   （与「写入酒馆」路径 _tavernWriteRegexScripts 口径一致）。原实现直接落盘内部 camelCase，
-        //   ST 导入后字段对不上、正则不生效。mvuRegex 内既有归一化条目也有内置注入条目，统一转换。
-        const exportedRegex = mvuRegex.map(function(r) { return _convertRegexScript(r); });
+        // ★v221 修复：导出 JSON 的正则统一转换后落盘。mvuRegex 内既有归一化条目也有内置注入条目，统一转换。
+        // ★3.0.13 修复（真实导出卡实证）：v221 转成的 snake_case + source/destination 是 TavernHelper
+        //   updateTavernRegexesWith 的入参类型（TavernRegex），不是 ST 角色卡里 extensions.regex_scripts 的结构。
+        //   ST 1.19.1 public/scripts/extensions/regex/engine.js 直接读 scriptName/findRegex/placement/markdownOnly/promptOnly：
+        //   导入后 placement/markdownOnly 全丢 → script.placement.includes 抛错、状态栏永不渲染。
+        //   正确的导出结构 = ST 原生 camelCase RegexScript（与正常卡「陈天爱」一致）。写入酒馆路径仍用 _convertRegexScript。
+        const exportedRegex = mvuRegex.map(function(r) { return _toStRegexScript(r); }).filter(Boolean);
         return {
           talkativeness: '0.5',
           fav: false,
@@ -32344,6 +32380,31 @@ async function clearSnapshotsAfter(msgIndex) {
           _recordSyntaxWarning(changeLog, name, 'findRegex 有捕获组，但 replaceString 没用 $1' + (rs.indexOf('getChatMessages') >= 0 ? '（而是在用 getChatMessages 读整条消息）' : '') + '——标签内正文应直接用 $1 渲染');
         } catch (_e) {}
       }
+      // ★3.0.13（真实会话实证）：AI 用 ::: upsert regex:[美化]MVU状态栏 交付了写死 defaultState 的静态面板，
+      //   没有任何读变量入口，写卡器照单全收 → 门禁"正则有变化"放行 → 最终卡的状态栏永远不显示变量。
+      //   规则：状态栏正则（名含 MVU状态栏，或渲染 StatusPlaceHolderImpl 的 markdownOnly 正则）的完整 HTML
+      //   必须至少含 1 个读变量特征，否则记 🚨 语法体检（界面步骤门禁硬失败），要求按标准 init 重写。
+      function _checkStatusBarMvu(changeLog, name, rx) {
+        try {
+          if (!rx || typeof rx !== 'object') return;
+          const nm = String(name || '');
+          const fr = String(rx.findRegex || '');
+          const isSb = nm.indexOf('MVU状态栏') >= 0 ||
+            (fr.indexOf('StatusPlaceHolder') >= 0 && !!rx.markdownOnly && !rx.promptOnly);
+          if (!isSb) return;
+          const rs = String(rx.replaceString || '');
+          if (!/<(!doctype|html|head|body)[\s>]/i.test(rs)) return;   // 非完整 HTML 文档（片段/配置）不检
+          const features = ['getAllVariables', 'getVariables', 'stat_data', 'populateCharacterData', 'Mvu.events', 'waitGlobalInitialized'];
+          const hit = features.filter(function(f) { return rs.indexOf(f) >= 0; });
+          if (hit.length === 0) {
+            _recordSyntaxWarning(changeLog, nm,
+              '状态栏 HTML 没有任何读变量入口（缺 getAllVariables/getVariables/stat_data/Mvu.events），上卡后不会显示变量——' +
+              '必须按标准写法重写：await waitGlobalInitialized(\'Mvu\'); populateCharacterData(); ' +
+              'eventOn(Mvu.events.VARIABLE_UPDATE_ENDED, (variables) => populateCharacterData(variables)); ' +
+              'populateCharacterData() 内用 getAllVariables() + _.get(all_variables,"stat_data.路径",默认值)；禁止写死默认数据');
+          }
+        } catch (_e) {}
+      }
       function applyRegexOp(op, cd, changeLog) {
         let _didModify = false;
         const regexName = op.key.replace(/^regex:\s*/i, '').trim();
@@ -32463,6 +32524,7 @@ async function clearSnapshotsAfter(msgIndex) {
             return _didModify;
           }
           _oldRx[_segField] = _segRes.content;
+          _checkStatusBarMvu(changeLog, regexName, _oldRx);
           _didModify = true;
           changeLog.updated++;
           return _didModify;
@@ -32535,6 +32597,7 @@ async function clearSnapshotsAfter(msgIndex) {
           }
           cd.extensions.regex_scripts[rFoundIdx] = _merged;
           _checkCaptureString(changeLog, regexName, _merged);
+          _checkStatusBarMvu(changeLog, regexName, _merged);
           _didModify = true;
           changeLog.updated++;
           // ★v197 观察策略：正则字段级编辑后登记观察（写即观察，同轮后续行级编辑放行）
@@ -32574,6 +32637,7 @@ async function clearSnapshotsAfter(msgIndex) {
           }
           cd.extensions.regex_scripts.push(_newRx);
           _checkCaptureString(changeLog, regexName, _newRx);
+          _checkStatusBarMvu(changeLog, regexName, _newRx);
           _didModify = true;
           changeLog.added++;
           // ★v197 观察策略：正则新建即观察（写即观察，同轮后续行级编辑放行）
@@ -33286,6 +33350,29 @@ async function clearSnapshotsAfter(msgIndex) {
       // ===== 兜底：从AI回复中提取状态栏HTML（当AI只输出```html而非JSON时）=====
       // 场景：用户让AI"改状态栏"，AI直接输出了```html代码块而非JSON的regex_scripts
       // 此时extractJSON提取不到，需要这个兜底机制把HTML保存到cardData.extensions.regex_scripts
+      // ★3.0.13 修复（真实会话实证）：自动提取器只看"散装"代码块，::: 操作块内的内容已由 applyOps 处理，
+      //   不得再被提取器二次扫到。实测：AI ::: delete [前端正文美化] 后，同消息 ::: upsert regex:[美化]MVU状态栏
+      //   块内的 ```html 被正文美化提取器再存一遍 → 删除永远不生效、最终卡仍带 [前端正文美化] 条目。
+      //   规则：从 "::: action key" 行开始跳过，直到单独一行的 ":::" 闭合（或下一个 "::: action" 开头）。
+      function _stripOpBlocksForExtract(aiText) {
+        if (!aiText) return '';
+        const lines = String(aiText).split(/\r?\n/);
+        const out = [];
+        let inBlock = false;
+        const openRe = /^[ \t]*:::\s*(?:upsert|update|delete|set|rename)\b/i;
+        const closeRe = /^[ \t]*:::\s*$/;
+        for (let i = 0; i < lines.length; i++) {
+          const ln = lines[i];
+          if (openRe.test(ln)) { inBlock = true; continue; }
+          if (inBlock) {
+            if (closeRe.test(ln)) { inBlock = false; continue; }
+            continue;   // 块内行一律丢弃
+          }
+          out.push(ln);
+        }
+        return out.join('\n');
+      }
+
       function tryExtractStatusBarHtml(aiText) {
         // 返回 { saved:boolean, reason:string, attempts:Array, suggestion:string }
         if (!aiText) return { saved: false, reason: 'NO_INPUT', attempts: [], suggestion: 'AI 未返回任何内容' };
@@ -33295,6 +33382,8 @@ async function clearSnapshotsAfter(msgIndex) {
           const _noThinking = String(aiText).replace(/<thinking>[\s\S]*?<\/thinking>/gi, '');
           if (_noThinking !== String(aiText)) aiText = _noThinking;
         }
+        // ★3.0.13：剥离 ::: 操作块（块内 HTML 归 applyOps 管，不二次提取）
+        aiText = _stripOpBlocksForExtract(aiText);
         // 匹配所有 ```html 代码块（[ \t]*\r?\n? 容错 ```html 后无换行的情况，不吃内容缩进）
         // ★v222 Fix-8 块级验证：正文/思考里出现的 "```html" 字样不是真实代码块——块内容必须
         //   以 HTML 文档特征开头才收下，否则跳过继续向后扫描，避免假块吞掉后面的真实 HTML 块
@@ -33758,6 +33847,9 @@ async function clearSnapshotsAfter(msgIndex) {
         // ★v222 Fix-8（同状态栏提取器）：先剥离 <thinking> XML 违禁包裹 + 块级验证
         let _aiSrc = String(aiText).replace(/<thinking>[\s\S]*?<\/thinking>/gi, '');
         aiText = _aiSrc;
+        // ★3.0.13：剥离 ::: 操作块（防止 delete 后同消息操作块内 HTML 被再存回正文美化）
+        aiText = _stripOpBlocksForExtract(aiText);
+        if (!aiText) return false;
         // 匹配所有 ```html 代码块
         const htmlBlocks = [];
         const htmlRe = /^[ \t]*`{3,}html[ \t]*\r?\n([\s\S]*?)\r?\n[ \t]*`{3,}[ \t]*$/gim;
@@ -33803,6 +33895,11 @@ async function clearSnapshotsAfter(msgIndex) {
             if (block.indexOf(mustHaveStructure[s]) >= 0) structCount++;
           }
           if (structCount < 2) continue;
+          // ★3.0.13 门控落地（上方注释早已声明"仅含正文美化特征才保存"，但代码里没有这行判断）：
+          //   实测一份没有任何 TavernHelper 特征的静态面板被当成"✅ 正文美化HTML已保存"，AI 以为第8条完成，
+          //   门禁也因"正则有变化"放行 → 最终卡 7/8 且多出正文美化资产。没有 getMessageData/extractContent/renderPage
+          //   的 HTML 一律不收，走下方"❌ 未识别"反馈让 AI 按正确模板重做。
+          if (!/(getMessageData|extractContent|renderPage)/i.test(block)) continue;
           // ★门控：仅含正文美化特征的HTML才保存为[界面]正文美化（extractContent/renderPage/
           //   getMessageData/<story>——标准正文美化模板必备函数，AI按模板生成必命中）
           //   ⚠️修复：此前"任何完整HTML文档都作为前端正则保存"→ AI回复中的无关HTML
@@ -35702,7 +35799,14 @@ async function clearSnapshotsAfter(msgIndex) {
           // —— 步骤语义分类 ——
           // ★实测修复（聊天记录实证）：isEntryStep 去掉「开场白」——开场白的合法产物是 ::: set first_mes
           //   （顶层字段操作），不是世界书条目；旧关键词表导致"写开场白"步骤被要求"必须有条目变化"
-          const isEntryStep = /条目|角色|NPC|设定|人物|地点|势力|事件|世界书|世界观/.test(desc) && !/开场白|first_mes|greeting/i.test(desc);
+          // ★3.0.13 修复（真实会话实证）：顶层字段步骤"写入角色基础档案（`name`、`description`、`personality`、`scenario`）"
+          //   含"角色"→ 被当成条目步骤 → ::: set name/scenario 100% 合法却连续 3 轮判"没有任何条目变化"、
+          //   names 断言又把字段名当条目名去找 → 3 连败自动跳过。与开场白/mes_example 同款豁免：
+          //   desc 含顶层字段名（反引号或裸写 + 分隔符）且不含"条目" → 字段步骤，不做条目变化/count/names 断言
+          //   （field 断言照常校验）。
+          const isTopFieldStep = !/条目/.test(desc) &&
+            /`?(?:name|description|personality|scenario|creator_notes|creatorcomment|system_prompt|first_mes|mes_example|alternate_greetings)`?[ \t]*(?:[、,，)）]|$)/i.test(desc);
+          const isEntryStep = !isTopFieldStep && /条目|角色|NPC|设定|人物|地点|势力|事件|世界书|世界观/.test(desc) && !/开场白|first_mes|greeting/i.test(desc);
           const isGreetingStep = /开场白|first_mes|greeting|问候/i.test(desc);
           // ★v215 修复（聊天记录实证）：mes_example 顶层字段步骤豁免——
           //   "写 mes_example 对话示例（沈芷、苏晚、白婳、江若雪、林可可各一段）"里的角色名
@@ -35766,6 +35870,8 @@ async function clearSnapshotsAfter(msgIndex) {
             // ★v215 修复：mes_example 顶层字段步骤豁免 count/names 断言——角色名是 mes_example
             //   内容而非世界书条目名，断言只在条目 comment 里找 → 永远判缺 → 3连败自动跳过。
             if ((a.type === 'count' || a.type === 'names') && isMesExampleStep && !/条目/.test(desc)) return false;
+            // ★3.0.13：顶层字段步骤同款豁免（"写入角色基础档案（name、description…）"里的字段名不是条目名）
+            if ((a.type === 'count' || a.type === 'names') && isTopFieldStep) return false;
             return true;
           });
           _asserts.forEach(function(a) {
@@ -35804,7 +35910,10 @@ async function clearSnapshotsAfter(msgIndex) {
                 }
                 return false;
               };
+              const _TOP_FIELD_NAME_RE = /^(?:name|description|personality|scenario|creator_notes|creatorcomment|system_prompt|first_mes|mes_example|alternate_greetings)$/i;
               const _lost = a.list.filter(function(n) {
+                // ★3.0.13：期望词本身是顶层字段名（name/scenario…）→ 不是条目名，不参与条目名单校验
+                if (_TOP_FIELD_NAME_RE.test(String(n).trim())) return false;
                 return !_pool.some(function(e) {
                   const _c = String(e.comment || '');
                   const _body = String(e.content || '');
@@ -35817,7 +35926,12 @@ async function clearSnapshotsAfter(msgIndex) {
               if (_lost.length === 1 && a.list.length >= 2) {
                 warns.push('步骤要求覆盖「' + a.list.join('」「') + '」，未显式命中「' + _lost[0] + '」——若正文已有等价描述（不同措辞）可忽略本提示');
               } else if (_lost.length) {
-                missing.push('本步要求生成「' + a.list.join('」「') + '」，实际缺少：' + _lost.join('、') + '——缺哪条补哪条');
+                // ★3.0.13（真实会话实证）：旧指令"缺哪条补哪条"让 AI 在已有同主题条目时新建重复条目
+                //   （<自定义条目>灰烬港与锈水街 vs 地理：灰烬港与锈水街，内容重复）。补上改名优先的指令。
+                const _dupHint = newEntries.length + changedEntries.length > 0
+                  ? '；⚠️卡片已有同主题条目时禁止新建重复条目——用 ::: rename 原条目名 → 期望名 对齐，或在 ::: upsert 里沿用原 comment 改名'
+                  : '';
+                missing.push('本步要求生成「' + a.list.join('」「') + '」，实际缺少：' + _lost.join('、') + '——缺哪条补哪条' + _dupHint);
               }
             } else if (a.type === 'field') {
               const _fv = String(cardData[a.field] || '');
@@ -37055,16 +37169,18 @@ async function clearSnapshotsAfter(msgIndex) {
           // ★修复：剥离 <#escape-ejs>...</#escape-ejs> 包裹块后再做 HTML 特征检测——
           //   AI 常把 EJS 代码块用 ```html 包裹（尤其外层套 <#escape-ejs>），这是 EJS 而非 HTML 界面
           const _respForHtmlCheck = String(aiResponse || '').replace(/<#escape-ejs>[\s\S]*?<#\/escape-ejs>/gi, '');
+          // ★3.0.13：操作块内的 HTML 已由 applyOps 落盘，不算"未识别"——同样剥离后再检测
+          const _respForHtmlCheckNoOps = _stripOpBlocksForExtract(_respForHtmlCheck);
           if (_htmlSavedCount === 0) {
-            const _hasFence = /```/.test(_respForHtmlCheck);
-            const _fenceLooksHtml = /```html|<!doctype|<html/i.test(_respForHtmlCheck);
+            const _hasFence = /```/.test(_respForHtmlCheckNoOps);
+            const _fenceLooksHtml = /```html|<!doctype|<html/i.test(_respForHtmlCheckNoOps);
             if (_hasFence && _fenceLooksHtml) {
-              _execNotes.push('❌ 回复中有HTML代码块但未识别为状态栏/前端界面（未保存）——请检查是否符合模板结构（getMessageData/parseData或populateCharacterData特征）');
+              _execNotes.push('❌ 回复中有HTML代码块但未识别为状态栏/前端界面（未保存）——状态栏必须含读变量入口：init 写 await waitGlobalInitialized(\'Mvu\'); populateCharacterData(); eventOn(Mvu.events.VARIABLE_UPDATE_ENDED, …)，populateCharacterData() 内用 getAllVariables() + _.get(all_variables,"stat_data.路径",默认值)；正文美化必须含 getMessageData()+extractContent()；静态演示面板不收');
               showToast('⚠️ AI回复中有HTML代码块，但未识别为状态栏/前端界面（未保存）。\n详情见浏览器Console的 [statusbar] / [frontend] 日志', 'warning', 7000);
             }
           }
           // 关键失败（HTML未保存）已经在 _execNotes 里，再加一次阻塞性 toast 保证用户不会漏看
-          if (_htmlSavedCount === 0 && /```html|<!doctype|<html/i.test(_respForHtmlCheck)) {
+          if (_htmlSavedCount === 0 && /```html|<!doctype|<html/i.test(_respForHtmlCheckNoOps)) {
             const _hint = _execNotes.filter(function(n) { return /^❌/.test(String(n)); })[0] || '';
             try {
               showToast('❌ AI 输出了 HTML，但未通过写卡器识别，尚未保存到卡片\n' + (_hint ? '原因：' + _hint.slice(0, 80) : ''), 'error', 9000);
