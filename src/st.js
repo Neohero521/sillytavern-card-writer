@@ -47,6 +47,23 @@ export function getHeaders() {
   return { 'Content-Type': 'application/json' };
 }
 
+/**
+ * 酒馆有些 POST 接口成功时只回纯文本 OK，不能直接 JSON.parse。
+ * 这里优先按 JSON 解析，失败时把纯文本包成 { ok:true, text }，避免把成功误判成失败。
+ */
+export function parseResponseText(text, url) {
+  const raw = String(text == null ? '' : text).trim();
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw);
+  } catch (_) {
+    if (/^(ok|success|true)$/i.test(raw)) return { ok: true, text: raw };
+    // 非 JSON 的普通文本也按成功返回，只留原文给调用方判断；不要 throw。
+    console.debug('[写卡器] 接口返回非 JSON 文本', url || '', raw.slice(0, 120));
+    return { ok: true, text: raw };
+  }
+}
+
 export async function postJson(url, body) {
   const res = await fetch(url, {
     method: 'POST',
@@ -55,14 +72,14 @@ export async function postJson(url, body) {
   });
   const text = await res.text();
   if (!res.ok) throw new Error(url + ' ' + res.status + ' ' + String(text || '').slice(0, 160));
-  return text ? JSON.parse(text) : null;
+  return parseResponseText(text, url);
 }
 
 export async function getJson(url) {
   const res = await fetch(url, { method: 'GET', headers: getHeaders() });
   const text = await res.text();
   if (!res.ok) throw new Error(url + ' ' + res.status + ' ' + String(text || '').slice(0, 160));
-  return text ? JSON.parse(text) : null;
+  return parseResponseText(text, url);
 }
 
 export function saveSettings() {
