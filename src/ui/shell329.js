@@ -3,7 +3,7 @@
  * - DOM/CSS 直接沿用 329.59 的 .app / topbar / main / chat-panel / composer / preview-panel
  * - 内部仍接本仓库的真 Agent 状态与回调，不复制原脚本的旧存储逻辑
  */
-import { escapeHtml } from '../st.js';
+import { escapeHtml, estimateTokens } from '../st.js';
 import { icon } from './icons.js';
 import { FLOAT_ICON_URL } from '../float-icon.js';
 import { parseOps, splitOps } from '../ops.js';
@@ -1395,16 +1395,44 @@ export function createShell(opts) {
     h += pvSection('target', '场景', draft.scenario, draft.scenario ? String(draft.scenario).length + '字' : '');
 
     const mods = [
-      ['book', '条目'], ['lock', '常驻'], ['bolt', '触发'],
-      ['layers', '分组'], ['key', '触发词'], ['document', '内容'],
+      ['book', '条目', world.length > 0],
+      ['lock', '常驻', world.some((w) => w.constant)],
+      ['bolt', '触发', world.some((w) => !w.constant && w.enabled !== false)],
+      ['layers', '分组', world.some((w) => w.extensions && w.extensions.group)],
+      ['key', '触发词', world.some((w) => Array.isArray(w.keys) && w.keys.length)],
+      ['document', '内容', world.some((w) => String(w.content || '').trim())],
     ];
-    const modH = mods.map(([ic, txt]) => '<div class="module-item todo" title="' + txt + '">' + icon(ic, 11) + ' ' + txt + '</div>').join('');
-    h += pvRaw('layers', '世界书条目状态', '0/6 达标', '<div class="module-progress">' + modH + '</div>', 'empty');
+    const modDone = mods.filter((m) => m[2]).length;
+    const modH = mods.map(([ic, txt, done]) => '<div class="module-item ' + (done ? 'done' : 'todo') + '" title="' + txt + '">' + icon(ic, 11) + ' ' + txt + '</div>').join('');
+    h += pvRaw('layers', '世界书条目状态', modDone + '/6 达标', '<div class="module-progress">' + modH + '</div>', modDone ? 'full' : 'empty');
 
     const bookName = draft.name ? String(draft.name) + ' · 世界设定集' : '世界设定集';
     if (world.length) {
-      const list = world.map((w) => '<details class="pv-entry"><summary><span>' + escapeHtml(w.comment || w.name || '条目') + '</span><span class="sec-right">~' + String(w.content || '').length + '字</span></summary><div class="pv-entry-body"><div class="pv-entry-content">' + escapeHtml(String(w.content || '')) + '</div></div></details>').join('');
-      h += pvRaw('book', bookName, world.length + '条', '<div class="pv-entry-list">' + list + '</div>', 'full');
+      const groups = Array.from(new Set(world.map((w) => (w.extensions && w.extensions.group) || '').filter(Boolean)));
+      let bar = '<div class="pv-filter-bar">' +
+        '<input type="search" class="pv-f-search" placeholder="搜索条目名 / 内容…" aria-label="搜索世界书条目">' +
+        '<select class="pv-f-kind" aria-label="按启用方式筛选"><option value="all">全部</option><option value="constant">常驻</option><option value="triggered">关键词触发</option><option value="off">已禁用</option></select>' +
+        '<select class="pv-f-group" aria-label="按分组筛选"' + (groups.length ? '' : ' disabled') + '><option value="">全部分组</option>' + groups.map((g) => '<option value="' + escapeHtml(g) + '">' + escapeHtml(g) + '</option>').join('') + '</select>' +
+        '<select class="pv-f-sort" aria-label="条目排序（对齐SillyTavern世界书）"><option>ST优先级</option><option>添加顺序</option><option>标题A-Z</option><option>标题Z-A</option><option>Token↘</option><option>Token↗</option><option>Order↘</option><option>Order↗</option></select>' +
+        '<button type="button" class="pv-f-batch">批量操作</button></div>';
+      let tokTotal = 0;
+      const list = world.map((w) => {
+        const content = String(w.content || '');
+        tokTotal += estimateTokens(content);
+        const label = w.comment || w.name || '条目';
+        const constTag = w.constant ? '<span class="pv-tag ok">常驻</span>' : '<span class="pv-tag">触发</span>';
+        const posTag = '<span class="pv-tag">P' + (w.position == null ? '-' : w.position) + '</span>';
+        const depTag = w.depth != null ? '<span class="pv-tag">D' + w.depth + '</span>' : '';
+        const grp = (w.extensions && w.extensions.group) || '';
+        const grpTag = grp ? '<span class="pv-tag grp">' + escapeHtml(grp) + '</span>' : '';
+        const offTag = w.enabled === false ? '<span class="pv-tag off">禁用</span>' : '';
+        return '<details class="pv-entry" data-pv-comment="' + escapeHtml(label) + '"><summary>' +
+          '<span class="pv-entry-summary-main">' + escapeHtml(label) + '</span>' +
+          '<span class="pv-entry-summary-tags"><span class="sec-right" style="margin-right:0">~' + estimateTokens(content) + 'T ' + constTag + posTag + depTag + grpTag + offTag + '</span>' +
+          '<button type="button" class="pv-entry-del" title="删除该条目">🗑</button></span></summary>' +
+          '<div class="pv-entry-body"><div class="pv-entry-content pv-editable">' + escapeHtml(content) + '</div></div></details>';
+      }).join('');
+      h += pvRaw('book', bookName, world.length + '条 · ~' + tokTotal + 'T', bar + '<div class="pv-entry-list">' + list + '</div>', 'full');
     } else {
       h += pvRaw('book', bookName, '', '<div class="pv-empty">待生成...</div>', 'empty');
     }
@@ -1417,7 +1445,7 @@ export function createShell(opts) {
       const raw = (draft.personality ? String(draft.personality) + ' ' : '') + String(draft.description || '');
       autoId = raw.substring(0, 50) + (raw.length > 50 ? '...' : '');
     }
-    h += pvSection('bolt', '身份定位（自动提取）', autoId, autoId ? '~' + autoId.length + '字 · 自动提取' : '');
+    h += pvSection('bolt', '身份定位（自动提取）', autoId || '(从 personality/description 自动生成，无需手动写 system_prompt)', autoId ? '~' + autoId.length + '字 · 自动提取' : '');
 
     const alt = Array.isArray(draft.alternate_greetings) ? draft.alternate_greetings.filter((g) => typeof g === 'string' && g.trim()) : [];
     const hasFirst = !!(draft.first_mes && String(draft.first_mes).trim());
