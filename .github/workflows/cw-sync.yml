@@ -1,6 +1,9 @@
 name: cw-sync
 
 on:
+  push:
+    paths:
+      - '.github/workflows/cw-sync.yml'
   workflow_dispatch:
 
 permissions:
