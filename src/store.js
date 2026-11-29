@@ -22,6 +22,7 @@ export const DEFAULT_SETTINGS = {
   float: { x: null, y: null },
   floatIcon: '',
   floatSize: 64,
+  floatHidden: false,
 };
 
 let dbPromise = null;

@@ -27,8 +27,11 @@ export function createShell(opts) {
     root.innerHTML = [
       '<div class="cw-float" id="cw-float" title="我的写卡器（单击打开）"><span class="cw-float-halo"></span><img class="cw-float-img" alt="写卡器" src="' + FLOAT_ICON_URL + '" draggable="false"><span class="cw-float-label">写卡器</span></div>',
       '<div class="cw-float-menu" id="cw-float-menu" hidden>',
+      '  <button data-act="floatMenuSlots">存档列表</button>',
+      '  <button data-act="floatMenuNew">新卡创作</button>',
       '  <button data-act="floatIconUpload">上传图标</button>',
       '  <button data-act="floatIconReset">恢复默认</button>',
+      '  <button data-act="floatMenuHide">隐藏图标</button>',
       '</div>',
       '<input id="cw-float-icon-file" type="file" accept="image/*" hidden>',
       '<div class="cw-panel" id="cw-panel" hidden>',
@@ -153,6 +156,21 @@ export function createShell(opts) {
         hideFloatMenu();
         const inp = root.querySelector('#cw-float-icon-file');
         if (inp) inp.click();
+      }
+      if (act === 'floatMenuSlots') { hideFloatMenu(); toggleSlots(); }
+      if (act === 'floatMenuNew') { hideFloatMenu(); opts.onReset(); }
+      if (act === 'floatMenuHide') {
+        hideFloatMenu();
+        settings.floatHidden = true;
+        const el = root.querySelector('#cw-float');
+        if (el) el.hidden = true;
+        opts.onSettingsChange({ floatHidden: true });
+      }
+      if (act === 'floatShow') {
+        settings.floatHidden = false;
+        const el = root.querySelector('#cw-float');
+        if (el) el.hidden = false;
+        opts.onSettingsChange({ floatHidden: false });
       }
       if (act === 'floatIconReset') {
         hideFloatMenu();
@@ -326,6 +344,7 @@ export function createShell(opts) {
 
     applyFloatSize(el);
     applyFloatIcon();
+    el.hidden = !!settings.floatHidden;
     const pos = settings.float || {};
     if (typeof pos.x === 'number' && typeof pos.y === 'number') {
       el.style.left = pos.x + 'px';
@@ -504,7 +523,7 @@ export function createShell(opts) {
       '<label class="cw-settings-row">目标世界书（留空按卡名新建）',
       '  <input type="text" data-set="bookName" value="' + String(settings.bookName || '') + '">',
       '</label>',
-      '<div class="cw-settings-row cw-float-row"><span>悬浮图标</span><span class="cw-float-row-btns"><button class="cw-btn" data-act="floatIconUpload">上传</button><button class="cw-btn" data-act="floatIconReset">默认</button></span></div>',
+      '<div class="cw-settings-row cw-float-row"><span>悬浮图标</span><span class="cw-float-row-btns"><button class="cw-btn" data-act="floatIconUpload">上传</button><button class="cw-btn" data-act="floatIconReset">默认</button><button class="cw-btn" data-act="floatShow">显示</button></span></div>',
       '<div class="cw-settings-hint">世界书走 /api/worldinfo/edit；正则默认写角色扩展 regex_scripts（不污染全局）；脚本进酒馆助手脚本库（没装则留草稿）；建卡走 /api/characters/create 并自动刷新角色列表。</div>',
     ].join('');
   }
