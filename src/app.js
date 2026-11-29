@@ -67,7 +67,7 @@ export async function boot({ base, version }) {
 
   async function refreshSlots() {
     try { slots = await listSessions(); } catch (_) { /* 忽略 */ }
-    if (app.ui) app.ui.renderSessions({ sessions: slots, currentId: app.session.id });
+    if (app.ui) app.ui.renderSessions({ sessions: slots, currentId: app.session.id, current: app.session });
   }
 
   let resourceDetails = null;
