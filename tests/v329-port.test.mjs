@@ -17,6 +17,10 @@ assert.match(index, /src\/compat\/tavern-helper\.js/, '入口应先装宿主兼�
 assert.match(index, /src\/v329\/cardwriter\.js/, '入口应加载原脚本');
 assert.match(v329, /固定脚本受保护|拦截固定脚本修改/, '固定 MVU 脚本保护应存在');
 assert.match(v329, /_version:/, '行级编辑应保留版本 CAS');
+assert.match(v329, /_parseEditSpec\(_newSeg\)/, 'append 应兼容原版 replace: 语法');
+assert.match(v329, /_tavernPersistPrimaryWorld/, '首存应直接写 data.extensions.world');
+assert.match(v329, /merge-attributes/, '首存绑定应走 merge-attributes');
+assert.doesNotMatch(v329, /await st\.selectCharacterById/, '写入流程不应打开新卡聊天');
 assert.match(v329, /_action:\s*read/, '应支持原版 read 协议');
 assert.match(v329, /getContext\(\)/, '应通过 getContext 兼容新版酒馆');
 assert.match(manifest.version, /^3\./);

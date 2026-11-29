@@ -20615,36 +20615,69 @@ function buildPrompt(cardData, cardGenerated, messages, agentDirective) {
   // 根因：步骤2仅写了 character.data.world 字段（v3 规范数据），但并未通过酒馆助手 API
   // 真正激活角色卡与世界书的关联，导致世界书虽已生成却"不关联到角色卡"。
   // 此函数在切换到角色卡后调用，把 worldbookName 设为主世界书，并保留原有 additional 世界书。
-  async function _tavernBindWorldbookToChar(worldbookName) {
-    const getCharWorldbookNames = _tavernFn('getCharWorldbookNames');
-    const rebindCharWorldbooks = _tavernFn('rebindCharWorldbooks');
-    if (!rebindCharWorldbooks) {
-      console.warn('[worldbook] 酒馆不支持 rebindCharWorldbooks API，跳过角色卡世界书绑定');
-      return;
+  // ★3.0.9：直接通过酒馆 REST 写入角色卡的 data.extensions.world。
+  //   新建卡没有聊天文件时，selectCharacterById / rebindCharWorldbooks('current') 会卡住或 500，
+  //   导致步骤7永远到不了、首存卡世界书不绑定。这里不依赖“当前角色”，按角色名找到 avatar 后
+  //   用 /api/characters/merge-attributes 精确合并，属于“真实写入酒馆”这一层，不改原版资产逻辑。
+  async function _tavernPersistPrimaryWorld(charName, worldbookName) {
+    const st = _tavern();
+    const chars = (st && Array.isArray(st.characters)) ? st.characters : [];
+    let target = null;
+    for (let i = 0; i < chars.length; i++) {
+      if (chars[i] && chars[i].name === charName) { target = chars[i]; break; }
     }
-    // 读取当前角色卡已绑定的世界书，保留 additional，仅替换 primary
-    const primary = worldbookName;
-    const additional = [];
-    if (getCharWorldbookNames) {
-      try {
-        const cur = getCharWorldbookNames('current');
-        if (cur) {
-          // 把旧的主世界书降级为 additional（避免丢失之前已绑定的世界书），去重
-          if (cur.primary && cur.primary !== worldbookName && additional.indexOf(cur.primary) < 0) {
-            additional.push(cur.primary);
-          }
-          if (Array.isArray(cur.additional)) {
-            cur.additional.forEach(function(n) {
-              if (n && n !== worldbookName && additional.indexOf(n) < 0) additional.push(n);
-            });
-          }
-        }
-      } catch (_e) {}
-    }
-    await rebindCharWorldbooks('current', {
-      primary: primary,
-      additional: additional
+    if (!target) throw new Error('找不到要绑定世界书的角色卡：' + charName);
+    if (!target.avatar) throw new Error('角色卡缺少 avatar 文件名，无法写入世界书绑定：' + charName);
+    const getHeaders = _tavernFn('getRequestHeaders');
+    const headers = getHeaders ? getHeaders() : { 'Content-Type': 'application/json' };
+    let url = '/api/characters/merge-attributes';
+    try {
+      const origin = (window.parent && window.parent.location) ? window.parent.location.origin : '';
+      if (origin && origin !== 'null' && /^https?:/.test(origin)) url = origin + url;
+    } catch (_eOrigin) {}
+    const resp = await fetch(url, {
+      method: 'POST',
+      headers: headers,
+      body: JSON.stringify({
+        avatar: target.avatar,
+        data: { extensions: { world: worldbookName } }
+      })
     });
+    if (!resp.ok) {
+      let txt = '';
+      try { txt = await resp.text(); } catch (_eText) {}
+      throw new Error('写入角色卡世界书绑定失败 (HTTP ' + resp.status + '): ' + (txt || resp.statusText));
+    }
+    // 同步内存对象，避免页面未刷新时 UI 读到的还是旧值
+    if (!target.data) target.data = {};
+    if (!target.data.extensions) target.data.extensions = {};
+    target.data.extensions.world = worldbookName;
+  }
+
+  // ===== 修复Bug5：将世界书绑定到当前角色卡 =====
+  // ★3.0.9 起不再把“首存绑定”押在切换角色+rebind 上（新卡无聊天会卡死），
+  //   先按角色名直接写 data.extensions.world，成功后再尝试对 current 做 rebind（仅当前已是目标时）。
+  async function _tavernBindWorldbookToChar(worldbookName, charName) {
+    const targetName = charName || (_tavernFn('getCurrentCharacterName') && _tavernFn('getCurrentCharacterName')()) || '';
+    if (!targetName) throw new Error('无法确定要绑定世界书的角色卡');
+    await _tavernPersistPrimaryWorld(targetName, worldbookName);
+    // 会话内同步：只有 current 已经是目标卡时才 rebind，避免对非当前卡报错或卡住
+    try {
+      const getCurrentName = _tavernFn('getCurrentCharacterName');
+      const getCharWorldbookNames = _tavernFn('getCharWorldbookNames');
+      const rebindCharWorldbooks = _tavernFn('rebindCharWorldbooks');
+      if (rebindCharWorldbooks && getCurrentName && getCharWorldbookNames && String(getCurrentName() || '') === targetName) {
+        const cur = getCharWorldbookNames('current') || {};
+        const additional = [];
+        if (cur.primary && cur.primary !== worldbookName) additional.push(cur.primary);
+        if (Array.isArray(cur.additional)) {
+          cur.additional.forEach(function(n) { if (n && n !== worldbookName && additional.indexOf(n) < 0) additional.push(n); });
+        }
+        await rebindCharWorldbooks('current', { primary: worldbookName, additional: additional });
+      }
+    } catch (e) {
+      console.warn('[worldbook] 会话内 rebind 跳过（已直接写入角色卡）：', e && e.message);
+    }
   }
 
   // 切换到角色卡（Lr）
@@ -20666,11 +20699,10 @@ function buildPrompt(cardData, cardGenerated, messages, agentDirective) {
       });
     }
     if (idx < 0) throw new Error('已完成写入，但无法在角色列表中找到：' + validated);
-    if (typeof st.selectCharacterById === 'function') {
-      await st.selectCharacterById(idx, {
-        switchMenu: true
-      });
-    }
+    // ★3.0.10 修复：写入流程不需要打开角色聊天。新建卡还没有聊天文件时，
+    //   selectCharacterById 无论 switchMenu:true/false 都会尝试加载聊天并 500，
+    //   且返回的 Promise 可能永远不 resolve，saveCharacter 卡在步骤6，步骤7 绑定整段被跳过。
+    //   这里只确认角色存在；真正的世界书绑定已在步骤7 按角色名直接写入 data.extensions.world。
   }
 
   // ===== 生成完整角色卡 =====
@@ -32079,10 +32111,20 @@ async function clearSnapshotsAfter(msgIndex) {
           const appendMode = /^_action:\s*append\b/m.test(_opContent);
           if (appendMode) {
             // ★v187.7 自动剥离元数据行：_action: 和 _field: 都剥离
-            const _newSeg = String(op.content || '')
+            let _newSeg = String(op.content || '')
               .replace(/^_action:\s*append\s*[\r\n]+/gm, '')
               .replace(/^_field:\s*[a-zA-Z_]+\s*[\r\n]+/gm, '')
               .trim();
+            // ★3.0.4 修复：原版提示词要求 append 用 `replace:`，但执行分支此前只认裸正文，
+            //   会把 `replace:` 这行原样追加进脚本。这里按结构化编辑块再解析一次，
+            //   兼容 `replace: 文本` / `replace: |-` 多行块；裸正文行为保持不变。
+            try {
+              const _appSpec = _parseEditSpec(_newSeg);
+              if (_appSpec && _appSpec._hasReplace) {
+                const _appEdit = _applyStructuredEdit('', 'append', _appSpec);
+                if (_appEdit && _appEdit.ok) _newSeg = _appEdit.content;
+              }
+            } catch (_appSpecErr) {}
             const _oldScApp = String(scripts[sFoundIdx].content || '');
             // ★v190 edit-lint-rollback：追加段把语法从好改坏 → 回滚不落盘（附脚本末尾原文供对照）
             const _oldAppLines = _oldScApp.split(/\r?\n/);
@@ -40427,7 +40469,7 @@ async function clearSnapshotsAfter(msgIndex) {
           _step = '步骤7 绑定世界书到角色卡';
           if (entries.length > 0) {
             try {
-              await _tavernBindWorldbookToChar(worldbookName);
+              await _tavernBindWorldbookToChar(worldbookName, cardData.name);
             } catch (_be) {
               console.warn('[我的写卡器] 世界书关联角色卡失败:', _be && _be.message);
               _saveWarnings.push('世界书绑定：' + (_be && _be.message || '失败'));

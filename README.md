@@ -2,14 +2,17 @@
 
 写在酒馆里的 AI 写卡 Agent：一句需求进去，角色卡字段、世界书条目、正则、脚本各自落到酒馆真正的位置。
 
-> 版本 **3.0.3**：写卡器 329.59 原脚本在酒馆扩展里恢复成原版完整 Agent。UI、存档、悬浮图标、生成循环、行级编辑语义全部照原版；只修了“真实写入酒馆”这一层。
+> 版本 **3.0.10**：写卡器 329.59 原脚本在酒馆扩展里恢复成原版完整 Agent。UI、存档、悬浮图标、生成循环、行级编辑语义全部照原版；只修了“真实写入酒馆”这一层。
+>
+> 3.0.10 修掉新建卡首次写入的世界书绑定：新卡尚无聊天文件时不再走 `selectCharacterById`（会 500/卡死），改为按角色名直接 `merge-attributes` 写入 `data.extensions.world`；首存即绑定，不再需要第二次保存。
 
-## v3.0.3：原版 Agent 恢复 + 真实酒馆写入
+## v3.0.10：原版 Agent 恢复 + 真实酒馆写入
 
 - `src/v329/cardwriter.js` 保留 329.59 原脚本正文，六个资产函数（脚本 / 正则 / 世界书条目 / 删除 / 字段 / 重命名）逐字恢复原版逻辑，不再经过简化桥接。
 - Agent 编辑能力与原版一致：`_action: read/search/replace/delete/insert/insert_before/append`，用 `find:` 逐字原文 + `replace:` 在单个文件任意位置改；保留 `_version` 版本 CAS、语法体检、编辑回显、回滚与观察账本。原版已停用行号替换，行号仅用于阅读。
 - 唯一运行时补丁是 `_tavern()`：SillyTavern 1.19 把 `characters/getCharacters/unshallowCharacter/loadWorldInfo` 放在 `getContext()` 里，原版直读 `SillyTavern.characters` 会失败；改为先查全局再委托 `getContext()`，不改 `saveCharacter` 业务。
 - 真实写入已修复：新建角色卡、世界书、条目、脚本、正则均可落盘；世界书会绑定到角色卡 `data.extensions.world`。
+- 3.0.10 首存绑定：写入流程不再调用 `selectCharacterById` 打开新卡聊天（无聊天文件会 500 且 Promise 可能不 resolve），改为按角色名直接 `POST /api/characters/merge-attributes` 写 `data.extensions.world`；首存即绑定。
 - `src/bridge.js` 已删除；`index.js` 只加载兼容层和原脚本。
 
 ## v2.18.0：329.59 前端复刻 + 真 Agent 写卡
