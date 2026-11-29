@@ -7,7 +7,7 @@ import {
   MVU_ENTRY_META, initVarContent, updateRuleContent, varListContent,
   varOutputFormatContent, varOutputEmphasisContent, statusPlaceholderContent,
   fixedRegexes, guessCharNames, defaultStatusBarHtml,
-  MVU_SCHEMA_SCRIPT_NAME, MVU_SCHEMA_SCRIPT_ID, buildMvuSchemaScript,
+  MVU_SCHEMA_SCRIPT_NAME, MVU_SCHEMA_SCRIPT_ID, buildMvuSchemaScript, charNamesFromInitVar,
   MVU_RUNTIME_SCRIPT_NAME, MVU_RUNTIME_SCRIPT_ID, MVU_RUNTIME_BUNDLE, MVU_RUNTIME_BUTTON,
 } from './mvu.js';
 
@@ -1531,15 +1531,7 @@ export { resolveBookName };
 
 export async function ensureMvuAssets(state) {
   if (!Array.isArray(state.scripts)) state.scripts = [];
-  const names = guessCharNames(state);
-  const entries = [
-    ['[InitVar]初始变量', initVarContent(names)],
-    ['[mvu_update]变量更新规则', updateRuleContent(names)],
-    ['变量列表', varListContent()],
-    ['[mvu_update]变量输出格式', varOutputFormatContent()],
-    ['[mvu_update]变量输出格式强调', varOutputEmphasisContent()],
-    ['<状态栏>占位符提醒', statusPlaceholderContent()],
-  ];
+  const fallbackNames = guessCharNames(state);
 
   const book = resolveBookName(state);
   // 固定住世界书名：先点 MVU、后建卡时，卡仍绑到同一本世界书，不会“条目凭空消失”
@@ -1552,6 +1544,20 @@ export async function ensureMvuAssets(state) {
     const e = data.entries[k] || {};
     existing[String(e.comment || '').trim()] = e;
   });
+
+  // 原版双引擎：AI 只写 [InitVar]，其余条目和 zod 脚本都从它本地派生。
+  const existingInit = existing['[InitVar]初始变量'] && String(existing['[InitVar]初始变量'].content || '').trim();
+  const initContent = existingInit || initVarContent(fallbackNames);
+  const derivedNames = charNamesFromInitVar(initContent);
+  const names = derivedNames.length ? derivedNames : fallbackNames;
+  const entries = [
+    ['[InitVar]初始变量', initContent],
+    ['[mvu_update]变量更新规则', updateRuleContent(names)],
+    ['变量列表', varListContent()],
+    ['[mvu_update]变量输出格式', varOutputFormatContent()],
+    ['[mvu_update]变量输出格式强调', varOutputEmphasisContent()],
+    ['<状态栏>占位符提醒', statusPlaceholderContent()],
+  ];
 
   const undos = [];
   const created = [];
@@ -1601,7 +1607,7 @@ export async function ensureMvuAssets(state) {
   if (!hasSchema) {
     const r = await upsertScript(state, {
       action: 'upsert', kind: 'script', name: MVU_SCHEMA_SCRIPT_NAME,
-      fields: { content: buildMvuSchemaScript(names), id: MVU_SCHEMA_SCRIPT_ID, info: '自动生成的 MVU 变量结构脚本。' },
+      fields: { content: buildMvuSchemaScript(initContent, names), id: MVU_SCHEMA_SCRIPT_ID, info: '按 [InitVar] 初始变量自动派生的 MVU 变量结构脚本。' },
     });
     created.push(MVU_SCHEMA_SCRIPT_NAME);
     undos.push(r.undo);

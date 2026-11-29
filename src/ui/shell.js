@@ -881,18 +881,17 @@ export function createShell(opts) {
   function ensureSlPage() {
     if (!slPage) {
       slPage = document.createElement('div');
-      slPage.className = 'cw-root cw-sl-page';
+      slPage.className = 'cw-sl-page';
       slPage.id = 'cw-sl-page';
       slPage.hidden = true;
       slPage.innerHTML = '<div class="cw-sl-wrap"><div class="cw-sl-list" id="cw-sl-list"></div></div>';
       bindSlPage();
     }
-    // 挂在 body 上时自己也要带 .cw-root，列表内部所有 .cw-root 选择器才会生效
-    slPage.classList.add('cw-root');
-    // 列表页直接挂 body，避免酒馆里任何父级 transform/层叠上下文把它压住
-    if (slPage.parentNode !== document.body) document.body.appendChild(slPage);
-    // 即使样式表被酒馆缓存成旧版，也保证列表页一定能盖在最上层显示
-    slPage.style.cssText = 'position:fixed;left:0;top:0;right:0;bottom:0;width:100vw;height:100vh;height:100dvh;z-index:2147482400;background:#141518;display:none;flex-direction:column;pointer-events:auto;';
+    // 原版 .szxq-sl-page 就在写卡器自己的 .app 里；这里同样放回写卡器面板，
+    // 不再挂到酒馆 body 上，避免看起来像另一个页面。
+    if (panel && slPage.parentNode !== panel) panel.appendChild(slPage);
+    // 面板本身是 fixed，列表 absolute 铺满面板即可；不依赖酒馆 html 的 transform 高度
+    slPage.style.cssText = 'position:absolute;left:0;top:0;right:0;bottom:0;width:100%;height:100%;z-index:90;background:#141518;display:none;flex-direction:column;pointer-events:auto;border-radius:inherit;';
     slListEl = slPage.querySelector('#cw-sl-list');
   }
 
@@ -901,11 +900,11 @@ export function createShell(opts) {
     if (!slPage) return;
     // 先把列表页画出来，再做关设置/开面板这些可能失败的动作。
     // 以前先 open(true) 再显示列表，只要开面板那一步抛错，用户就完全看不到列表。
+    try { if (panel && panel.hidden) open(true); } catch (_) {}
     try { slPage.hidden = false; } catch (_) {}
     try { slPage.style.display = 'flex'; } catch (_) {}
-    try { slPage.style.zIndex = '2147482400'; } catch (_) {}
+    try { slPage.style.zIndex = '90'; } catch (_) {}
     try { slPage.classList.add('cw-sl-open'); } catch (_) {}
-    try { document.documentElement.setAttribute('data-cw-saves', '1'); } catch (_) {}
     try {
       renderSlPage();
     } catch (err) {
@@ -916,7 +915,6 @@ export function createShell(opts) {
     try { closeSettings(); } catch (_) {}
     try { hideFloatMenu(true); } catch (_) {}
     try { hideMoreMenu(true); } catch (_) {}
-    try { if (panel.hidden) open(true); } catch (_) {}
     // 打开瞬间先画一次，再用最新落盘数据补一遍，避免列表读到旧快照变成空白
     try {
       const pending = opts.onListSessions ? opts.onListSessions() : null;
@@ -938,7 +936,6 @@ export function createShell(opts) {
     if (!slPage) return;
     slPage.classList.remove('cw-sl-open');
     slPage.style.display = 'none';
-    document.documentElement.removeAttribute('data-cw-saves');
     if (immediate !== false) slPage.hidden = true;
   }
 

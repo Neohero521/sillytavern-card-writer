@@ -43,10 +43,10 @@ export function varOutputFormatContent() {
     '    <UpdateVariable>',
     '    <Analysis>（用中文，不超过80字，按要点简写）',
     '    - ${计算经过的时间：...}',
-    '    - ${是否允许剧情重大变化：是/否}',
-    '    - ${历史查重：列出先前消息中已反映变量变化的事件；若无则写“无”}',
-    '    - ${结合每个变量对应的 check 逐一分析；跳过历史已处理变量：...}',
-    '    - ${逐项列出变化：当前值 → 新值；确认数值增减用 delta、绝对赋值用 replace、新键/新元素用 insert、移动用 move、删除用 remove，且不触碰 `_`/`$` 字段}',
+    '    - ${是否允许剧情重大变化：是/否（特殊剧情或时间跨度较大时允许）}',
+    '    - ${历史查重：列出先前消息中已反映变量变化的事件（如交易、获得/失去物品、金钱收支等）；若该变化已在历史中处理过，不得重复更新；若无则写“无”}',
+    '    - ${仅依据本次回复，结合每个变量对应的 check 逐一分析；跳过历史已处理变量：...}',
+    '    - ${逐项列出变化：当前值 → 新值，或 当前值 + delta → 新值；确认数值增减用 delta、绝对赋值用 replace、新键/新元素用 insert、移动用 move、删除用 remove，且不触碰 `_`/`$` 字段}',
     '    </Analysis>',
     '    <JSONPatch>',
     '    [',
@@ -134,7 +134,7 @@ export function updateRuleContent(charNames) {
     '        - 记录需要完成的任务、约定、重要事件',
     '        - 完成后移除，新增时及时添加，最多保持 5~8 项',
     '    天气:',
-    '      type: \'晴\' | \'多云\' | \'雨\' | \'暴雨\' | \'雪\'',
+    "      type: '晴' | '多云' | '雨' | '暴雨' | '雪'",
     '      check:',
     '        - 剧情明确表现天气变化时更新',
     '  ' + first + ':',
@@ -162,7 +162,7 @@ export function updateRuleContent(charNames) {
     '        {',
     '          [物品名: string]: {',
     '            描述: string;',
-    '            数量?: number;',
+    '            数量?: number;  // 默认为 1',
     '          }',
     '        }',
     '      check:',
@@ -171,14 +171,11 @@ export function updateRuleContent(charNames) {
   ].join('\n');
 }
 
-/** 默认状态栏（可被模型的 [美化]MVU状态栏 覆盖） */
+/** 原版 v329 兜底状态栏模板：完整文档，AI 未生成状态栏时使用 */
+export const MVU_STATUS_BAR_TEMPLATE = "<!doctype html>\n<html lang=\"zh-CN\">\n<head>\n  <style>\n  body {\n    margin: 0;\n    padding: 0;\n  }\n\n  /* 在这里根据用户要求的UI风格自由设计样式 */\n  </style>\n  <script type=\"module\">\n    function populateCharacterData(vars) {\n      const all_variables = vars || getAllVariables();\n\n      // 注意：所有变量路径必须以 'stat_data.' 开头\n\n      // 普通变量\n      const variable1 = _.get(all_variables, 'stat_data.xxx', 'N/A');\n      $('#id1').text(variable1);\n\n      // 数组类型变量（如背包、记忆列表）\n      const items = _.get(all_variables, 'stat_data.背包', []);\n      const html = items.map(i => `<li>${i}</li>`).join('');\n      $('#items-list').html(html);\n\n      // 对象类型变量（如NPCs）\n      const npcs = _.get(all_variables, 'stat_data.NPCs', {});\n      Object.entries(npcs).forEach(([name, data]) => {\n        const relation = _.get(data, '关系值', 0);\n        console.log(`${name}: 关系${relation}`);\n      });\n\n      // 嵌套对象（推荐使用可选链）\n      const user = _.get(all_variables, 'stat_data.用户信息', {});\n      const weapon = user.法宝?.本命法宝 || '无';\n      $('#weapon').text(weapon);\n\n      // ... 更多变量\n    }\n\n    async function init() {\n      await waitGlobalInitialized('Mvu');\n      await waitUntil(() => _.has(getVariables({type: 'message'}), 'stat_data'));\n      populateCharacterData();\n\n      // 监听变量更新事件，实现自动刷新（回调里直接用事件参数，不要再调 getAllVariables()）\n      eventOn(Mvu.events.VARIABLE_UPDATE_ENDED, (variables) => {\n        populateCharacterData(variables);\n      });\n\n      $('.section-header').on('click', function () {\n        toggleSection($(this));\n      });\n    }\n\n    $(errorCatched(init));\n  </script>\n</head>\n<body>\n  <!-- 在这里根据用户要求的UI风格自由设计HTML结构 -->\n  <!-- 每个需要显示的变量必须有唯一的 id，在 populateCharacterData 中用 $('#id').text(value) 填充 -->\n</body>\n</html>";
+
 export function defaultStatusBarHtml() {
-  return [
-    '<div class="mvu-status-bar" style="margin:8px 0;padding:10px 12px;border:1px solid rgba(120,120,150,.35);border-radius:10px;font-size:12px;line-height:1.7;">',
-    '  <div style="font-weight:700;margin-bottom:6px;">当前状态</div>',
-    '  <pre style="white-space:pre-wrap;margin:0;">{{format_message_variable::stat_data}}</pre>',
-    '</div>',
-  ].join('\n');
+  return MVU_STATUS_BAR_TEMPLATE;
 }
 
 /** 变量完成 / 更新中：v329 同款折叠面板，用于 markdown 展示层 */
@@ -187,6 +184,16 @@ const BEAUTIFY_THINKING_HTML = "<div style=\"text-align:center;margin:10px 0;wid
 
 export function beautifyCompleteHtml() { return BEAUTIFY_COMPLETE_HTML; }
 export function beautifyThinkingHtml() { return BEAUTIFY_THINKING_HTML; }
+
+/** 原版 _wrapHtml：把完整状态栏文档包进 ```html 代码块，酒馆才会当 iframe 渲染 */
+function wrapHtmlFence(html) {
+  let trimmed = String(html || '').trim();
+  if (!trimmed) return '';
+  while (/^```[^\n]*\n/.test(trimmed)) trimmed = trimmed.replace(/^```[^\n]*\n/, '');
+  trimmed = trimmed.replace(/\n```\s*$/, '');
+  trimmed = trimmed.replace(/^\s*html[ \t]*\r?\n/i, '').replace(/^\s+/, '');
+  return '```html\n' + trimmed + '\n```';
+}
 
 /** 固定正则 1-6：思维链 / 最新2楼 / 变量完成 / 变量更新中 / 隐藏标记 / 状态栏美化 */
 export function fixedRegexes(statusBarHtml) {
@@ -249,7 +256,7 @@ export function fixedRegexes(statusBarHtml) {
       name: '[美化]MVU状态栏',
       find: '<StatusPlaceHolderImpl\\/>',
       flags: 'g',
-      replace: statusBarHtml || defaultStatusBarHtml(),
+      replace: wrapHtmlFence(statusBarHtml || defaultStatusBarHtml()),
       placement: 'ai',
       promptOnly: false,
       markdownOnly: true,
@@ -259,7 +266,122 @@ export function fixedRegexes(statusBarHtml) {
 }
 
 
-/** 变量结构脚本：按 InitVar 的顶层角色/世界结构生成 zod 4 Schema，缺脚本时由写卡器兜底 */
+function parseYamlSimple(text) {
+  const cleaned = String(text || '').replace(/```ya?ml\s*/gi, '').replace(/```\s*$/g, '').trim();
+  if (!cleaned) return null;
+  const lines = cleaned.split('\n');
+  const root = {};
+  const stack = [{ indent: -1, node: root, parentNode: null, key: null }];
+  function parseScalar(str) {
+    if (str === '') return {};
+    if (str === 'true' || str === 'false') return str === 'true';
+    if (/^-?\d+(\.\d+)?$/.test(str) && !/^-?0\d/.test(str)) return Number(str);
+    if (str === '{}') return {};
+    if (str === '[]') return [];
+    if (str.charAt(0) === '{' || str.charAt(0) === '[') {
+      try { return JSON.parse(str); } catch (_) { /* ignore */ }
+    }
+    if (str === 'null' || str === '~') return null;
+    return str.replace(/^['"]|['"]$/g, '');
+  }
+  function parseInlineObj(str) {
+    const colonIdx = str.indexOf(':');
+    if (colonIdx < 0 || str.charAt(0) === '"' || str.charAt(0) === "'") return parseScalar(str);
+    const key = str.slice(0, colonIdx).trim().replace(/^['"]|['"]$/g, '');
+    const valStr = str.slice(colonIdx + 1).trim();
+    const obj = {};
+    obj[key] = parseScalar(valStr);
+    return obj;
+  }
+  for (let i = 0; i < lines.length; i += 1) {
+    const raw = lines[i];
+    if (!raw.trim() || raw.trim().indexOf('#') === 0) continue;
+    let indent = 0;
+    while (indent < raw.length && (raw[indent] === ' ' || raw[indent] === '\t')) indent += raw[indent] === '\t' ? 2 : 1;
+    const content = raw.slice(indent).trim();
+    while (stack.length > 1 && stack[stack.length - 1].indent >= indent) stack.pop();
+    const top = stack[stack.length - 1];
+    if (content.charAt(0) === '-') {
+      const itemStr = content.slice(1).trim();
+      const itemVal = parseInlineObj(itemStr);
+      if (top.key !== null && top.parentNode) {
+        if (!Array.isArray(top.parentNode[top.key])) top.parentNode[top.key] = [];
+        top.parentNode[top.key].push(itemVal);
+        if (itemVal && typeof itemVal === 'object' && !Array.isArray(itemVal)) {
+          stack.push({ indent, node: itemVal, parentNode: top.parentNode[top.key], key: top.parentNode[top.key].length - 1 });
+        }
+      }
+      continue;
+    }
+    const colonIdx = content.indexOf(':');
+    if (colonIdx < 0) continue;
+    const key = content.slice(0, colonIdx).trim().replace(/^['"]|['"]$/g, '');
+    const valStr = content.slice(colonIdx + 1).trim();
+    if (valStr === '') {
+      top.node[key] = {};
+      stack.push({ indent, node: top.node[key], parentNode: top.node, key });
+    } else {
+      top.node[key] = parseScalar(valStr);
+    }
+  }
+  return root;
+}
+
+function normalizeTupleValues(obj) {
+  if (Array.isArray(obj)) {
+    if (obj.length >= 1) return normalizeTupleValues(obj[0]);
+    return null;
+  }
+  if (obj && typeof obj === 'object') {
+    const result = {};
+    Object.keys(obj).forEach((k) => {
+      const v = normalizeTupleValues(obj[k]);
+      if (v !== null && v !== undefined) result[k] = v;
+    });
+    return result;
+  }
+  return obj;
+}
+
+function stripStatDataRoot(obj) {
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return obj;
+  const keys = Object.keys(obj);
+  if (keys.length === 1 && keys[0] === 'stat_data') {
+    const inner = obj.stat_data;
+    if (inner && typeof inner === 'object' && !Array.isArray(inner)) return stripStatDataRoot(inner);
+  }
+  const result = {};
+  for (let i = 0; i < keys.length; i += 1) {
+    const k = keys[i];
+    const v = obj[k];
+    result[k] = v && typeof v === 'object' && !Array.isArray(v) ? stripStatDataRoot(v) : v;
+  }
+  return result;
+}
+
+export function parseInitVar(text) {
+  if (!text || !String(text).trim()) return null;
+  const cleaned = String(text).replace(/```ya?ml\s*/gi, '').replace(/```json\s*/gi, '').replace(/```\s*$/g, '').trim();
+  if (cleaned.charAt(0) === '{') {
+    try { return normalizeTupleValues(stripStatDataRoot(JSON.parse(cleaned))); } catch (_) { /* ignore */ }
+  }
+  return stripStatDataRoot(parseYamlSimple(text));
+}
+
+/** 从 InitVar 的顶层键提取角色名，跳过世界/系统/下划线/美元/纯 ASCII 分类键 */
+export function charNamesFromInitVar(content) {
+  const parsed = parseInitVar(content);
+  if (!parsed || typeof parsed !== 'object') return [];
+  const names = [];
+  Object.keys(parsed).forEach((nm) => {
+    if (nm === '世界' || nm === '系统' || nm.charAt(0) === '_' || nm.charAt(0) === '$') return;
+    if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(nm)) return;
+    names.push(nm);
+  });
+  return names.slice(0, 5);
+}
+
+/** 变量结构脚本：从 [InitVar] 实际内容递归生成 zod 4 Schema（原版 v329 同款） */
 export const MVU_SCHEMA_SCRIPT_NAME = '变量结构';
 export const MVU_SCHEMA_SCRIPT_ID = 'mvu-schema';
 export const MVU_RUNTIME_SCRIPT_NAME = 'MVU';
@@ -277,47 +399,65 @@ export const MVU_RUNTIME_BUTTON = {
   ],
 };
 
-function jsKey(name) {
-  const n = String(name || '').trim();
-  if (!n) return '';
-  return /^[A-Za-z_$][A-Za-z0-9_$]*$/.test(n) ? n : JSON.stringify(n);
-}
+export function buildMvuSchemaScript(initVarContent, charNames) {
+  const HEADER = "import { registerMvuSchema } from 'https://testingcf.jsdelivr.net/gh/StageDog/tavern_resource/dist/util/mvu_zod.js';\n\nexport const Schema = z.object({";
+  function escapeKey(key) {
+    if (/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(key) || /^[\u4e00-\u9fff\w]+$/.test(key)) return key;
+    return "'" + String(key).replace(/'/g, "\\'") + "'";
+  }
+  function genValueZod(val) {
+    if (val === null || val === undefined) return 'z.string().nullable().prefault(null)';
+    if (typeof val === 'boolean') return 'z.boolean()';
+    if (typeof val === 'number') return 'z.coerce.number()';
+    if (typeof val === 'string') return 'z.string()';
+    if (Array.isArray(val)) {
+      let itemType = 'z.string()';
+      if (val.length > 0) {
+        if (typeof val[0] === 'number') itemType = 'z.coerce.number()';
+        else if (typeof val[0] === 'boolean') itemType = 'z.boolean()';
+        else if (val[0] && typeof val[0] === 'object' && !Array.isArray(val[0])) {
+          itemType = 'z.object({\n' + genObjectLines(val[0], 4) + '\n    })';
+        }
+      }
+      return 'z.array(' + itemType + ')';
+    }
+    return 'z.string()';
+  }
+  function genObjectLines(obj, indent) {
+    const padStr = new Array(indent + 1).join(' ');
+    let lines = [];
+    const keys = Object.keys(obj);
+    keys.forEach((key, i) => {
+      const val = obj[key];
+      const comma = i < keys.length - 1 ? ',' : '';
+      if (val !== null && val !== undefined && typeof val === 'object' && !Array.isArray(val)) {
+        if (Object.keys(val).length === 0) {
+          lines.push(padStr + escapeKey(key) + ': z.record(z.string(), z.string()).prefault({})' + comma);
+        } else {
+          lines.push(padStr + escapeKey(key) + ': z.object({');
+          lines = lines.concat(genObjectLines(val, indent + 2));
+          lines.push(padStr + '})' + comma);
+        }
+      } else {
+        lines.push(padStr + escapeKey(key) + ': ' + genValueZod(val) + comma);
+      }
+    });
+    return lines;
+  }
 
-export function buildMvuSchemaScript(charNames) {
-  const names = (charNames || []).filter(Boolean);
-  if (!names.includes('主角')) names.push('主角');
-  const charBlocks = names.map((name) => [
-    '  ' + jsKey(name) + ': z.object({',
-    '    好感度: z.coerce.number().transform(v => _.clamp(v, 0, 100)),',
-    '    心情: z.string(),',
-    '    物品: z.array(z.string()),',
-    '    衣着: z.object({',
-    '      上衣: z.string(),',
-    '      下装: z.string(),',
-    '    }),',
-    '    _关系阶段: z.string(),',
-    '  }),',
-  ].join('\n')).join('\n');
-  return [
-    "import { registerMvuSchema } from 'https://testingcf.jsdelivr.net/gh/StageDog/tavern_resource/dist/util/mvu_zod.js';",
-    '',
-    'export const Schema = z.object({',
-    charBlocks,
-    '  世界: z.object({',
-    '    日期: z.string(),',
-    '    时间: z.string(),',
-    "    天气: z.enum(['晴', '多云', '雨', '暴雨', '雪']),",
-    '  }),',
-    '  $成就: z.object({',
-    '    知彼知己: z.boolean(),',
-    '    初露锋芒: z.boolean(),',
-    '    慷慨之举: z.boolean(),',
-    '  }),',
-    '});',
-    '',
-    '$(() => { registerMvuSchema(Schema); });',
-    '',
-  ].join('\n');
+  let parsed = parseInitVar(initVarContent);
+  if (!parsed || typeof parsed !== 'object' || Object.keys(parsed).length === 0) {
+    parsed = { '世界': { '当前日期': '', '当前时间': '' } };
+  }
+  if (!Object.keys(parsed).length && charNames && charNames.length) {
+    parsed = {};
+    charNames.forEach((name) => {
+      parsed[name] = { 好感度: 0, 心情: '', 物品: [], 衣着: { 上衣: '', 下装: '' }, _关系阶段: '' };
+    });
+  }
+  const bodyStr = genObjectLines(parsed, 2).join('\n');
+  const FOOTER = '});\n\n$(() => {\n  registerMvuSchema(Schema);\n});';
+  return HEADER + '\n' + bodyStr + '\n' + FOOTER;
 }
 
 /** 从卡里猜角色名：InitVar 顶层键 > 卡名 */
