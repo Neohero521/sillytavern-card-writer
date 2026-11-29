@@ -1,0 +1,34 @@
+name: sync-v2105
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/sync-v2105.yml'
+permissions:
+  contents: write
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Fetch files
+        run: |
+          set -e
+          curl -L --fail --retry 3 'https://aka.doubaocdn.com/s/H1w9Dtcmo2' -o index.js
+          curl -L --fail --retry 3 'https://aka.doubaocdn.com/s/EippYO0fIv' -o manifest.json
+          curl -L --fail --retry 3 'https://aka.doubaocdn.com/s/i9fzQ6xU7u' -o style.css
+          curl -L --fail --retry 3 'https://aka.doubaocdn.com/s/1yNN8e2XDo' -o src/app.js
+          curl -L --fail --retry 3 'https://aka.doubaocdn.com/s/aOoJiMsxUe' -o src/mvu.js
+          curl -L --fail --retry 3 'https://aka.doubaocdn.com/s/AqWaKASiK6' -o src/resources.js
+          curl -L --fail --retry 3 'https://aka.doubaocdn.com/s/9mYK6o0VIh' -o src/store.js
+          curl -L --fail --retry 3 'https://aka.doubaocdn.com/s/Nnhq2G7rsC' -o src/ui/shell.js
+          curl -L --fail --retry 3 'https://aka.doubaocdn.com/s/yVR9j6hU2D' -o src/float-icon.js
+      - name: Commit and push
+        run: |
+          git config user.name 'Neohero521'
+          git config user.email 'Neohero521@users.noreply.github.com'
+          git add index.js manifest.json style.css src/app.js src/mvu.js src/resources.js src/store.js src/ui/shell.js src/float-icon.js
+          git commit -m 'v2.10.5: restore MVU runtime script and v329 floating avatar'
+          git push
