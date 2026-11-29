@@ -26,7 +26,7 @@ export const DEFAULT_SETTINGS = {
   floatHidden: false,
   theme: 'auto',
   deepThink: true,
-  refPriority: false,
+  refPriority: true,
 };
 
 let dbPromise = null;

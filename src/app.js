@@ -653,7 +653,7 @@ export async function boot({ base, version }) {
       runLoop(text);
     },
     onLoadFloor: (id) => restoreFloor(id),
-    onMessageAction: async (index, role, action) => {
+    onMessageAction: async (index, role, action, value) => {
       if (app.running) {
         toast('warning', 'Agent 还在执行，等这一步完成再撤回或重试');
         return;
@@ -662,6 +662,14 @@ export async function boot({ base, version }) {
       const msg = history[index];
       if (!msg) {
         toast('warning', '这条消息已经不在当前会话里');
+        return;
+      }
+      if (action === 'edit') {
+        msg.content = String(value == null ? '' : value);
+        msg.reasoning = '';
+        await persist();
+        refresh();
+        toast('success', '消息已修改');
         return;
       }
       if (action === 'revoke') {

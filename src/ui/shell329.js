@@ -45,6 +45,53 @@ function md(text) {
   return html.replace(/\u0000CODE(\d+)\u0000/g, (m, i) => codes[Number(i)] || '');
 }
 
+const SEND_COLS = [
+  { k: 'general', label: '通用提示词', hint: '所有情况都适用' },
+  { k: 'writing', label: '写作内容', hint: '开场白/世界书/描述等' },
+  { k: 'data', label: '发送数据', hint: '聊天/文件/图片/卡内容' },
+  { k: 'domain', label: '专项规范', hint: 'MVU/脚本/正则/前端' },
+];
+
+const SEND_DEFS = [
+  { k: 'core', col: 'general', title: '核心规则', desc: 'AI 的身份、说话方式、必须用 ::: 操作块交付、输出格式提醒。关掉可能存不进卡片。', danger: true, sections: ['role', 'protocol'] },
+  { k: 'lineEdit', col: 'general', title: '行级编辑协议', desc: '改脚本/正则时只输出改动的几行。关掉会整份重写，费 token 还容易改坏。', danger: true, sections: ['protocol', 'tools'] },
+  { k: 'latest', col: 'general', title: '最新指令', desc: '你刚发的这条需求。关掉 AI 不知道要做什么。', danger: true },
+  { k: 'quick', col: 'general', title: '快捷动作指令', desc: '点快捷按钮时附带的任务说明。' },
+  { k: 'macros', col: 'general', title: '宏与命令', desc: '{{宏}} 与 /命令 的用法（命中宏/命令需求时发送）。', sections: ['macro'] },
+  { k: 'agent', col: 'general', title: 'Agent 执行提示', desc: 'AI 自动连续执行时的步骤、计划、已完成清单。', sections: ['loop'] },
+  { k: 'habits', col: 'general', title: '写作习惯', desc: '按你平时偏好总结的风格要求。关掉按默认风格写。', sections: ['style'] },
+  { k: 'personaPrompt', col: 'general', title: '用户人设提示', desc: '关于你的称呼、性别、偏好等设定。' },
+  { k: 'refPriority', col: 'general', title: '资料优先', desc: '要求 AI 回答前先引用附件/世界书并标注来源。' },
+  { k: 'guideOpening', col: 'writing', title: '开场白写法', desc: '教 AI 怎么写开场白：切入方式、长度、留互动口、不替玩家做决定。' },
+  { k: 'guideName', col: 'writing', title: '世界名写法', desc: '教 AI 怎么起世界名/角色名：长度、题材贴合、不撞名、可带别称。' },
+  { k: 'guideWorld', col: 'writing', title: '世界观写法', desc: '教 AI 怎么写世界描述：分层、少堆设定、给可玩钩子。' },
+  { k: 'guideCharacter', col: 'writing', title: '角色设定写法', desc: '教 AI 怎么写角色：身份、外貌、性格、欲望、缺陷、关系、说话方式。' },
+  { k: 'guideDialogue', col: 'writing', title: '对话示例写法', desc: '教 AI 怎么写 mes_example：轮次、语气展示、不要写死剧情。' },
+  { k: 'guideEntry', col: 'writing', title: '世界书条目写法', desc: '世界书结构、字段语义、触发位置、条目 YAML 格式（原有条目规范）。', sections: ['worldinfo'] },
+  { k: 'round', col: 'writing', title: '周回与编年史写法', desc: '跨周目记录、剧情编年史的写作规范。' },
+  { k: 'worldName', col: 'data', title: '世界名', desc: '当前卡的世界/角色名称。' },
+  { k: 'worldDesc', col: 'data', title: '世界描述', desc: '世界观描述正文。' },
+  { k: 'personaFields', col: 'data', title: '性格/场景/系统指令', desc: '卡片里的性格总结、场景、系统指令。' },
+  { k: 'firstMes', col: 'data', title: '开场白', desc: 'first_mes 正文。' },
+  { k: 'altGreetings', col: 'data', title: '备用开场白', desc: 'alternate_greetings 全部内容。' },
+  { k: 'mesExample', col: 'data', title: '对话示例', desc: 'mes_example 示例对话。' },
+  { k: 'entries', col: 'data', title: '世界书条目数据', desc: '发送全部世界书条目的完整正文；勾选即全文，不再发送摘要或大纲。', sections: ['worldinfo'] },
+  { k: 'assets', col: 'data', title: '脚本/正则/变量结构', desc: '发送全部脚本源码、正则 findRegex/replaceString 和变量结构完整正文；勾选即全文。', sections: ['script', 'regex', 'character', 'mvu'] },
+  { k: 'history', col: 'data', title: '聊天记录', desc: '历史消息。关掉只发最新一句，省 token 但 AI 会忘上下文。' },
+  { k: 'files', col: 'data', title: '文件附件', desc: '上传文件的正文。关掉 AI 读不到文件内容。' },
+  { k: 'images', col: 'data', title: '图片', desc: '图片占位/图片信息。关掉连图片标记也不发。' },
+  { k: 'progress', col: 'data', title: '创作进度', desc: '已完成/未完成总览 + 当前状态提示。' },
+  { k: 'allCard', col: 'data', title: '全卡内容', desc: '一键打开/关闭角色卡自身的全部数据（世界名、描述、开场白、条目、脚本/正则、进度）。' },
+  { k: 'mvu', col: 'domain', title: 'MVU 变量系统', desc: '变量、状态栏写法（速览常发；命中变量/状态栏需求时附完整规范）。', sections: ['mvu'] },
+  { k: 'frontend', col: 'domain', title: '前端界面', desc: '正文美化、面板模板（速览常发；命中界面需求时附完整规范）。' },
+  { k: 'script', col: 'domain', title: '脚本制作', desc: '酒馆脚本接口（速览常发；命中脚本需求时附完整规范）。', sections: ['script'] },
+  { k: 'regex', col: 'domain', title: '正则编辑', desc: '改正则的规范与常见坑（命中正则需求时附完整协议）。', sections: ['regex'] },
+  { k: 'game', col: 'domain', title: '游戏化', desc: '楼层标签、选项流、编年史架构（速览常发；命中游戏化需求时附完整规范）。' },
+  { k: 'ejs', col: 'domain', title: 'EJS', desc: 'EJS 模板与多阶段人设（速览常发；命中 EJS 需求时附完整规范）。' },
+  { k: 'maintain', col: 'domain', title: '维护体检', desc: '“看看缺啥/检查”时的体检清单。' },
+];
+const SEND_CARD_KEYS = ['worldName', 'worldDesc', 'personaFields', 'firstMes', 'altGreetings', 'mesExample', 'entries', 'assets', 'progress'];
+
 function msgAvatar(role) {
   if (role === 'user') return '<div class="avatar avatar-letter">你</div>';
   return '<div class="avatar avatar-letter">写</div>';
@@ -56,46 +103,58 @@ function shellHtml(version) {
     '  <div class="topbar-left">',
     '    <h1 data-act="slots" title="我的存档">' + icon('bolt', 18, 'topbar-ic') + ' 我的写卡器',
     '      <span class="cw-ver">v' + escapeHtml(version) + '</span>',
-    '      <span class="cw-agent">· Agent</span>',
+    '      <span class="cw-agent"> · Agent</span>',
     '    </h1>',
-    '    <div class="topbar-status"><span class="save-state" id="cw-status" aria-live="polite">已保存</span></div>',
+    '    <div class="topbar-status"><span class="save-state" id="cw-status" aria-live="polite"></span></div>',
     '  </div>',
     '  <div class="topbar-right">',
-    '    <span class="phase" id="cw-phase" data-state="idle"><span id="cw-phase-text">待命</span></span>',
+    '    <span class="phase" id="cw-phase" data-state="idle"><span id="cw-phase-text">0%</span></span>',
     '    <div class="more-wrap" id="cw-more-wrap">',
-    '      <button class="icon-btn" data-act="more" aria-label="更多设置" aria-expanded="false" title="更多：工作区 / 权限 / 风格 / 流式 / 压缩 / 回溯 / 主题">' + icon('menu', 15) + ' 更多</button>',
-    '      <div class="more-menu" id="cw-more-menu" role="menu" hidden>',
+    '      <button class="icon-btn" id="cw-more-btn" data-act="more" aria-label="更多设置" aria-expanded="false" title="更多：工作区 / 权限 / 风格 / 流式 / 压缩 / 回溯 / 主题">' + icon('menu', 15) + ' 更多</button>',
+    '      <div class="more-menu" id="cw-more-menu" role="menu">',
     '        <div class="mm-label">本轮</div>',
-    '        <div class="stats-pills" id="cw-stats">',
-    '          <span class="stat-pill">' + icon('chart', 12) + ' <span id="cw-stat-fields">0</span></span>',
-    '          <span class="stat-pill">' + icon('layers', 12) + ' <span id="cw-stat-assets">0</span></span>',
-    '          <span class="stat-pill">' + icon('gauge', 12) + ' <span id="cw-stat-rounds">0</span></span>',
+    '        <div class="stats-pills" id="cw-stats" title="本轮统计：token / 耗时 / 操作数">',
+    '          <span class="stat-pill" data-kind="tokens" id="cw-stat-tokens">' + icon('chart', 12) + ' <span id="cw-stat-tokens-val">0</span></span>',
+    '          <span class="stat-pill" data-kind="time" id="cw-stat-time">' + icon('gauge', 12) + ' <span id="cw-stat-time-val">0s</span></span>',
+    '          <span class="stat-pill" data-kind="ops" id="cw-stat-ops">' + icon('layers', 12) + ' <span id="cw-stat-ops-val">0</span></span>',
     '        </div>',
     '        <div class="mm-sep"></div>',
-    '        <button class="mm-item" data-act="saveCard" role="menuitem">' + icon('save', 16) + ' 写入酒馆角色卡</button>',
-    '        <button class="mm-item" data-act="import" role="menuitem">' + icon('folderOpen', 16) + ' 导入角色卡 <span class="mm-item-hint">JSON / PNG</span></button>',
-    '        <button class="mm-item" data-act="slots" role="menuitem" id="cw-mm-slots">' + icon('scroll', 16) + ' 我的存档 <span class="mm-item-hint">全部记录</span></button>',
+    '        <div class="ws-dropdown-wrap" id="cw-ws-wrap">',
+    '          <button class="mm-item" id="cw-ws-btn" data-act="workspace" aria-label="工作区" title="工作区：字体大小 / 进度总览 / 导入导出">' + icon('folderOpen', 16) + ' 工作区 <span class="mm-item-hint">字体 · 导入导出</span></button>',
+    '          <div class="ws-dropdown" id="cw-ws-dropdown"></div>',
+    '        </div>',
+    '        <button class="mm-item" id="cw-mm-save" data-act="saveCard" title="把当前卡片装配并写入酒馆角色卡">' + icon('save', 16) + ' 写入酒馆角色卡</button>',
     '        <div class="mm-sep"></div>',
     '        <div class="mm-label">偏好</div>',
-    '        <button class="mm-item" data-act="settings">' + icon('settings', 16) + ' 写卡器设置</button>',
-    '        <button class="mm-item" data-act="theme">' + icon('moon', 16) + ' 切换主题</button>',
-    '        <button class="mm-item" data-act="tab" data-tab="inspector">' + icon('sliders', 16) + ' 发送内容设置</button>',
-    '        <button class="mm-item" data-act="tab" data-tab="preview">' + icon('eye', 16) + ' 切换预览</button>',
+    '        <div class="perm-select" id="cw-perm" data-mode="auto" title="权限模式：自动批准 / 智能询问（仅高风险确认）/ 拒绝">',
+    '          <span style="display:inline-flex;align-items:center;gap:8px"><span class="perm-dot"></span>权限模式</span><span id="cw-perm-label">自动</span>',
+    '        </div>',
+    '        <div class="persona-select" id="cw-persona" data-persona="default" title="写卡风格：默认 / 严谨 / 创意 / 简洁 / 详尽">',
+    '          <span>写卡风格</span><span id="cw-persona-label">默认</span>',
+    '        </div>',
+    '        <button class="mm-item" id="cw-stream-btn" data-act="stream" aria-label="流式传输" title="流式传输：开=打字机流式输出，关=一次性输出">' + icon('bolt', 16) + ' 流式传输</button>',
+    '        <button class="mm-item" id="cw-sendcontents-btn" data-act="tab" data-tab="inspector" aria-label="发送内容设置" title="调整这一轮发送给 AI 的内容（移动端聊天区右滑打开）">' + icon('sliders', 16) + ' 发送内容设置</button>',
+    '        <button class="mm-item" id="cw-theme-btn" data-act="theme" aria-label="切换明暗主题" title="切换明暗主题">' + icon('moon', 16) + ' 切换主题</button>',
     '        <div class="mm-sep"></div>',
     '        <div class="mm-label">会话</div>',
-    '        <button class="mm-item" data-act="exportChat">' + icon('fileExport', 16) + ' 导出聊天记录</button>',
-    '        <button class="mm-item" data-act="exportReport">' + icon('scroll', 16) + ' 导出会话复盘</button>',
-    '        <button class="mm-item" data-act="floors">' + icon('layers', 16) + ' 楼层回溯</button>',
-    '        <button class="mm-item" data-act="help">' + icon('key', 16) + ' 键盘快捷键 <span class="mm-item-hint">?</span></button>',
-    '        <button class="mm-item" data-act="reset">' + icon('plus', 16) + ' 新卡创作</button>',
+    '        <button class="mm-item" id="cw-compact-btn" data-act="compact" aria-label="压缩对话" title="压缩对话历史：把较早的轮次折叠成摘要，腾出上下文">' + icon('scroll', 16) + ' 压缩对话历史</button>',
+    '        <button class="mm-item" id="cw-restore-compact-btn" data-act="restoreCompact" aria-label="撤销最近压缩" title="恢复最近一次对话压缩前的完整聊天记录">' + icon('undo', 16) + ' 撤销最近压缩</button>',
+    '        <button class="mm-item" id="cw-trace-btn" data-act="exportReport" title="导出本轮复盘报告（逐轮 token / 耗时 / 摩擦明细）">' + icon('scroll', 16) + ' 导出会话复盘</button>',
+    '        <button class="mm-item preview-switch-btn" id="cw-preview-switch-btn" data-act="tab" data-tab="preview" aria-label="预览" title="切换预览面板">' + icon('eye', 16) + ' 切换预览</button>',
+    '        <div class="mm-sep"></div>',
+    '        <button class="mm-item" id="cw-help-btn" data-act="help" title="查看键盘快捷键">' + icon('key', 16) + ' 键盘快捷键 <span class="mm-item-hint">?</span></button>',
+    '        <button class="mm-item" id="cw-diag-btn" data-act="diag" title="导出诊断报告（版本 / 环境 / 最近错误），遇到问题发给开发者">' + icon('info', 16) + ' 导出诊断信息</button>',
+    '        <button class="mm-item" id="cw-corrupt-btn" data-act="exportCorrupt" title="导出最近一次损坏存档的原始内容（仅用于排查或外部恢复）">' + icon('fileExport', 16) + ' 导出损坏存档</button>',
     '      </div>',
     '    </div>',
+    '    <button class="icon-btn" id="cw-close" aria-label="关闭" title="关闭">' + icon('close', 16) + ' 关闭</button>',
     '  </div>',
     '</div>',
     '<div class="main cw-main-body" data-tab="chat">',
+    '  <div class="swipe-indicator" id="cw-swipe-indicator"></div>',
     '  <aside class="send-content-panel" id="cw-inspector" aria-label="发送内容"></aside>',
-    '  <div class="chat-panel" id="cw-chat-panel">',
-    '    <div class="ctx-bar"><div class="ctx-actions">',
+    '  <div class="chat-panel" id="cw-chat-panel" style="position:relative">',
+    '    <div class="ctx-bar" id="cw-ctx-bar"><div class="ctx-actions" id="cw-ctx-actions">',
     '      <button class="qa-mini" data-example="检查当前卡，先读取已有字段和资产，列出缺口，然后补到可以直接开聊。">' + icon('checkCircle', 13) + ' 检查成品</button>',
     '      <button class="qa-mini" data-example="补全世界书：先读取已有条目，避免重复，再写入缺口。">' + icon('scroll', 13) + ' 补世界书</button>',
     '      <button class="qa-mini" data-example="补齐 MVU 变量结构、初始变量、更新规则和状态栏。">' + icon('docVar', 13) + ' 补 MVU</button>',
@@ -106,22 +165,45 @@ function shellHtml(version) {
     '      <button class="jump-latest" id="cw-jump" type="button" hidden>' + icon('arrowDown', 13) + ' 新消息</button>',
     '      <div class="scroll-btns" id="cw-scroll-btns"><button id="cw-scroll-top" title="回顶部" aria-label="回顶部" style="display:none">' + icon('arrowUp', 14) + '</button><button id="cw-scroll-bottom" title="到底部" aria-label="到底部">' + icon('arrowDown', 14) + '</button></div>',
     '    </div>',
+    '    <div class="turn-navigator-wrap" id="cw-turn-nav"></div>',
+    '    <div id="cw-running-status" class="running-status"></div>',
+    '    <div class="todo-bar" id="cw-todo-bar" style="display:none" data-open="false">',
+    '      <div class="todo-bar-head" id="cw-todo-head"><span class="todo-bar-ic">' + icon('checkCircle', 14) + '</span><span class="todo-bar-title">制卡进度</span><span class="todo-bar-progress"><span class="todo-bar-fill" id="cw-todo-fill" style="width:0%"></span></span><span class="todo-bar-count" id="cw-todo-count">0/0</span><span class="todo-bar-chevron">▾</span></div>',
+    '      <div class="todo-bar-body" id="cw-todo-body"></div>',
+    '    </div>',
+    '    <div class="agent-options-bar" id="cw-agent-options" style="display:none"></div>',
     '    <div class="chat-input-area">',
     '      <div class="composer" id="cw-composer">',
-    '        <div class="chat-img-preview" id="cw-attach-preview" style="display:none"></div>',
+    '        <div class="chat-img-preview" id="cw-img-preview" style="display:none"><img id="cw-img-thumb" alt="待发送图片"><span class="cip-name" id="cw-img-name"></span><button class="cip-remove" id="cw-img-remove" title="移除图片" aria-label="移除图片">' + icon('close', 13) + '</button></div>',
+    '        <div class="chat-files" id="cw-files-preview" style="display:none"></div>',
     '        <textarea class="chat-input" id="cw-input" placeholder="发消息，或拖入文件…" title="Ctrl+Enter 发送 · Enter 换行" rows="1"></textarea>',
     '        <div class="composer-bar">',
     '          <div class="composer-left">',
-    '            <button class="pill-btn is-on" id="cw-think" type="button" aria-pressed="true" data-act="deepThink" title="深度思考">' + icon('sparkle', 13) + '深度思考</button>',
-    '            <button class="pill-btn" id="cw-ref" type="button" aria-pressed="false" data-act="refPriority" title="资料优先">' + icon('globe', 13) + '资料优先</button>',
+    '            <button class="pill-btn is-on" id="cw-think" type="button" aria-pressed="true" data-act="deepThink" title="深度思考：思考进行中自动展开实时流；关闭后只保留折叠摘要">' + icon('sparkle', 13) + '深度思考</button>',
+    '            <button class="pill-btn" id="cw-ref" type="button" aria-pressed="false" data-act="refPriority" title="资料优先：要求 AI 先引用已上传附件与角色卡世界书条目再回答（酒馆无联网搜索，不会假装联网）">' + icon('globe', 13) + '资料优先</button>',
     '            <span class="context-meter" id="cw-context-meter" title="上下文 token 使用量">',
-    '              <button class="context-meter-trigger" type="button" aria-label="查看上下文 token 用量"><span class="cm-ring-wrap"><svg class="context-meter-ring" viewBox="0 0 20 20"><circle class="cm-bg" cx="10" cy="10" r="7"></circle><circle class="cm-fill" id="cw-cm-fill" cx="10" cy="10" r="7" stroke-dasharray="43.98" stroke-dashoffset="43.98" transform="rotate(-90 10 10)"></circle></svg><span class="context-meter-label" id="cw-ctx-chip">0%</span></span></button>',
+    '              <button class="context-meter-trigger" id="cw-context-meter-trigger" type="button" aria-label="查看上下文 token 用量" aria-expanded="false">',
+    '                <span class="cm-ring-wrap"><svg class="context-meter-ring" id="cw-cm-ring" viewBox="0 0 20 20" aria-hidden="true"><circle class="cm-bg" cx="10" cy="10" r="7"></circle><circle class="cm-fill" id="cw-cm-fill" cx="10" cy="10" r="7" stroke-dasharray="43.98" stroke-dashoffset="43.98" transform="rotate(-90 10 10)"></circle></svg><span class="context-meter-label" id="cw-ctx-chip">0%</span></span>',
+    '              </button>',
+    '              <span class="context-meter-panel" id="cw-cm-panel" role="dialog" aria-label="上下文 token 与压缩">',
+    '                <div class="cmp-head"><span class="cmp-title">上下文用量</span><span class="cmp-live">实时估算</span></div>',
+    '                <div class="cmp-token-main"><span id="cw-cm-token-now">0</span><span class="cmp-token-unit"> / <span id="cw-cm-token-max">128K</span> tokens</span></div>',
+    '                <div class="cmp-status" id="cw-cm-status">上下文余量充足</div>',
+    '                <div class="cmp-row"><span><span class="cmp-swatch" style="background:var(--accent)"></span>系统提示与卡片</span><span class="cmp-val" id="cw-cm-system">0T</span></div>',
+    '                <div class="cmp-row"><span><span class="cmp-swatch" style="background:var(--sage-text)"></span>历史消息</span><span class="cmp-val" id="cw-cm-history">0T</span></div>',
+    '                <div class="cmp-row"><span><span class="cmp-swatch" style="background:var(--amber)"></span>当前输入</span><span class="cmp-val" id="cw-cm-input">0T</span></div>',
+    '                <div class="cmp-row cmp-total"><span>总计 / 上限</span><span class="cmp-val" id="cw-cm-total">0T / 128K</span></div>',
+    '                <button class="cmp-compact-btn" id="cw-cm-compact-btn" type="button">' + icon('scroll', 13) + ' <span>压缩对话</span></button>',
+    '                <div class="cmp-compact-hint" id="cw-cm-compact-hint">压缩会保留完整聊天记录，只把较早内容整理成检查点。</div>',
+    '              </span>',
     '            </span>',
     '          </div>',
     '          <div class="composer-right">',
-    '            <button class="circle-btn" data-act="attach" type="button" title="添加附件（任意格式文件 / 图片）" aria-label="添加附件">' + icon('plus', 18) + '</button>',
-    '            <button class="chat-clear-input" id="cw-clear-input" type="button" title="清空输入" aria-label="清空输入" style="display:none">' + icon('close', 13) + '</button>',
-    '            <button class="btn-send" id="cw-send" data-act="send" type="button" title="发送（Ctrl+Enter）" aria-label="发送">' + icon('arrowUp', 18, 'send-icon') + icon('stop', 18, 'cw-stop-icon') + '</button>',
+    '            <button class="chat-img-btn" id="cw-img-btn" style="display:none" aria-hidden="true" tabindex="-1">' + icon('image', 16) + '</button>',
+    '            <button class="chat-img-btn chat-file-btn" id="cw-file-btn" style="display:none" aria-hidden="true" tabindex="-1">' + icon('paperclip', 16) + '</button>',
+    '            <button class="circle-btn" id="cw-attach-btn" data-act="attach" type="button" title="添加附件（任意格式文件 / 图片）" aria-label="添加附件" aria-haspopup="menu" aria-expanded="false">' + icon('plus', 18) + '</button>',
+    '            <button class="chat-clear-input" id="cw-clear-input" type="button" title="清空输入" aria-label="清空输入">' + icon('close', 13) + '</button>',
+    '            <button class="btn-send" id="cw-send" data-act="send" type="button" title="发送（Ctrl+Enter）" aria-label="发送">' + icon('arrowUp', 18, 'send-icon') + icon('spinner', 18, 'send-spinner ic-spin') + '</button>',
     '          </div>',
     '          <div class="attach-menu" id="cw-attach-menu" role="menu" style="display:none">',
     '            <button class="attach-item" data-attach="file" type="button" role="menuitem">' + icon('paperclip', 15) + '<span>上传文件</span><span class="ai-hint">任意格式</span></button>',
@@ -136,17 +218,22 @@ function shellHtml(version) {
     '    <div class="preview-header">',
     '      <span class="pv-title">' + icon('clipboard', 15) + ' 预览</span>',
     '      <button class="pv-export" data-act="exportCard" title="导出角色卡 JSON" aria-label="导出角色卡JSON">' + icon('download', 15) + '</button>',
+    '      <div class="pv-more-wrap">',
+    '        <button class="pv-export" id="cw-pv-more-btn" aria-haspopup="true" aria-expanded="false" title="更多预览操作" aria-label="更多预览操作">' + icon('list', 15) + '</button>',
+    '        <div class="pv-more" id="cw-pv-more-menu" role="menu">',
+    '          <button class="pv-more-item" data-act="pvToggleAll" type="button">' + icon('list', 14) + ' 全部展开 / 收起</button>',
+    '          <button class="pv-more-item" data-act="pvRefresh" type="button">' + icon('refresh', 14) + ' 刷新预览</button>',
+    '          <button class="pv-more-item" data-act="exportChat" type="button">' + icon('fileExport', 14) + ' 导出聊天记录</button>',
+    '        </div>',
+    '      </div>',
     '    </div>',
     '    <div class="preview-body" id="cw-preview"></div>',
     '  </div>',
     '</div>',
     '<div class="szxq-sl-page" id="cw-sl-page" hidden>',
-    '  <div class="szxq-sl-head">',
-    '    <button class="szxq-sl-back" data-act="slotsClose" title="返回">' + icon('arrowLeft', 16) + '</button>',
-    '    <span>我的存档</span>',
-    '  </div>',
     '  <div class="szxq-sl-wrap"><div class="szxq-sl-list" id="cw-sl-list"></div></div>',
     '</div>',
+    '<div class="work-toast-layer" id="cw-toast-layer"></div>',
   ].join('\n');
 }
 
@@ -170,6 +257,7 @@ export function createShell(opts) {
   let inputHistoryIndex = -1;
   let inputHistoryDraft = '';
   let menuHideTimer = 0;
+  let localSend = Object.assign({}, (settings && settings.sendToggles) || {});
 
   function applyTheme(theme) {
     if (!panel) return;
@@ -225,31 +313,56 @@ export function createShell(opts) {
   }
 
   function renderPendingAttachments() {
-    const box = root && $('#cw-attach-preview');
-    if (!box) return;
-    box.style.display = pendingAttachments.length ? '' : 'none';
-    box.innerHTML = pendingAttachments.map((a, i) =>
-      '<div class="cw-pending-file" data-kind="' + escapeHtml(a.kind) + '">' +
-      '<span class="cip-name">' + escapeHtml(a.name) + '</span>' +
-      '<span class="cip-size">' + Math.max(1, Math.round((a.size || 0) / 1024)) + ' KB</span>' +
-      '<button class="cip-remove" type="button" data-remove-attachment="' + i + '" aria-label="移除附件">×</button></div>'
-    ).join('');
+    const imgBox = root && $('#cw-img-preview');
+    const filesBox = root && $('#cw-files-preview');
+    if (!imgBox || !filesBox) return;
+    const images = pendingAttachments.filter((a) => a && a.kind === 'image' && a.dataUrl);
+    const files = pendingAttachments.filter((a) => !a || a.kind !== 'image');
+    imgBox.style.display = images.length ? '' : 'none';
+    if (images.length) {
+      const thumb = $('#cw-img-thumb'); const name = $('#cw-img-name');
+      if (thumb) thumb.src = images[0].dataUrl;
+      if (name) name.textContent = images[0].name + (images.length > 1 ? ' 等 ' + images.length + ' 张' : '');
+    }
+    filesBox.style.display = files.length ? '' : 'none';
+    filesBox.innerHTML = files.map((a) => {
+      const i = pendingAttachments.indexOf(a);
+      return '<span class="caf-chip"><span class="caf-name">' + escapeHtml(a.name) + '</span><span class="caf-meta">' + Math.max(1, Math.round((a.size || 0) / 1024)) + ' KB</span><button class="caf-x" type="button" data-remove-attachment="' + i + '" title="移除">×</button></span>';
+    }).join('');
   }
+
 
   function hideMoreMenu() {
     const menu = root && $('#cw-more-menu');
-    if (menu) { menu.hidden = true; menu.classList.remove('show'); }
+    if (menu) menu.classList.remove('show');
     const btn = root && $('[data-act="more"]');
     if (btn) btn.setAttribute('aria-expanded', 'false');
+    const dd = root && $('#cw-ws-dropdown');
+    if (dd) dd.classList.remove('show');
   }
 
   function toggleMoreMenu() {
     const menu = root && $('#cw-more-menu');
     if (!menu) return;
-    menu.hidden = !menu.hidden;
-    menu.classList.toggle('show', !menu.hidden);
+    const open = !menu.classList.contains('show');
+    menu.classList.toggle('show', open);
     const btn = root && $('[data-act="more"]');
-    if (btn) btn.setAttribute('aria-expanded', menu.hidden ? 'false' : 'true');
+    if (btn) btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+  }
+
+  function openContextPanel(open) {
+    const panelEl = root && $('#cw-cm-panel');
+    const trigger = root && $('#cw-context-meter-trigger');
+    if (!panelEl || !trigger) return;
+    const on = open == null ? !panelEl.classList.contains('open') : !!open;
+    panelEl.classList.toggle('open', on);
+    trigger.setAttribute('aria-expanded', on ? 'true' : 'false');
+    if (on) {
+      const r = trigger.getBoundingClientRect();
+      const w = Math.min(296, window.innerWidth - 28);
+      panelEl.style.left = Math.max(8, Math.min(r.left, window.innerWidth - w - 8)) + 'px';
+      panelEl.style.top = Math.max(8, Math.min(r.bottom + 8, window.innerHeight - 320)) + 'px';
+    }
   }
 
   function setMainPanel(tab) {
@@ -301,6 +414,13 @@ export function createShell(opts) {
     slPage.hidden = true;
   }
 
+  function bindSlotsPageClose() {
+    if (!slPage) return;
+    slPage.addEventListener('click', (e) => {
+      if (e.target === slPage || e.target.classList.contains('szxq-sl-wrap')) closeSlots();
+    });
+  }
+
   function ensureRoot() {
     if (root && document.body.contains(root)) return;
     root = document.createElement('div');
@@ -347,10 +467,126 @@ export function createShell(opts) {
     bindEvents();
     bindMainSwipe();
     bindSlots();
+    bindSlotsPageClose();
+  }
+
+  function toastInfo(msg) {
+    if (window.toastr) { try { window.toastr.info(msg, '写卡器'); } catch (_) {} }
+  }
+
+  function toggleWorkMenu() {
+    const dd = root && $('#cw-ws-dropdown');
+    if (!dd) return;
+    const open = !dd.classList.contains('show');
+    dd.classList.toggle('show', open);
+    if (open) renderWorkMenu();
+  }
+
+  function renderWorkMenu() {
+    const dd = root && $('#cw-ws-dropdown');
+    if (!dd) return;
+    const pct = Math.round((Number(settings.fontScale) || 1) * 100);
+    dd.innerHTML = '<div class="ws-font-expand collapsed" id="cw-ws-font"><div class="ws-font-header" id="cw-ws-font-head">' + icon('eye', 14) + ' 字体大小 <span style="margin-left:auto;display:inline-flex;align-items:center;gap:6px"><span class="ws-font-arrow">▾</span></span></div>' +
+      '<div class="ws-font-body"><div class="ws-font-ctrl"><button class="ws-font-btn" data-font="-1" title="缩小字体">A-</button><span class="ws-font-size-label" id="cw-ws-font-label">' + pct + '%</span><button class="ws-font-btn" data-font="1" title="放大字体">A+</button><button class="ws-font-btn" data-font="0" title="恢复默认" style="font-size:.7em">↺</button></div></div></div>' +
+      '<div class="ws-dropdown-divider"></div><div class="ws-dropdown-section">工具</div>' +
+      '<button type="button" class="ws-dropdown-item" data-ws-act="progress">' + icon('chart', 15) + ' 进度总览</button>' +
+      '<button type="button" class="ws-dropdown-item" data-ws-act="opening">' + icon('play', 15) + ' 生成开场白</button>' +
+      '<button type="button" class="ws-dropdown-item" data-ws-act="weight">' + icon('gauge', 15) + ' 权重可视化</button>' +
+      '<button type="button" class="ws-dropdown-item" data-ws-act="group">' + icon('layers', 15) + ' 分组管理</button>' +
+      '<button type="button" class="ws-dropdown-item" data-ws-act="profile">' + icon('chart', 15) + ' 我的习惯</button>' +
+      '<div class="ws-dropdown-divider"></div><div class="ws-dropdown-section">导入导出</div>' +
+      '<button type="button" class="ws-dropdown-item" data-ws-act="exportCard">' + icon('fileExport', 15) + ' 导出角色卡JSON</button>' +
+      '<button type="button" class="ws-dropdown-item" data-ws-act="exportLog">' + icon('fileExport', 15) + ' 导出聊天记录</button>' +
+      '<button type="button" class="ws-dropdown-item" data-ws-act="importCard">' + icon('download', 15) + ' 导入角色卡</button>';
+    $$(dd, '[data-ws-act]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const a = btn.dataset.wsAct;
+        dd.classList.remove('show');
+        if (a === 'exportCard' && opts.onExport) opts.onExport();
+        else if (a === 'exportLog' && opts.onExportChat) opts.onExportChat();
+        else if (a === 'importCard') pickImport();
+        else if (a === 'opening' && inputEl) { inputEl.value = '先读当前卡，再生成一段能直接开聊的开场白。'; growInput(); inputEl.focus(); setMainPanel('chat'); }
+        else if (a === 'progress') toastInfo('创作进度见右侧预览与顶部阶段');
+        else if (a === 'profile') toastInfo('写卡习惯会随对话自动沉淀');
+        else toastInfo('当前版本暂未开放该工具');
+      });
+    });
+    const fh = $$(dd, '.ws-font-header')[0];
+    if (fh) fh.addEventListener('click', (e) => { e.stopPropagation(); const box = $('#cw-ws-font'); if (box) box.classList.toggle('collapsed'); });
+    $$(dd, '[data-font]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const step = Number(btn.dataset.font) || 0;
+        const next = step === 0 ? 1 : Math.max(0.85, Math.min(1.35, (Number(settings.fontScale) || 1) + step * 0.05));
+        settings.fontScale = next;
+        if (panel) panel.style.setProperty('--app-font-scale', String(next));
+        const label = $('#cw-ws-font-label'); if (label) label.textContent = Math.round(next * 100) + '%';
+        if (opts.onSettingsChange) opts.onSettingsChange({ fontScale: next });
+      });
+    });
+  }
+
+  function cyclePerm() {
+    const el = root && $('#cw-perm');
+    if (!el) return;
+    const cur = el.dataset.mode || 'auto';
+    const next = cur === 'auto' ? 'ask' : (cur === 'ask' ? 'deny' : 'auto');
+    const label = next === 'auto' ? '自动' : (next === 'ask' ? '询问' : '拒绝');
+    el.dataset.mode = next;
+    $('#cw-perm-label').textContent = label;
+    settings.permission = next;
+    if (opts.onSettingsChange) opts.onSettingsChange({ permission: next });
+  }
+
+  function cyclePersona() {
+    const el = root && $('#cw-persona');
+    if (!el) return;
+    const modes = [['default', '默认'], ['strict', '严谨'], ['creative', '创意'], ['concise', '简洁'], ['detailed', '详尽']];
+    const idx = Math.max(0, modes.findIndex((x) => x[0] === (el.dataset.persona || 'default')));
+    const next = modes[(idx + 1) % modes.length];
+    el.dataset.persona = next[0];
+    $('#cw-persona-label').textContent = next[1];
+    settings.persona = next[0];
+    if (opts.onSettingsChange) opts.onSettingsChange({ persona: next[0] });
+  }
+
+  function toggleStream() {
+    const on = settings.stream === false;
+    settings.stream = on;
+    const btn = root && $('#cw-stream-btn');
+    if (btn) btn.classList.toggle('is-on', on);
+    if (opts.onSettingsChange) opts.onSettingsChange({ stream: on });
+  }
+
+  function togglePvMenu() {
+    const menu = root && $('#cw-pv-more-menu');
+    if (!menu) return;
+    const open = !menu.classList.contains('show');
+    menu.classList.toggle('show', open);
+    const b = root && $('#cw-pv-more-btn'); if (b) b.setAttribute('aria-expanded', open ? 'true' : 'false');
+  }
+
+  function toggleAllPreview() {
+    const secs = $$(previewEl, '.pv-section');
+    if (!secs.length) return;
+    const collapse = secs.some((s) => !s.classList.contains('collapsed'));
+    secs.forEach((s) => s.classList.toggle('collapsed', collapse));
   }
 
   function bindEvents() {
     if (!root) return;
+    const cmTrigger = $('#cw-context-meter-trigger');
+    if (cmTrigger) {
+      cmTrigger.addEventListener('click', (e) => {
+        e.stopPropagation();
+        openContextPanel();
+      });
+    }
+    document.addEventListener('pointerdown', (e) => {
+      const p = $('#cw-cm-panel');
+      if (p && p.classList.contains('open') && !p.contains(e.target) && !e.target.closest('#cw-context-meter')) openContextPanel(false);
+      const pm = $('#cw-pv-more-menu');
+      if (pm && pm.classList.contains('show') && !e.target.closest('.pv-more-wrap')) { pm.classList.remove('show'); const b = $('#cw-pv-more-btn'); if (b) b.setAttribute('aria-expanded', 'false'); }
+    }, true);
     root.addEventListener('click', (e) => {
       const ex = e.target.closest('[data-example]');
       if (ex && inputEl) {
@@ -365,7 +601,19 @@ export function createShell(opts) {
       if (act === 'more') { toggleMoreMenu(); return; }
       if (act === 'slots') { hideMoreMenu(); openSlots(); return; }
       if (act === 'slotsClose') { closeSlots(); return; }
-      if (act === 'tab') { hideMoreMenu(); setMainPanel(actEl.dataset.tab); return; }
+      if (act === 'tab') { const dd = $('#cw-ws-dropdown'); if (dd) dd.classList.remove('show'); hideMoreMenu(); setMainPanel(actEl.dataset.tab); return; }
+      if (act === 'inspectorClose') { setMainPanel('chat'); return; }
+      if (act === 'workspace') { toggleWorkMenu(); return; }
+      if (act === 'perm') { cyclePerm(); return; }
+      if (act === 'persona') { cyclePersona(); return; }
+      if (act === 'stream') { toggleStream(); return; }
+      if (act === 'compact' || act === 'cmCompact') { hideMoreMenu(); if (opts.onCompact) opts.onCompact(); else toastInfo('当前没有可压缩的历史'); return; }
+      if (act === 'restoreCompact') { hideMoreMenu(); if (opts.onRestoreCompact) opts.onRestoreCompact(); else toastInfo('没有可恢复的压缩'); return; }
+      if (act === 'diag') { hideMoreMenu(); if (opts.onDiagnostics) opts.onDiagnostics(); else toastInfo('诊断信息已记录到控制台'); return; }
+      if (act === 'exportCorrupt') { hideMoreMenu(); if (opts.onExportCorrupt) opts.onExportCorrupt(); else toastInfo('没有损坏存档'); return; }
+      if (act === 'pvToggleAll') { toggleAllPreview(); return; }
+      if (act === 'pvRefresh') { if (opts.onRefresh) opts.onRefresh(); return; }
+      if (act === 'pvMore') { togglePvMenu(); return; }
       if (act === 'send') { submit(); return; }
       if (act === 'attach') { const menu = $('#cw-attach-menu'); if (menu) menu.style.display = menu.style.display === 'none' ? '' : 'none'; return; }
       if (act === 'deepThink') {
@@ -440,6 +688,10 @@ export function createShell(opts) {
         pendingAttachments.splice(Number(rem.dataset.removeAttachment), 1);
         renderPendingAttachments();
       }
+      if (e.target.closest('#cw-img-remove')) {
+        pendingAttachments = pendingAttachments.filter((a) => !a || a.kind !== 'image');
+        renderPendingAttachments();
+      }
       const att = e.target.closest('[data-attach]');
       if (att) {
         const file = $('#cw-files');
@@ -480,9 +732,13 @@ export function createShell(opts) {
 
     document.addEventListener('pointerdown', (e) => {
       const menu = $('#cw-more-menu');
-      if (menu && !menu.hidden && root && !root.contains(e.target)) hideMoreMenu();
+      if (menu && menu.classList.contains('show') && !e.target.closest('#cw-more-wrap')) hideMoreMenu();
       const fm = $('#cw-float-menu');
       if (fm && !fm.hidden && root && !root.contains(e.target)) hideFloatMenu();
+      const dd = $('#cw-ws-dropdown');
+      if (dd && dd.classList.contains('show') && !e.target.closest('#cw-ws-wrap')) dd.classList.remove('show');
+      const am = $('#cw-attach-menu');
+      if (am && am.style.display !== 'none' && !e.target.closest('#cw-attach-menu') && !e.target.closest('#cw-attach-btn')) am.style.display = 'none';
     }, true);
 
     root.querySelectorAll('[data-set]').forEach((el) => {
@@ -769,52 +1025,141 @@ export function createShell(opts) {
     });
   }
 
+  function paintTokens(v, budget) {
+    v = Number(v) || 0;
+    const cap = Number(budget) || 6000;
+    const pct = Math.max(0, Math.min(100, Math.round(v / Math.max(1, cap) * 100)));
+    const label = $('#cw-ctx-chip');
+    const fill = $('#cw-cm-fill');
+    if (label) label.textContent = pct + '%';
+    if (fill) fill.setAttribute('stroke-dashoffset', String(43.98 * (1 - pct / 100)));
+    const now = $('#cw-cm-token-now'); if (now) now.textContent = v.toLocaleString();
+    const max = $('#cw-cm-token-max'); if (max) max.textContent = cap >= 1000 ? Math.round(cap / 1000) + 'K' : String(cap);
+    const total = $('#cw-cm-total'); if (total) total.textContent = v.toLocaleString() + 'T / ' + (cap >= 1000 ? Math.round(cap / 1000) + 'K' : cap);
+    const sys = $('#cw-cm-system'); if (sys) sys.textContent = v.toLocaleString() + 'T';
+    const hist = $('#cw-cm-history'); if (hist) hist.textContent = '0T';
+    const inp = $('#cw-cm-input'); if (inp) inp.textContent = String((inputEl && inputEl.value || '').length) + ' 字';
+    const st = $('#cw-cm-status'); if (st) st.textContent = pct >= 90 ? '上下文接近上限，建议压缩' : (pct >= 60 ? '上下文使用较多' : '上下文余量充足');
+    const meter = $('#cw-context-meter');
+    if (meter) meter.title = '本轮提示词约 ' + v + ' token，预算 ' + cap;
+  }
+
+  function parseMessageSections(rawText) {
+    const text = String(rawText == null ? '' : rawText).replace(/\r\n?/g, '\n');
+    const out = [];
+    let prose = [];
+    const flushProse = () => {
+      const v = prose.join('\n').trim();
+      if (v) out.push({ type: 'content', content: v });
+      prose = [];
+    };
+    const lines = text.split('\n');
+    for (let i = 0; i < lines.length; i += 1) {
+      const line = lines[i];
+      if (/^\s*```/.test(line)) {
+        flushProse();
+        const m = line.match(/^\s*```\s*([\w-]*)/);
+        const lang = m ? (m[1] || '') : '';
+        const buf = [];
+        i += 1;
+        while (i < lines.length && !/^\s*```\s*$/.test(lines[i])) { buf.push(lines[i]); i += 1; }
+        out.push({ type: 'code', lang, content: buf.join('\n') });
+        continue;
+      }
+      if (/^:::/.test(line.trim())) {
+        flushProse();
+        const buf = [line];
+        const head = line.trim();
+        i += 1;
+        while (i < lines.length && !/^:::\s*$/.test(lines[i].trim())) { buf.push(lines[i]); i += 1; }
+        if (i < lines.length) buf.push(lines[i]);
+        out.push({ type: 'opblock', content: buf.join('\n'), head });
+        continue;
+      }
+      prose.push(line);
+    }
+    flushProse();
+    if (!out.length) out.push({ type: 'content', content: text.trim() });
+    return out;
+  }
+
+  function sectionsHtml(parts, raw, msgIdx, reasoning) {
+    const think = String(reasoning || '').trim();
+    let html = '';
+    if (think) {
+      const preview = escapeHtml(think.replace(/\s+/g, ' ').slice(0, 80));
+      html += '<div class="dsh-think" data-variant="think" data-state="ok" data-preview="true">' +
+        '<div class="dsh-think-open"><div class="dsh-think-header"><div class="dsh-think-row" data-disclosure-row data-expandable role="button" tabindex="0" aria-expanded="false">' +
+        '<span class="dsh-think-leading"><span class="dsh-think-icon-idle">' + icon('sparkle', 14) + '</span><span class="dsh-think-chevron">' + icon('arrowDown', 13) + '</span></span>' +
+        '<span class="dsh-think-shimmer"><span class="dsh-think-shimmer-content"><span class="dsh-think-shimmer dsh-think-title"><span class="dsh-think-shimmer-content"><span class="dsh-think-shimmer-text">已深度思考</span></span></span></span></span>' +
+        '<span class="dsh-think-summary"><span class="dsh-think-summary-text"><span class="dsh-think-shimmer"><span class="dsh-think-shimmer-content"><span class="dsh-think-shimmer-text">' + preview + '</span></span></span></span></span>' +
+        '</div></div><div class="dsh-think-body" hidden>' + escapeHtml(think) + '</div></div></div>';
+    }
+    const onlyShort = parts.length === 1 && parts[0].type === 'content' && String(parts[0].content || '').length <= 200;
+    parts.forEach((sec, idx) => {
+      if (onlyShort) {
+        html += '<div class="cp-inline-text">' + md(sec.content) + '</div>';
+        return;
+      }
+      const stateKey = 'm' + (msgIdx == null ? 'x' : msgIdx) + '-' + idx;
+      let ico = '答', label = '正文', cls = 'cp-section-content';
+      if (sec.type === 'code') { ico = '{}'; label = sec.lang || '代码'; cls = 'cp-section-code'; }
+      else if (sec.type === 'opblock') {
+        ico = '📝'; cls = 'cp-section-opblock';
+        const om = sec.head.match(/^:::\s*(upsert|update|delete|set|rename|read|search)\s+([^\n\r]*)/i);
+        if (om) {
+          let nm = String(om[2] || '').trim();
+          if (/^script:/i.test(nm)) nm = '脚本:' + nm.replace(/^script:\s*/i, '');
+          else if (/^regex:/i.test(nm)) nm = '正则:' + nm.replace(/^regex:\s*/i, '');
+          label = escapeHtml(om[1] + ' ' + nm);
+        } else label = '操作块';
+      }
+      const body = sec.type === 'opblock' || sec.type === 'code'
+        ? '<pre class="cp-opblock-pre">' + md(sec.content) + '</pre>'
+        : md(sec.content);
+      const previewText = String(sec.content || '').replace(/\s+/g, ' ').slice(0, 80);
+      html += '<div class="cp-section ' + cls + '">' +
+        '<div class="cp-section-header" data-section-key="' + escapeHtml(stateKey) + '" data-collapsed="true">' +
+        '<span class="cp-section-icon">' + ico + '</span><span class="cp-section-label">' + label + '</span>' +
+        (previewText ? '<span class="cp-section-preview">' + escapeHtml(previewText) + '...</span>' : '') +
+        '<span class="cp-section-toggle">展开</span></div>' +
+        '<div class="cp-section-body collapsed">' + body + '</div></div>';
+    });
+    return html;
+  }
+
+  const WELCOME_TEXT = '你好！我是你的全能写卡Agent 🤖\n\n在一个对话里，我可以帮你完成角色卡创作的一切：\n   • **角色卡主体**：世界观、角色设定、世界书条目、开场白\n   • **MVU变量系统**：变量结构、初始变量、更新规则等8条工作流资产 + HTML状态栏\n   • **前端界面**：正文美化、结构化数据面板\n   • **全自动托管**：直接说你的需求即可\n\n请先告诉我尺度和方向，我们就可以开始创作了！';
+
+  function actionBar(index, role, disabled) {
+    const items = [
+      { k: 'edit', label: '修改', ico: 'edit' },
+      { k: 'copy', label: '复制', ico: 'clipboard' },
+      { k: 'revoke', label: '撤回', ico: 'undo', danger: true },
+      { k: 'regen', label: '重试', ico: 'refresh' },
+    ];
+    return '<div class="msg-actions">' + items.map((it, i) =>
+      (i ? '<span class="msg-act-sep"></span>' : '') +
+      '<button type="button" class="msg-act' + (it.danger ? ' is-danger' : '') + '" data-msg-act="' + it.k + '" data-index="' + index + '"' + (disabled ? ' disabled' : '') + ' title="' + it.label + '">' + icon(it.ico, 12) + '<span class="msg-act-label">' + it.label + '</span></button>'
+    ).join('') + '</div>';
+  }
+
   function renderChat(messages, trace) {
     if (!logEl) return;
     const list = Array.isArray(messages) ? messages : [];
+    const showWelcome = !list.length;
+    const items = showWelcome ? [{ role: 'assistant', content: WELCOME_TEXT, index: -1, welcome: true }] : list.map((m, index) => ({ role: m && m.role === 'user' ? 'user' : (m && m.role === 'system' ? 'system' : 'assistant'), content: (m && m.content) || '', reasoning: m && m.reasoning, streaming: m && m.streaming, time: m && (m.time || m.at), index, raw: m })).filter((m) => m.role !== 'system');
     let html = '';
-    if (!list.length) {
-      html = '<div class="cw-empty-plain"><div class="cw-empty-mark">' + icon('bolt', 22) + '</div>' +
-        '<div class="cw-empty-title">写卡器已就绪</div>' +
-        '<div class="cw-empty-desc">说出角色、世界或要改的资产。Agent 会先读现有卡，再按步骤写入，不会凭空覆盖。</div>' +
-        '<div class="cw-empty-chips">' +
-        '<button type="button" data-example="新建一张卡：先给我三个方向，我选一个再展开。">新建一张卡</button>' +
-        '<button type="button" data-example="读取当前卡，列出还缺什么，然后补到可以直接开聊。">检查当前卡</button>' +
-        '<button type="button" data-example="给当前卡补三条世界书，先读已有条目，避免重复。">补世界书</button>' +
-        '</div></div>';
-    }
-    const traceList = Array.isArray(trace) ? trace : [];
-    list.forEach((m, i) => {
-      if (!m) return;
-      const role = m.role === 'user' ? 'user' : (m.role === 'system' ? 'system' : 'assistant');
-      if (role === 'system') {
-        html += '<div class="chat-msg system" data-msg-index="' + i + '"><details class="cw-msg-raw"><summary>系统 · 执行结果</summary><pre>' + escapeHtml(m.content || '') + '</pre></details></div>';
-        return;
-      }
+    items.forEach((m) => {
       const raw = String(m.content || '');
-      const split = splitOps(raw);
-      const prose = split && split.prose ? split.prose : (raw.indexOf(':::') === 0 ? '' : raw);
-      const ops = role === 'assistant' ? parseOps(raw) : [];
-      let body = '';
-      if (m.reasoning) {
-        body += '<details class="dsh-think-row"' + (m.streaming ? ' open' : '') + '><summary><span class="dsh-think-ic">' + icon('sparkle', 13) + '</span><span>思考过程</span></summary><div class="dsh-think-body pv-content">' + md(m.reasoning) + '</div></details>';
-      }
-      if (m.streaming && !prose) body += '<div class="cw-typing"><i></i><i></i><i></i></div>';
-      else body += md(prose || (ops.length ? '本轮直接执行了工具操作，写入结果见下方。' : ''));
-      if (m.streaming) body += '<span class="cw-caret"></span>';
-      const chips = ops.map((op) => '<span class="cw-op-chip" data-kind="' + escapeHtml(op.kind) + '">' + escapeHtml(op.action + ' ' + op.kind + (op.name ? ':' + op.name : '')) + '</span>').join('');
-      html += '<div class="chat-msg ' + role + '" data-msg-index="' + i + '" data-msg-role="' + role + '" data-raw-text="' + escapeHtml(raw) + '">' +
-        (role === 'assistant' ? msgAvatar(role) : '') +
-        '<div class="msg-body"><div class="bubble">' + body + '</div>' +
-        (chips ? '<div class="cw-op-chips">' + chips + '</div>' : '') +
-        (ops.length ? '<details class="cw-msg-raw"><summary>原始操作块 · ' + ops.length + ' 个</summary><pre>' + escapeHtml(raw) + '</pre></details>' : '') +
-        (role === 'assistant' ? '<div class="msg-time">' + fmtTime(m.time || m.at || Date.now()) + '</div>' : '') +
-        '<div class="msg-quick-ops">' +
-        '<button class="fb-btn" data-msg-act="copy" data-index="' + i + '" title="复制">' + icon('copy', 12) + '</button>' +
-        (role === 'assistant' ? '<button class="fb-btn" data-msg-act="regen" data-index="' + i + '" title="重新生成">' + icon('refresh', 12) + '</button>' : '') +
-        '<button class="fb-btn" data-msg-act="revoke" data-index="' + i + '" title="撤回">' + icon('undo', 12) + '</button>' +
-        '</div></div></div>';
+      const parts = m.role === 'assistant' ? parseMessageSections(raw) : [{ type: 'content', content: raw }];
+      const bubble = m.role === 'assistant' ? sectionsHtml(parts, raw, m.index, m.reasoning) : md(raw);
+      html += '<div class="chat-msg ' + m.role + '" data-msg-index="' + m.index + '" data-msg-role="' + m.role + '"' + (m.welcome ? ' data-welcome="1"' : '') + '>' +
+        '<div class="msg-body"><div class="bubble" data-raw-text="' + escapeHtml(raw) + '">' + bubble + '</div>' +
+        (m.time ? '<span class="msg-time">' + fmtTime(m.time) + '</span>' : '') +
+        actionBar(m.index, m.role, m.index < 0) +
+        '</div></div>';
     });
+    const traceList = Array.isArray(trace) ? trace : [];
     if (traceList.length) {
       const opsAll = traceList.reduce((all, st) => all.concat((st && st.ops) || []), []);
       const ok = opsAll.filter((o) => o.status === 'ok').length;
@@ -827,17 +1172,67 @@ export function createShell(opts) {
     }
     logEl.innerHTML = html;
     logEl.scrollTop = logEl.scrollHeight;
+
+    $$(logEl, '.cp-section-header').forEach((h) => {
+      h.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const sec = h.closest('.cp-section');
+        if (!sec) return;
+        const body = sec.querySelector('.cp-section-body');
+        const collapsed = h.dataset.collapsed !== 'false';
+        h.dataset.collapsed = collapsed ? 'false' : 'true';
+        const tg = h.querySelector('.cp-section-toggle');
+        if (tg) tg.textContent = collapsed ? '收起' : '展开';
+        if (body) body.classList.toggle('collapsed', !collapsed);
+      });
+    });
+    $$(logEl, '.dsh-think-row').forEach((row) => {
+      row.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const root = row.closest('.dsh-think');
+        const body = root && root.querySelector('.dsh-think-body');
+        const open = root && root.dataset.expanded !== 'true';
+        if (root) { if (open) root.dataset.expanded = 'true'; else delete root.dataset.expanded; }
+        if (body) body.hidden = !open;
+        row.setAttribute('aria-expanded', open ? 'true' : 'false');
+      });
+    });
+    $$(logEl, '.bubble').forEach((bubble) => {
+      bubble.addEventListener('click', (e) => {
+        if (e.target.closest('button,a,input,textarea,select,pre,.cp-section-header,.dsh-think-row')) return;
+        const msg = bubble.closest('.chat-msg');
+        if (!msg) return;
+        const was = msg.dataset.actions === '1';
+        $$(logEl, '.chat-msg[data-actions="1"]').forEach((m) => { if (m !== msg) delete m.dataset.actions; });
+        if (was) delete msg.dataset.actions;
+        else msg.dataset.actions = '1';
+        const rect = bubble.getBoundingClientRect();
+        const sp = document.createElement('span');
+        sp.className = 'cw-tap-ripple';
+        sp.style.width = sp.style.height = Math.max(56, Math.max(rect.width, rect.height) * 1.15) + 'px';
+        sp.style.left = (e.clientX - rect.left) + 'px';
+        sp.style.top = (e.clientY - rect.top) + 'px';
+        bubble.appendChild(sp);
+        setTimeout(() => sp.remove(), 640);
+      });
+    });
     $$(logEl, '[data-msg-act]').forEach((btn) => {
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
         const act = btn.dataset.msgAct;
         const idx = Number(btn.dataset.index);
+        if (idx < 0) return;
         const msg = list[idx] || {};
         if (act === 'copy') {
-          const txt = String(msg.content || '');
-          navigator.clipboard && navigator.clipboard.writeText(txt).then(() => {
+          navigator.clipboard && navigator.clipboard.writeText(String(msg.content || '')).then(() => {
             if (window.toastr) window.toastr.success('已复制消息内容', '写卡器');
           }).catch(() => {});
+          return;
+        }
+        if (act === 'edit') {
+          openEditorDialog({ title: '修改这条消息', value: String(msg.content || ''), onSave: (v) => {
+            if (opts.onMessageAction) opts.onMessageAction(idx, msg.role || 'assistant', 'edit', v);
+          } });
           return;
         }
         if (opts.onMessageAction) opts.onMessageAction(idx, msg.role || 'assistant', act);
@@ -845,32 +1240,126 @@ export function createShell(opts) {
     });
   }
 
+  function sectionById(data, id) {
+    const list = (data && data.sections) || [];
+    return list.find((x) => x && x.id === id) || null;
+  }
+
+  function defOn(data, def) {
+    if (def.k === 'allCard') return SEND_CARD_KEYS.every((k) => defOn(data, SEND_DEFS.find((d) => d.k === k) || { k }));
+    if (def.k === 'refPriority') return settings.refPriority !== false;
+    if (def.sections && def.sections.length) {
+      return def.sections.every((id) => { const sec = sectionById(data, id); return !sec || sec.enabled; });
+    }
+    return localSend[def.k] !== false;
+  }
+
+  function defTokens(data, def) {
+    if (!def.sections || !def.sections.length) return 0;
+    return def.sections.reduce((n, id) => {
+      const sec = sectionById(data, id);
+      return n + (sec ? (Number(sec.tokens) || 0) : 0);
+    }, 0);
+  }
+
+  function applyDefs(data, keys, on) {
+    if (settings.sendToggles == null) settings.sendToggles = {};
+    const sectionWanted = new Map();
+    keys.forEach((key) => {
+      const def = SEND_DEFS.find((d) => d.k === key);
+      if (!def) return;
+      if (key === 'allCard') {
+        SEND_CARD_KEYS.forEach((k) => applyDefs(data, [k], on));
+        return;
+      }
+      localSend[key] = on;
+      settings.sendToggles[key] = on;
+      if (def.sections) def.sections.forEach((id) => sectionWanted.set(id, on));
+    });
+    sectionWanted.forEach((val, id) => { if (opts.onToggleSection) opts.onToggleSection(id, val); });
+    if (opts.onSettingsChange) opts.onSettingsChange({ sendToggles: Object.assign({}, settings.sendToggles) });
+    if (keys.includes('refPriority')) {
+      settings.refPriority = on;
+      syncToggles();
+      if (opts.onSettingsChange) opts.onSettingsChange({ refPriority: on });
+    }
+  }
+
+  function renderSendCards(data) {
+    return SEND_COLS.map((col, ci) => {
+      const defs = SEND_DEFS.filter((d) => d.col === col.k);
+      return '<div class="cw-send-col' + (ci === 0 ? ' active' : '') + '" data-col="' + col.k + '">' +
+        '<div class="cw-send-col-head">' + escapeHtml(col.label) + ' <em>' + escapeHtml(col.hint) + '</em></div>' +
+        defs.map((def) => {
+          const on = defOn(data, def);
+          const tok = defTokens(data, def);
+          return '<div class="cw-send-card ' + (on ? 'on' : 'off') + (def.danger ? ' danger' : '') + '" data-send-key="' + def.k + '">' +
+            '<div class="cw-send-card-main"><div class="cw-send-title">' + escapeHtml(def.title) + '</div>' +
+            '<div class="cw-send-desc">' + escapeHtml(def.desc) + '</div>' +
+            (def.danger ? '<div class="cw-send-warn">关掉后 AI 可能不按格式输出，修改可能存不进卡片</div>' : '') +
+            '</div><span class="cw-send-tok" data-tok="' + def.k + '">' + (tok ? Math.round(tok / 100) / 10 + 'k' : '—') + '</span>' +
+            '<button class="cw-switch ' + (on ? 'on' : '') + '" role="switch" aria-checked="' + (on ? 'true' : 'false') + '" aria-label="' + escapeHtml(def.title) + '"><span class="cw-knob"></span></button></div>';
+        }).join('') + '</div>';
+    }).join('');
+  }
+
+  function renderSendStats(data) {
+    const onCount = SEND_DEFS.filter((d) => defOn(data, d)).length;
+    const prompt = String((data && data.promptText) || '');
+    const tokens = Math.max(0, Math.round(prompt.length / 3.6));
+    const cnt = inspectorEl && $('#cw-send-count');
+    const tok = inspectorEl && $('#cw-send-tok');
+    if (cnt) cnt.textContent = '已开启 ' + onCount + '/' + SEND_DEFS.length + ' 项';
+    if (tok) tok.textContent = tokens > 0 ? ('本轮约 ' + tokens.toLocaleString() + ' tokens') : '正在计算…';
+  }
+
   function renderInspector(data) {
     if (!inspectorEl) return;
-    const sections = (data && data.sections) || [];
-    const prompt = String((data && data.promptText) || '');
-    const total = data && data.budget || settings.budget || 6000;
-    let cards = '';
-    sections.forEach((s) => {
-      cards += '<label class="cw-send-card">' +
-        '<input type="checkbox" data-sec="' + escapeHtml(s.id) + '"' + (s.enabled ? ' checked' : '') + '>' +
-        '<div><div class="cw-send-title">' + escapeHtml(s.title || s.id) + '<em>' + (s.chars || 0) + ' 字</em></div>' +
-        '<div class="cw-send-desc">' + escapeHtml(s.desc || '') + '</div></div></label>';
-    });
-    inspectorEl.innerHTML = '<div class="cw-send-panel"><div class="cw-send-head"><div><b>' + icon('sliders', 15) + ' 发送内容</b><span>只勾选这一轮要发给 AI 的部分</b></span></div><span class="cw-send-budget">' + Math.round(prompt.length / 4) + ' / ' + total + ' T</span></div>' +
-      '<div class="cw-send-body"><div class="cw-send-col"><div class="cw-send-col-head">本轮上下文 <em>点选开关</em></div>' + cards + '</div>' +
-      '<div class="cw-send-col"><div class="cw-send-col-head">最终提示词 <em>只读</em></div><textarea class="cw-prompt-box" readonly spellcheck="false">' + escapeHtml(prompt) + '</textarea></div></div></div>';
-    $$(inspectorEl, '[data-sec]').forEach((el) => {
-      el.addEventListener('change', () => {
-        if (opts.onToggleSection) opts.onToggleSection(el.dataset.sec, el.checked);
+    const tabs = SEND_COLS.map((c, i) => '<button class="cw-send-tab' + (i === 0 ? ' on' : '') + '" data-send-tab="' + c.k + '">' + escapeHtml(c.label) + '</button>').join('');
+    inspectorEl.innerHTML = '<div class="cw-send-panel" role="region" aria-label="发送内容">' +
+      '<div class="cw-send-head"><div><b>' + icon('sliders', 15) + ' 发送内容</b><span>决定这一轮要发给 AI 的内容</span></div><button class="cw-send-x" data-act="inspectorClose" aria-label="回到聊天" title="回到聊天">← 聊天</button></div>' +
+      '<div class="cw-send-stats"><span id="cw-send-count"></span><span id="cw-send-tok"></span></div>' +
+      '<div class="cw-send-tabs">' + tabs + '</div>' +
+      '<div class="cw-send-cols">' + renderSendCards(data) + '</div>' +
+      '<div class="cw-send-foot"><button class="cw-preset" data-preset="recommend">推荐</button><button class="cw-preset" data-preset="saver">省 Token</button><button class="cw-preset" data-preset="all">全开</button><button class="cw-preset" data-preset="none">全关</button><button class="cw-send-done" data-act="inspectorClose">回到聊天</button></div>' +
+      '</div>';
+    renderSendStats(data);
+    paintTokens(Math.max(0, Math.round(String((data && data.promptText) || '').length / 3.6)), (data && data.budget) || settings.budget || 6000);
+
+    $$(inspectorEl, '[data-send-tab]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        $$(inspectorEl, '[data-send-tab]').forEach((b) => b.classList.toggle('on', b === btn));
+        $$(inspectorEl, '.cw-send-col').forEach((col) => col.classList.toggle('active', col.dataset.col === btn.dataset.sendTab));
       });
     });
+    inspectorEl.onclick = (e) => {
+      const card = e.target.closest('[data-send-key]');
+      if (card) {
+        e.preventDefault();
+        const key = card.dataset.sendKey;
+        const def = SEND_DEFS.find((d) => d.k === key);
+        if (def) applyDefs(data, [key], !defOn(data, def));
+        return;
+      }
+      const preset = e.target.closest('[data-preset]');
+      if (preset) {
+        const p = preset.dataset.preset;
+        if (p === 'all') applyDefs(data, SEND_DEFS.map((d) => d.k), true);
+        else if (p === 'none') applyDefs(data, SEND_DEFS.map((d) => d.k), false);
+        else if (p === 'saver') {
+          const keep = ['core', 'latest', 'lineEdit', 'worldName', 'worldDesc', 'personaFields', 'firstMes', 'entries'];
+          applyDefs(data, SEND_DEFS.map((d) => d.k), false);
+          applyDefs(data, keep, true);
+        } else applyDefs(data, SEND_DEFS.map((d) => d.k), true);
+        renderSendStats(data);
+      }
+    };
   }
 
   function pvSection(title, value, ico, emptyText) {
     const has = String(value == null ? '' : value).trim().length > 0;
     const content = has ? '<div class="pv-content">' + md(value) + '</div>' : '<div class="pv-empty">' + escapeHtml(emptyText || '待生成...') + '</div>';
-    return '<div class="pv-section"><h3><span class="sec-left"><span class="dot ' + (has ? 'full' : 'empty') + '"></span>' + (ico || icon('doc', 14)) + ' ' + escapeHtml(title) + '</span><span class="sec-right">' + (has ? String(value).length + ' 字' : '空') + '</span></h3>' + content + '</div>';
+    return '<div class="pv-section"><h3><span class="sec-left"><span class="dot ' + (has ? 'full' : 'empty') + '"></span>' + (ico || icon('doc', 14)) + ' ' + escapeHtml(title) + '</span><span class="sec-right">' + (has ? String(value).length + ' 字' : '空') + '<span class="pv-toggle" title="展开/收起"></span></span></h3>' + content + '</div>';
   }
 
   function renderPreview(data) {
@@ -894,6 +1383,12 @@ export function createShell(opts) {
       h += '<div class="pv-section"><h3><span class="sec-left"><span class="dot full"></span>' + icon('code', 14) + ' 脚本</span><span class="sec-right">' + scripts.length + ' 个</span></h3><div class="pv-entry-list">' + scripts.map((s) => '<div class="pv-entry"><summary><span>' + escapeHtml(s.name || '脚本') + '</span></summary></div>').join('') + '</div></div>';
     }
     previewEl.innerHTML = h;
+    $$(previewEl, '.pv-section h3').forEach((h3) => {
+      h3.addEventListener('click', () => {
+        const sec = h3.closest('.pv-section');
+        if (sec) sec.classList.toggle('collapsed');
+      });
+    });
   }
 
   function renderSessions(data) {
@@ -908,8 +1403,10 @@ export function createShell(opts) {
       busy = !!value;
       if (!root) return;
       root.classList.toggle('cw-busy', busy);
+      const composer = root.querySelector('#cw-composer');
+      if (composer) composer.classList.toggle('is-busy', busy);
       if (sendBtn) {
-        sendBtn.classList.toggle('is-busy', busy);
+        sendBtn.classList.toggle('is-waiting', busy);
         sendBtn.title = busy ? '停止生成' : '发送（Ctrl+Enter）';
         sendBtn.setAttribute('aria-label', busy ? '停止生成' : '发送');
       }
@@ -919,15 +1416,7 @@ export function createShell(opts) {
       if (statusEl) statusEl.textContent = text || '';
     },
     setTokens(n, budget) {
-      const label = $('#cw-ctx-chip');
-      const fill = $('#cw-cm-fill');
-      if (!label) return;
-      const v = Number(n) || 0;
-      const pct = Math.max(0, Math.min(100, Math.round(v / Math.max(1, budget || settings.budget || 6000) * 100)));
-      label.textContent = pct + '%';
-      if (fill) fill.setAttribute('stroke-dashoffset', String(43.98 * (1 - pct / 100)));
-      const meter = $('#cw-context-meter');
-      if (meter) meter.title = '本轮提示词约 ' + v + ' token' + (budget ? '，预算 ' + budget : '');
+      paintTokens(n, budget || settings.budget || 6000);
     },
     setPhase(text, state) {
       if (!phaseEl) return;

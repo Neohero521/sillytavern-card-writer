@@ -51,8 +51,9 @@ document.querySelector('[data-act="slots"]').click();
 await new Promise((r) => setTimeout(r, 30));
 const slPage = document.querySelector('#cw-sl-page');
 if (!slPage || slPage.hidden) throw new Error('存档页没有显示');
-if (!slPage.querySelector('.szxq-sl-list .szxq-sl-item')) throw new Error('存档条目没有按 329.59 结构渲染');
-document.querySelector('[data-act="slotsClose"]').click();
+if (slPage.querySelector('.szxq-sl-head')) throw new Error('存档页不应再有自建标题栏');
+if (!slPage.querySelector('.szxq-sl-list')) throw new Error('存档列表没有按 329.59 结构渲染');
+slPage.click();
 
 // 真实 DOM 渲染
 shell.renderChat([{ role: 'user', content: '写个白娅' }, { role: 'assistant', content: '开场白写好了', reasoning: '先确定语气', time: Date.now() }], []);
