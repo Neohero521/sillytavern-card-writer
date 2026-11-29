@@ -1,0 +1,28 @@
+name: Sync v2.10.6
+
+on:
+  push:
+    paths:
+      - '.github/workflows/sync-v2106.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download fixed files
+        run: |
+          curl -fsSL 'https://aka.doubaocdn.com/s/ujVTkI7EcL' -o src/st.js
+          curl -fsSL 'https://aka.doubaocdn.com/s/n6b5iMepoN' -o index.js
+          curl -fsSL 'https://aka.doubaocdn.com/s/UVVNVlMFeq' -o manifest.json
+          curl -fsSL 'https://aka.doubaocdn.com/s/flJNz5r6r2' -o style.css
+      - name: Commit and push
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add src/st.js index.js manifest.json style.css
+          git commit -m 'v2.10.6 修复酒馆接口返回 OK 纯文本时被误判为失败'
+          git push
