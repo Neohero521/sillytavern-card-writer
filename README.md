@@ -1,8 +1,15 @@
-# 我的写卡器 · SillyTavern 扩展（v2）
+# 我的写卡器 · SillyTavern 扩展（v3）
 
-写在酒馆里的 AI 写卡 Agent：一句需求进去，角色卡字段、世界书条目、正则、脚本各自落到酒馆真正的位置，而不是先攒一堆 JSON 再手动粘贴。
+写在酒馆里的 AI 写卡 Agent：一句需求进去，角色卡字段、世界书条目、正则、脚本各自落到酒馆真正的位置。
 
-> 版本 **2.18.0**：前端按写卡器 329.59 重做——原版 `.app / topbar / main / chat-panel / composer / preview-panel` DOM 与 IFRAME_CSS 全量移植，存档页沿用原版 `.szxq-sl-page`；写卡仍是步骤断言、快照核验、门禁回传、先读后改、压缩与复盘的真 Agent 闭环。
+> 版本 **3.0.1**：把写卡器 329.59 原脚本整体移植为酒馆扩展。界面、存档、悬浮图标、热插拔、生成管线保持原样，只把 Agent 执行层换成真实资源层。
+
+## v3.0.1：原脚本整体移植
+
+- `src/v329/cardwriter.js` 直接保留 329.59 原脚本正文，仅 6 个资产执行函数改为走 Agent 桥；不改样式、文案、动画、存档格式和 localStorage/IDB 键名。
+- `src/compat/tavern-helper.js` 优先代理酒馆助手；没有酒馆助手时回退 `getContext` / REST，并自建事件与生成兜底。
+- `src/bridge.js` 把原操作块转成真实资源操作，支持 read、search、行级 replace/insert/delete/append、整段 upsert，并保留固定 MVU 脚本与固定正则保护。
+- `index.js` 只负责加载兼容层、Agent 桥和原脚本；旧 v2 自建 UI 已删除，不再向宿主注入旧样式。
 
 ## v2.18.0：329.59 前端复刻 + 真 Agent 写卡
 
