@@ -45,9 +45,15 @@ if (!panel.querySelector('.topbar.topbar--main')) throw new Error('缺少 329.59
 if (!panel.querySelector('.chat-panel .chat-messages')) throw new Error('缺少原版 chat-panel/chat-messages');
 if (!panel.querySelector('.send-content-panel') || !panel.querySelector('.preview-panel')) throw new Error('缺少原版三栏');
 if (!panel.querySelector('.composer .chat-input')) throw new Error('缺少原版 composer');
+// 悬浮图标：原版 64px 圆角头像 + 长按快捷菜单，且使用内嵌图避免移动端断网消失
+const float = document.querySelector('#cw-float');
+if (!float || !float.querySelector('.szxq-fi-anim img') || !float.querySelector('.szxq-fi-ring')) throw new Error('悬浮图标没有按 329.59 挂载');
+if (!float.querySelector('img').src.startsWith('data:image/webp;base64,')) throw new Error('悬浮图标没有使用内嵌原版头像');
+if (!document.querySelector('#cw-float-menu .szxq-qm-items [data-action="icon"]')) throw new Error('悬浮快捷菜单缺少上传图标');
+
 
 // 存档列表：原版全屏页 + 原版卡片
-document.querySelector('[data-act="slots"]').click();
+document.querySelector('#cw-float-menu [data-action="list"]').click();
 await new Promise((r) => setTimeout(r, 30));
 const slPage = document.querySelector('#cw-sl-page');
 if (!slPage || slPage.hidden) throw new Error('存档页没有显示');
