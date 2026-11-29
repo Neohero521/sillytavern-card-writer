@@ -4,18 +4,21 @@ import { readFile } from 'node:fs/promises';
 const read = (p) => readFile(new URL('../' + p, import.meta.url), 'utf8');
 
 const v329 = await read('src/v329/cardwriter.js');
-const bridge = await read('src/bridge.js');
 const index = await read('index.js');
 const manifest = JSON.parse(await read('manifest.json'));
 
 assert.ok(v329.split('\n').length > 43000, '原脚本正文应完整移植');
-assert.equal((v329.match(/__cwAgentBridge\.applyAssetOp/g) || []).length, 6, '六个资产执行函数应接 Agent 桥');
+for (const fn of ['applyScriptOp', 'applyRegexOp', 'applyEntryOp', 'applyDeleteOp', 'applySetOp', 'applyRenameOp']) {
+  assert.match(v329, new RegExp('function ' + fn + '\\('), '缺少原版函数 ' + fn);
+}
+assert.ok(!v329.includes('__cwAgentBridge.applyAssetOp'), '资产函数不应再被简化桥接替换');
+assert.match(v329, /_execCodeSegmentEdit/, '应保留 DSH 式行级编辑/版本/回滚逻辑');
 assert.match(index, /src\/compat\/tavern-helper\.js/, '入口应先装宿主兼容层');
-assert.match(index, /src\/bridge\.js/, '入口应先装 Agent 桥');
 assert.match(index, /src\/v329\/cardwriter\.js/, '入口应加载原脚本');
-assert.match(bridge, /固定脚本受保护/, '固定 MVU 脚本保护应存在');
-assert.match(bridge, /系统固定正则受保护/, '固定正则保护应存在');
-assert.match(bridge, /_action: read/, '应支持原版 read 协议');
+assert.match(v329, /固定脚本受保护|拦截固定脚本修改/, '固定 MVU 脚本保护应存在');
+assert.match(v329, /_version:/, '行级编辑应保留版本 CAS');
+assert.match(v329, /_action:\s*read/, '应支持原版 read 协议');
+assert.match(v329, /getContext\(\)/, '应通过 getContext 兼容新版酒馆');
 assert.match(manifest.version, /^3\./);
 assert.equal(manifest.version, JSON.parse(await read('package.json')).version);
 assert.ok(!manifest.css, '不应再向宿主注入旧自建 UI 样式');

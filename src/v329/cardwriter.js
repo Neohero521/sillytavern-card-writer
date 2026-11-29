@@ -18877,10 +18877,35 @@ function buildPrompt(cardData, cardGenerated, messages, agentDirective) {
   }
 
   // 获取 SillyTavern 对象
+  // ★插件修复：ST 1.19 的 SillyTavern 全局只剩 libs/getContext，characters/getCharacters/
+  //   unshallowCharacter 等已迁到 getContext() 返回的上下文；原版直接读 SillyTavern.characters
+  //   会得到 undefined（实测写入酒馆报“无法访问酒馆角色列表”）。这里做一层兼容代理，
+  //   先查 SillyTavern 自身，再自动落到 getContext()，不改变原版 saveCharacter 的任何业务逻辑。
   function _tavern() {
     try {
-      if (typeof SillyTavern !== 'undefined') return SillyTavern;
-      if (window.parent && window.parent.SillyTavern) return window.parent.SillyTavern;
+      let st = null;
+      if (typeof SillyTavern !== 'undefined' && SillyTavern) st = SillyTavern;
+      else if (window.parent && window.parent.SillyTavern) st = window.parent.SillyTavern;
+      if (!st) return null;
+      let ctx = null;
+      try { if (typeof st.getContext === 'function') ctx = st.getContext(); } catch (_ctxErr) {}
+      if (!ctx || st.characters) return st;
+      return new Proxy(st, {
+        get: function(target, prop) {
+          if (prop in target) {
+            const v = target[prop];
+            return (typeof v === 'function') ? v.bind(target) : v;
+          }
+          if (ctx && prop in ctx) {
+            const v = ctx[prop];
+            return (typeof v === 'function') ? v.bind(ctx) : v;
+          }
+          return undefined;
+        },
+        has: function(target, prop) {
+          return (prop in target) || !!(ctx && prop in ctx);
+        }
+      });
     } catch (e) { logWarn("_tavern", e); }
     return null;
   }
@@ -31934,7 +31959,288 @@ async function clearSnapshotsAfter(msgIndex) {
       //   行级编辑成功、append / 整体重写、新建脚本返回 true。
       //   坑 4 的正面做法：分支里不写 modified，只写 _didModify，所有出口统一 return _didModify。
       function applyScriptOp(op, cd, changeLog) {
-        return __cwAgentBridge.applyAssetOp(op, cd, changeLog, 'script');
+        let _didModify = false;
+        // ★v299 脚本名清洗：剥尾随杂符号（AI 常把名字写坏，实测 chatlog 出现 `::: upsert script:脚本1）`
+        //   ——带右括号存成了"脚本1）"垃圾副本；统一清洗后匹配现有脚本）
+        const scriptName = op.key.replace(/^script:\s*/i, '').replace(/[\s]*[）)\]\]}》、.。]+$/g, '').trim() || '未命名脚本';
+        const scripts = cd.extensions.tavern_helper.scripts;
+        // 查找现有脚本
+        let sFoundIdx = -1;
+        for (let si = 0; si < scripts.length; si++) {
+          if ((scripts[si].name || '').toLowerCase() === scriptName.toLowerCase() ||
+            (scripts[si].id || '') === scriptName) {
+            sFoundIdx = si;
+            break;
+          }
+        }
+        if (sFoundIdx >= 0) {
+          // 更新（固定脚本拦截）
+          if (isFixedMvuScript(scripts[sFoundIdx])) {
+            console.warn('[opblock] 拦截固定脚本修改:', scriptName);
+            return _didModify;
+          }
+          const _opContent = String(op.content || '');
+          // ★v190 Search 工具（solo 的 Grep）：_action: search + _search: 关键词 → 跨脚本/正则/世界书全局搜索
+          //   （只读不落盘——目标脚本名只是入口标记，随便写，搜索范围永远是全卡片）
+          if (/^_action:\s*search\b/m.test(_opContent)) {
+            const _kwM = _opContent.match(/^_search:[ \t]*(.+)$/m) || _opContent.match(/^_find:[ \t]*(.+)$/m) ||
+              _opContent.match(/^_query:[ \t]*(.+)$/m) || _opContent.match(/^_keyword:[ \t]*(.+)$/m);
+            if (!_kwM || !_kwM[1].trim()) {
+              changeLog._scriptEditFailures = changeLog._scriptEditFailures || [];
+              changeLog._scriptEditFailures.push('⟦search⟧ 搜索失败——缺关键词：格式为 `_action: search` + 下一行 `_search: 要找的词`');
+              return _didModify;
+            }
+            const _sr = _searchCodeInCard(cd, _kwM[1].trim(), 30);
+            // ★v197 harness 观察策略：search 也登记"已见"（结果里已含命中原文片段，可作编辑认知来源）
+            _hObservePresent('script:' + scriptName.toLowerCase(), scripts[sFoundIdx].content || '');
+            changeLog._searchResults = changeLog._searchResults || [];
+            changeLog._searchResults.push('关键词「' + _sr.kw + '」命中 ' + _sr.hits.length + ' 处' +
+              (_sr.hits.length >= 30 ? '（已达上限30，可能还有更多）' : '') + '：\n' +
+              (_sr.hits.length ? _sr.hits.join('\n') : '（无命中——换个关键词或先 `_action: read` 看看目标）'));
+            changeLog._readOnlyActions = true;
+            return _didModify;
+          }
+          // ★v190 Read 工具（solo 的 Read）：_action: read + _lines: a-b → 回显该区间带行号原文
+          //   （每次最多60行，省略 _lines 默认前60行——超长脚本省略区想看哪段看哪段）
+          if (/^_action:\s*read\b/m.test(_opContent)) {
+            const _rdBody = _opContent.replace(/^_action:\s*read\s*[\r\n]+/gm, '')
+              .replace(/^_field:\s*[a-zA-Z_]+\s*[\r\n]+/gm, '').trim();
+            const _rdLm = _rdBody.match(_LINES_RANGE_RE);
+            // ★v312：显式 _lines: a-b 区间按区间长度读（封顶 500），不再固定 60 行（见 mergePartial read 注释）
+            const _rdMax2 = (_rdLm && _rdLm[1] && _rdLm[2]) ? Math.min(500, Math.max(1, parseInt(_rdLm[2], 10) - parseInt(_rdLm[1], 10) + 1)) : 60;
+            const _rdRes = _readLinesWithNumbers(scripts[sFoundIdx].content || '',
+              _rdLm ? _rdLm[1] : 1, _rdLm && _rdLm[2] ? _rdLm[2] : null, _rdMax2);
+            // ★v197 harness 观察策略：#1 先读才能改的数据源——read 登记"已见 + 版本戳"
+            _hObservePresent('script:' + scriptName.toLowerCase(), scripts[sFoundIdx].content || '');
+            changeLog._readResults = changeLog._readResults || [];
+            changeLog._readResults.push('⟦' + scriptName + '⟧ 第' + _rdRes.from + '-' + _rdRes.to + '行 / 共' + _rdRes.total + '行' +
+              (_rdRes.truncated ? '（本次读取区间已按单次 500 行上限截断——请继续下一页 _lines: 再 read）' : '') +
+              '｜版本 ' + _hVersionStamp('script:' + scriptName.toLowerCase()) +
+              '（编辑时加 `_version: 上面这串` 可防基于旧版本覆盖）：\n' + _rdRes.text);
+            changeLog._readOnlyActions = true;
+            return _didModify;
+          }
+          // ★脚本行级编辑（像代码编辑器改代码，不整体重写；v184 扩展 insert/insert_before 任意位置插入）：
+          //   _action: replace → 旧代码段\n---\n新代码段（精确替换任意一行/多行）
+          //   _action: delete → 旧代码段原文（精确删除）
+          //   _action: insert → 锚点段\n---\n新代码（插到锚点段之后）；insert_before → 插到锚点段之前
+          const replaceMode = /^_action:\s*replace\b/m.test(_opContent);
+          const deleteMode = /^_action:\s*delete\b/m.test(_opContent);
+          const insertMode = /^_action:\s*insert\b/m.test(_opContent);
+          const insertBeforeMode = /^_action:\s*insert_before\b/m.test(_opContent);
+          if (replaceMode || deleteMode || insertMode || insertBeforeMode) {
+            // ★v187.7 自动剥离元数据行：_action: 和 _field: 都从 body 中剥离
+            //   （即使AI在脚本块里错误地写了 _field: replaceString，也不会被当成旧代码段的一部分）
+            const _body = _opContent
+              .replace(/^_action:\s*(?:replace|delete|insert|insert_before)\s*[\r\n]+/gm, '')
+              .replace(/^_field:\s*[a-zA-Z_]+\s*[\r\n]+/gm, '')  // 自动剥离 _field: 行（正则用的字段，AI可能误写到脚本块里）
+              .trim();
+            const _target = scripts[sFoundIdx].content || '';
+            const _segAct = deleteMode ? 'delete' : (insertBeforeMode ? 'insert_before' : (insertMode ? 'insert' : 'replace'));
+            // ★v321.5 replace + 整段新代码（无 --- / find / _lines）→ 整脚本替换，不再误报“缺少 --- 分隔行”
+            if (replaceMode && _body && !/\n\s*---\s*\n/.test('\n' + _body + '\n') && !/(^|\n)\s*find\s*:/.test(_body) && !/^_lines:/m.test(_body)) {
+              const _oldWhole = String(_target || '');
+              const _wholeRb = _rollbackGuard(changeLog, 'script', scriptName, _oldWhole, _body, null, '');
+              if (_wholeRb) {
+                changeLog._scriptEditFailures = changeLog._scriptEditFailures || [];
+                changeLog._scriptEditFailures.push('⟦' + scriptName + '⟧ ' + _wholeRb.error);
+                return _didModify;
+              }
+              try {
+                const _dsW = _diffLinesStat(_oldWhole, _body);
+                if (_dsW && _dsW.sameRatio >= 0.6 && _dsW.changed >= 3) {
+                  changeLog._fullRewriteWarnings = changeLog._fullRewriteWarnings || [];
+                  changeLog._fullRewriteWarnings.push('⟦' + scriptName + '⟧ 被整体重写（' + _dsW.total + ' 行里只改了 ' + _dsW.changed + ' 行，' + Math.round(_dsW.sameRatio * 100) + '% 内容没变）——本轮已保存，但违反行级编辑协议');
+                }
+              } catch (_dsWE) {}
+              scripts[sFoundIdx].content = _body;
+              _didModify = true;
+              changeLog.updated++;
+              _syntaxCheckAfterEdit(changeLog, 'script', scriptName, _oldWhole, _body);
+              return _didModify;
+            }
+            // ★v188 统一编辑执行器（IDE式）：漂移补偿 + 编辑回显 + 语法体检
+            //   （v184 原先只做鲁棒匹配——命中了但改错位置/改出语法错误都不会被发现）
+            const _res = _execCodeSegmentEdit(changeLog, 'script', scriptName,
+              'script:' + scriptName.toLowerCase(), _target, _segAct, _body);
+            if (!_res.ok) {
+              console.warn('[opblock] 脚本行级编辑失败：⟦' + scriptName + '⟧ ' + _res.error);
+              // ★v183 失败必须反馈：写入 changeLog 供 ReAct 观察告诉 AI（原先静默失败，AI 以为改成功了）
+              changeLog._scriptEditFailures = changeLog._scriptEditFailures || [];
+              changeLog._scriptEditFailures.push('⟦' + scriptName + '⟧ ' + (deleteMode ? '删除' : (replaceMode ? '替换' : '插入')) + _res.error);
+              return _didModify;
+            }
+            scripts[sFoundIdx].content = _res.content;
+            _didModify = true;
+            changeLog.updated++;
+            return _didModify;
+          }
+          // ★大型脚本分段追加：块内第一行 _action: append → 新段拼接到已有脚本末尾（保留旧内容）
+          const appendMode = /^_action:\s*append\b/m.test(_opContent);
+          if (appendMode) {
+            // ★v187.7 自动剥离元数据行：_action: 和 _field: 都剥离
+            const _newSeg = String(op.content || '')
+              .replace(/^_action:\s*append\s*[\r\n]+/gm, '')
+              .replace(/^_field:\s*[a-zA-Z_]+\s*[\r\n]+/gm, '')
+              .trim();
+            const _oldScApp = String(scripts[sFoundIdx].content || '');
+            // ★v190 edit-lint-rollback：追加段把语法从好改坏 → 回滚不落盘（附脚本末尾原文供对照）
+            const _oldAppLines = _oldScApp.split(/\r?\n/);
+            const _appEx = _buildEditExcerpt(_oldAppLines, Math.max(0, _oldAppLines.length - 3), _oldAppLines.length - 1, 3);
+            const _appRb = _rollbackGuard(changeLog, 'script', scriptName, _oldScApp, _oldScApp + '\n' + _newSeg, null, _appEx);
+            if (_appRb) {
+              changeLog._scriptEditFailures = changeLog._scriptEditFailures || [];
+              changeLog._scriptEditFailures.push('⟦' + scriptName + '⟧ 追加' + _appRb.error);
+              return _didModify;
+            }
+            scripts[sFoundIdx].content = _oldScApp + '\n' + _newSeg;
+            _didModify = true;
+            changeLog.updated++;
+            // ★v197 观察策略：append 后登记观察（写即观察，同轮后续行级编辑放行）
+            _hObserveAfterWrite('script:' + scriptName.toLowerCase(), scripts[sFoundIdx].content);
+            // ★v188 语法体检（追加后全文检查）
+            _syntaxCheckAfterEdit(changeLog, 'script', scriptName, _oldScApp, scripts[sFoundIdx].content);
+          } else {
+            // ★v185 整体重写守卫（applyOps脚本路径）：老脚本被整段覆盖但只改了几十行 → 违规反馈（已保存）
+            const _oldSc = String(scripts[sFoundIdx].content || '');
+            let _newSc = String(op.content || '');
+      // ★v319.13：更新变量结构脚本时同样做可运行化
+      try {
+        if (typeof normalizeMvuSchemaSource === 'function' &&
+          /变量结构|mvu[-_]?schema|registerMvuSchema|mvu_zod/i.test(String(scriptName || '') + ' ' + _newSc)) {
+          _newSc = normalizeMvuSchemaSource(_newSc);
+        }
+      } catch (_nzUpdE) {}
+            // ★v190 edit-lint-rollback：整体重写把语法从好改坏 → 回滚不落盘（v185守卫只标记违规，语法坏是硬伤必须拦）
+            const _rwRb = _rollbackGuard(changeLog, 'script', scriptName, _oldSc, _newSc, null, '');
+            if (_rwRb) {
+              changeLog._scriptEditFailures = changeLog._scriptEditFailures || [];
+              changeLog._scriptEditFailures.push('⟦' + scriptName + '⟧ 整体重写' + _rwRb.error);
+              return _didModify;
+            }
+            scripts[sFoundIdx].content = op.content || '';
+            _didModify = true;
+            changeLog.updated++;
+            // ★v299 修复语义强制回执（治"AI 不主动行级替换、反复整体重写"）：用户明确要求修复
+            //   （修复/修一下/又没了/还是没有/不显示/不见了）却整体重写整脚本 → 推入失败回执（⛔ 开头，
+            //   必进下轮 observationFailures），不再只给 ⚠️ 软提示。实测 chatlog：悬浮窗 6 轮才修好，
+            //   用户点名"行级替换"AI 才改用行级编辑——整体重写从未收到"失败"信号是主因。
+            const _fixReq = /修复|修一下|修不好|修不了|又没了|还是没有|没反应|不见了|再修|怎么.*没了|不显示|不能用|还是没|重新弄/.test(String(lastUserInput || ''));
+            if (_fixReq) {
+              changeLog._scriptEditFailures = changeLog._scriptEditFailures || [];
+              changeLog._scriptEditFailures.push('⛔⟦' + scriptName + '⟧ 用户本次是修复请求（"' + String(lastUserInput || '').replace(/\s+/g, ' ').slice(0, 40) + '"）而你整体重写了整脚本——整体重写是"修了又没"多轮往返的根因（同类问题已发生过：悬浮窗连续几轮修不好）。下一轮必须：①先用 `_action: read` + `_lines:` 看当前真实源码；②用 `_action: replace`/`_action: insert`/`_action: delete` + `_lines:` 行号只改问题行。若确实需要重构，先输出一句话说明"为什么必须整体重写"再动手');
+            }
+            // ★v197 观察策略：整体重写后登记观察（写即观察）
+            _hObserveAfterWrite('script:' + scriptName.toLowerCase(), scripts[sFoundIdx].content);
+            if (!changeLog._editedAssets) changeLog._editedAssets = [];
+            const _akRW = 'script:' + scriptName.toLowerCase();
+            if (changeLog._editedAssets.indexOf(_akRW) < 0) changeLog._editedAssets.push(_akRW);
+            if (_oldSc.trim() && _newSc.trim()) {
+              const _dsSc = _diffLinesStat(_oldSc, _newSc);
+              if (_dsSc && _dsSc.sameRatio >= 0.6 && _dsSc.changed >= 3) {
+                changeLog._fullRewriteWarnings = changeLog._fullRewriteWarnings || [];
+                changeLog._fullRewriteWarnings.push('⟦' + scriptName + '⟧ 脚本被整体重写（' + _dsSc.total + ' 行里只改了 ' + _dsSc.changed + ' 行，' + Math.round(_dsSc.sameRatio * 100) + '% 内容没变）——本轮已保存，但违反行级编辑协议；下次同等改动必须用 ::: upsert script:' + scriptName + ' + _action: replace 只输出改动的行');
+              }
+              // ★v197 harness plan-mode（#10）：重大改动（整脚本重写且体量超阈值）→ 提示"计划待确认"
+              //   写卡器为自动 Agent 环境（无法人工点批准），落地为"先计划后执行"契约：
+              //   本次已执行但标记为待确认，要求 AI 下一轮要么确认该改动方向、要么用回滚+行级编辑重做
+              const _rwLines = _dsSc ? _dsSc.total : (_oldSc.split(/\r?\n/).length);
+              if (_rwLines >= 80) {
+                changeLog._planConfirmations = changeLog._planConfirmations || [];
+                changeLog._planConfirmations.push('🧭【计划模式】「' + scriptName + '」是重大改动（整脚本 ' + _rwLines + ' 行被整体重写）。harness plan-mode 同款：重大改动应先出计划待批准再执行——本轮已执行，请在下一轮回复开头确认这个方向（或说明为何需要整体重写），若判断不对：立即用行级编辑（_action: replace + _lines: 行号）把需要保留的旧段改回去，不要继续叠加重写');
+              }
+            }
+            // ★v188 语法体检（整体重写后）
+            _syntaxCheckAfterEdit(changeLog, 'script', scriptName, _oldSc, String(scripts[sFoundIdx].content || ''));
+          }
+        } else if (op.action === 'upsert') {
+          // ★v190 只读工具兜底：search 不需要目标存在（全局搜索），目标名随便写
+          const _opContentNE = String(op.content || '');
+          if (/^_action:\s*search\b/m.test(_opContentNE)) {
+            const _kwM = _opContentNE.match(/^_search:[ \t]*(.+)$/m) || _opContentNE.match(/^_find:[ \t]*(.+)$/m) ||
+              _opContentNE.match(/^_query:[ \t]*(.+)$/m) || _opContentNE.match(/^_keyword:[ \t]*(.+)$/m);
+            if (_kwM && _kwM[1].trim()) {
+              const _sr = _searchCodeInCard(cd, _kwM[1].trim(), 30);
+              changeLog._searchResults = changeLog._searchResults || [];
+              changeLog._searchResults.push('关键词「' + _sr.kw + '」命中 ' + _sr.hits.length + ' 处' +
+                (_sr.hits.length >= 30 ? '（已达上限30，可能还有更多）' : '') + '：\n' +
+                (_sr.hits.length ? _sr.hits.join('\n') : '（无命中——换个关键词，或看看上方「当前已有脚本/正则脚本」清单核对资产名）'));
+              changeLog._readOnlyActions = true;
+            } else {
+              changeLog._scriptEditFailures = changeLog._scriptEditFailures || [];
+              changeLog._scriptEditFailures.push('⟦search⟧ 搜索失败——缺关键词：格式为 `_action: search` + 下一行 `_search: 要找的词`');
+            }
+            return _didModify;
+          }
+          // ★v188 修复：编辑指令（_action:/_lines:）打到不存在的脚本时，原先会把指令文本
+          //   当代码新建一个坏脚本——现改为报失败并引导核对脚本名（正则路径v184已有此保护，脚本路径漏了）
+          if (/^_action:\s*(?:replace|delete|insert|insert_before|append|read)\b/m.test(String(op.content || '')) || /^_lines:/m.test(String(op.content || ''))) {
+            console.warn('[opblock] 编辑指令打到不存在的脚本:', scriptName);
+            changeLog._scriptEditFailures = changeLog._scriptEditFailures || [];
+            changeLog._scriptEditFailures.push('⟦' + scriptName + '⟧ 行级编辑失败——目标脚本不存在（请从上方「当前已有脚本」清单核对脚本名后重试；若想新建脚本，请去掉 _action:/_lines: 指令行、直接输出完整代码）');
+            return _didModify;
+          }
+          // 新增脚本（★v183：若块内首行是 _action: append/replace 残留指令，剥离指令行再创建，
+          //   避免"追加到不存在脚本"时把 _action 文本存进代码；v184 兼容 insert/insert_before）
+          // ★v187.7 自动剥离元数据行：_action: 和 _field: 都剥离（防止AI误把正则字段写到脚本里）
+          let _newScriptContent = String(op.content || '')
+          .replace(/^_action:\s*(?:append|replace|delete|insert|insert_before)\s*[\r\n]+/gm, '')
+          .replace(/^_field:\s*[a-zA-Z_]+\s*[\r\n]+/gm, '')
+          .trim() || op.content || '';
+        // ★v319.13：变量结构脚本走 ops 通道时也做「可运行化」——剥 import z、补 mvu_zod 注册头、
+        //   包 $(() => registerMvuSchema(...))。此前只有「散装脚本」通道做，ops 通道会把坏 schema 原样落盘。
+        try {
+          if (typeof normalizeMvuSchemaSource === 'function' &&
+            /变量结构|mvu[-_]?schema|registerMvuSchema|mvu_zod/i.test(String(scriptName || '') + ' ' + _newScriptContent)) {
+            _newScriptContent = normalizeMvuSchemaSource(_newScriptContent);
+          }
+        } catch (_nzOpsE) {}
+          // ★v311：操作块通道的"脚本N"垃圾防护（用户实况：生成状态栏时 AI 主动用
+          //   `::: upsert script:脚本1/脚本3` 把状态栏 JS 拆成垃圾脚本落盘）。
+          //   判定：名字是"脚本N"（无意义自动命名）且内容带状态栏 DOM/变量特征 → 拒绝落盘，
+          //   强反馈要求并入状态栏 HTML 的 <script>（只挡"脚本N"格式 + 状态栏特征，不误伤真实脚本）
+          try {
+            const _sbNm = String(scriptName || '').trim();
+            const _sbSc = String(_newScriptContent || '');
+            if (/^脚本\d+$/.test(_sbNm) && /(?:document\.getElementById|const\s+(?:el|\$id)\s*=\s*\(?\s*id\b|populateCharacterData|getAllVariables|waitGlobalInitialized|VARIABLE_UPDATE_ENDED|renderChars\s*\(|sb-chars|sb-logs)/.test(_sbSc)) {
+              changeLog._scriptEditFailures = changeLog._scriptEditFailures || [];
+              changeLog._scriptEditFailures.push('⟦' + scriptName + '⟧ 疑似状态栏 JS 被拆出成独立脚本（状态栏 HTML 的 <script> 必须整体写在一个 ```html 代码块里，禁止拆成"脚本N"垃圾脚本）——已拒绝落盘。请把这段代码并入状态栏 HTML 的 <script> 标签重新输出');
+              return _didModify;
+            }
+          } catch (_sbOp) {}
+          // ★v319.17 变量结构去重：已有 schema 脚本时更新它，不要再 push 第二份（用户实况：生成两份变量结构）
+        try {
+          if (_isMvuSchemaScript({ name: scriptName, content: _newScriptContent })) {
+            const _exIdx = _findMvuSchemaScriptIndex(scripts);
+            if (_exIdx >= 0) {
+              scripts[_exIdx].content = _newScriptContent;
+              scripts[_exIdx].name = '变量结构';
+              scripts[_exIdx].id = 'mvu-schema';
+              _didModify = true;
+              changeLog.updated++;
+              _hObservePresent('script:变量结构', _newScriptContent);
+              _syntaxCheckAfterEdit(changeLog, 'script', '变量结构', '', _newScriptContent);
+              return _didModify;
+            }
+          }
+        } catch (_dupScE) {}
+        scripts.push({
+          type: 'script',
+          name: scriptName,
+            enabled: true,
+            content: _newScriptContent,
+            id: 'script-' + Date.now() + '-' + Math.floor(Math.random() * 10000)
+          });
+          // ★v197 观察策略：新建即观察（本会话已见），同轮后续行级编辑放行
+          _hObservePresent('script:' + scriptName.toLowerCase(), _newScriptContent);
+          if (!changeLog._editedAssets) changeLog._editedAssets = [];
+          if (changeLog._editedAssets.indexOf('script:' + scriptName.toLowerCase()) < 0) changeLog._editedAssets.push('script:' + scriptName.toLowerCase());
+          _didModify = true;
+          changeLog.added++;
+          // ★v188 新建脚本同样体检（AI首次生成的代码可能带语法错误，落盘即报）
+          _syntaxCheckAfterEdit(changeLog, 'script', scriptName, '', _newScriptContent);
+        }
+        return _didModify;
       }
       // ★v266 从 applyOps 迁出：正则资产（regex: upsert/update）
       //   为什么：正则分支是 applyOps 里最后一块资产处理（字段级合并 / 行级编辑 / read / search / 新建），
@@ -31968,7 +32274,254 @@ async function clearSnapshotsAfter(msgIndex) {
         } catch (_e) {}
       }
       function applyRegexOp(op, cd, changeLog) {
-        return __cwAgentBridge.applyAssetOp(op, cd, changeLog, 'regex', _parseRegexOpConfig);
+        let _didModify = false;
+        const regexName = op.key.replace(/^regex:\s*/i, '').trim();
+        if (!regexName) {
+          console.warn('[opblock] 跳过空正则名');
+          return _didModify;
+        }
+        const cfg = _parseRegexOpConfig(op.content || '') || {};
+        // ★空值清洗：parseYamlSimple 把 `replaceString:`（空值）解析为 {}，String({}) 会变 "[object Object]"
+        const _rxStr = function(v) {
+          if (v === undefined || v === null) return '';
+          if (typeof v === 'object' && !Array.isArray(v)) return '';
+          return String(v);
+        };
+        cd.extensions = cd.extensions || {};
+        if (!Array.isArray(cd.extensions.regex_scripts)) cd.extensions.regex_scripts = [];
+        let rFoundIdx = -1;
+        for (let ri = 0; ri < cd.extensions.regex_scripts.length; ri++) {
+          const rr = cd.extensions.regex_scripts[ri];
+          if ((rr.scriptName || rr.script_name || '').toLowerCase() === regexName.toLowerCase() ||
+            (rr.id || '') === regexName) {
+            rFoundIdx = ri;
+            break;
+          }
+        }
+        // ★v184 正则内容行级编辑（IDE式增删改查）：块内 _action: + _field: → 对 findRegex/replaceString
+        //   做段级编辑（改状态栏HTML一个标题/一段CSS不再整份重写）。格式：
+        //   _action: replace（旧段\n---\n新段）/ delete（要删的段）/ insert（锚点\n---\n新代码，插锚点后）
+        //   / insert_before（插锚点前）/ append（追加到末尾）；_field: replaceString|findRegex（默认 replaceString）
+        const _rxRaw = String(op.content || '');
+        const _rxSegM = _rxRaw.match(/^_action:\s*(replace|delete|insert|insert_before|append|read|search)\b/m);
+        // ★v321.5 _action: replace + 整段新内容（没有 find:/---/_lines:）= 整字段替换，不是行级编辑
+        let _rxWholeReplace = false;
+        try {
+          if (_rxSegM && _rxSegM[1] === 'replace') {
+            const _fldW = (_rxRaw.match(/^_field:\s*(replaceString|findRegex)\b/m) || [])[1] || 'replaceString';
+            const _bodyW = _rxRaw.replace(/^_action:\s*[a-z_]+\s*[\r\n]+/gm, '').replace(/^_field:\s*[a-zA-Z_]+\s*[\r\n]+/gm, '').trim();
+            if (_fldW === 'replaceString' && _bodyW && !/\n\s*---\s*\n/.test('\n' + _bodyW + '\n') && !/(^|\n)\s*find\s*:/.test(_bodyW) && !/^_lines:/m.test(_bodyW)) {
+              _rxWholeReplace = true;
+            }
+          }
+        } catch (_rxWrE) {}
+        if (_rxSegM && !_rxWholeReplace) {
+          const _segAct = _rxSegM[1];
+          // ★v190 Search 工具（与脚本路径同款全局搜索，目标正则名只是入口标记）
+          if (_segAct === 'search') {
+            const _kwM = _rxRaw.match(/^_search:[ \t]*(.+)$/m) || _rxRaw.match(/^_find:[ \t]*(.+)$/m) ||
+              _rxRaw.match(/^_query:[ \t]*(.+)$/m) || _rxRaw.match(/^_keyword:[ \t]*(.+)$/m);
+            if (!_kwM || !_kwM[1].trim()) {
+              changeLog._scriptEditFailures = changeLog._scriptEditFailures || [];
+              changeLog._scriptEditFailures.push('⟦search⟧ 搜索失败——缺关键词：格式为 `_action: search` + 下一行 `_search: 要找的词`');
+              return _didModify;
+            }
+            const _sr = _searchCodeInCard(cd, _kwM[1].trim(), 30);
+            changeLog._searchResults = changeLog._searchResults || [];
+            changeLog._searchResults.push('关键词「' + _sr.kw + '」命中 ' + _sr.hits.length + ' 处' +
+              (_sr.hits.length >= 30 ? '（已达上限30，可能还有更多）' : '') + '：\n' +
+              (_sr.hits.length ? _sr.hits.join('\n') : '（无命中——换个关键词或看看上方「当前已有正则脚本」清单）'));
+            changeLog._readOnlyActions = true;
+            return _didModify;
+          }
+          // ★v190 Read 工具：_action: read + _lines: a-b → 回显该正则字段区间带行号原文
+          if (_segAct === 'read') {
+            if (rFoundIdx < 0) {
+              changeLog._scriptEditFailures = changeLog._scriptEditFailures || [];
+              changeLog._scriptEditFailures.push('⟦' + regexName + '⟧ 查看失败——目标正则不存在（请从上方「当前已有正则脚本」复制精确名称）');
+              return _didModify;
+            }
+            const _oldRxRd = cd.extensions.regex_scripts[rFoundIdx];
+            if (_oldRxRd && _oldRxRd.id && /^(d668c8a6-fa6a-444d-a5d6-8f68b73a3c36|5bb4b588-23ca-4564-8df5-882104eff764|6fb572ae-a9ea-436d-9779-ad100f1ff7f5|bf1b7441-5cf1-426d-bd6c-911332be9923|mvu-beautify-complete|mvu-beautify-thinking|mvu-status-hide)$/.test(_oldRxRd.id)) {
+              changeLog._scriptEditFailures = changeLog._scriptEditFailures || [];
+              changeLog._scriptEditFailures.push('⟦' + regexName + '⟧ 查看失败——系统固定正则受保护（思维链/变量更新/隐藏标记）');
+              return _didModify;
+            }
+            const _rdFldM = _rxRaw.match(/^_field:\s*(replaceString|findRegex)\b/m);
+            const _rdFld = _rdFldM ? _rdFldM[1] : 'replaceString';
+            const _rdBody = _rxRaw.replace(/^_action:\s*[a-z_]+\s*[\r\n]+/gm, '').replace(/^_field:\s*[a-zA-Z_]+\s*[\r\n]+/gm, '').trim();
+            const _rdLm = _rdBody.match(_LINES_RANGE_RE);
+            // ★v312：显式 _lines: a-b 区间按区间长度读（封顶 500）——状态栏 replaceString 454 行一次读全
+            const _rdMax3 = (_rdLm && _rdLm[1] && _rdLm[2]) ? Math.min(500, Math.max(1, parseInt(_rdLm[2], 10) - parseInt(_rdLm[1], 10) + 1)) : 60;
+            const _rdRes = _readLinesWithNumbers(String(_oldRxRd[_rdFld] || ''),
+              _rdLm ? _rdLm[1] : 1, _rdLm && _rdLm[2] ? _rdLm[2] : null, _rdMax3);
+            // ★v197 观察策略：正则 read 登记"已见 + 版本戳"（assetKey 与 _execCodeSegmentEdit 一致用冒号）
+            _hObservePresent('regex:' + regexName.toLowerCase() + ':' + _rdFld, String(_oldRxRd[_rdFld] || ''));
+            changeLog._readResults = changeLog._readResults || [];
+            changeLog._readResults.push('⟦' + regexName + '.' + _rdFld + '⟧ 第' + _rdRes.from + '-' + _rdRes.to + '行 / 共' + _rdRes.total + '行' +
+              (_rdRes.truncated ? '（本次读取区间已按单次 500 行上限截断——请继续下一页 _lines: 再 read）' : '') +
+              '｜版本 ' + _hVersionStamp('regex:' + regexName.toLowerCase() + ':' + _rdFld) +
+              '（编辑时加 `_version: 上面这串` 可防基于旧版本覆盖）：\n' + _rdRes.text);
+            changeLog._readOnlyActions = true;
+            return _didModify;
+          }
+          if (rFoundIdx < 0) {
+            changeLog._scriptEditFailures = changeLog._scriptEditFailures || [];
+            changeLog._scriptEditFailures.push('⟦' + regexName + '⟧ 行级编辑失败——目标正则不存在（请从上方「当前已有正则脚本」复制精确名称）');
+            return _didModify;
+          }
+          const _oldRx = cd.extensions.regex_scripts[rFoundIdx];
+          // 系统固定正则1-5禁止编辑（状态栏 mvu-status-bar 是AI可编辑资产，放行）
+          if (_oldRx && _oldRx.id && /^(d668c8a6-fa6a-444d-a5d6-8f68b73a3c36|5bb4b588-23ca-4564-8df5-882104eff764|6fb572ae-a9ea-436d-9779-ad100f1ff7f5|bf1b7441-5cf1-426d-bd6c-911332be9923|mvu-beautify-complete|mvu-beautify-thinking|mvu-status-hide)$/.test(_oldRx.id)) {
+            console.warn('[opblock] 拦截系统固定正则行级编辑:', regexName);
+            changeLog._scriptEditFailures = changeLog._scriptEditFailures || [];
+            changeLog._scriptEditFailures.push('⟦' + regexName + '⟧ 系统固定正则受保护不可编辑（思维链/变量更新/隐藏标记）');
+            return _didModify;
+          }
+          const _fldM = _rxRaw.match(/^_field:\s*(replaceString|findRegex)\b/m);
+          const _segField = _fldM ? _fldM[1] : 'replaceString';
+          const _segBody = _rxRaw.replace(/^_action:\s*[a-z_]+\s*[\r\n]+/gm, '').replace(/^_field:\s*[a-zA-Z_]+\s*[\r\n]+/gm, '').trim();
+          // ★v188 统一编辑执行器（IDE式）：漂移补偿 + 编辑回显 + 语法体检（HTML配对/正则编译）
+          const _segRes = _execCodeSegmentEdit(changeLog, 'regex', regexName + '.' + _segField,
+            'regex:' + regexName.toLowerCase() + ':' + _segField,
+            String(_oldRx[_segField] || ''), _segAct, _segBody, { field: _segField });
+          if (!_segRes.ok) {
+            console.warn('[opblock] 正则行级编辑失败：⟦' + regexName + '⟧ ' + _segRes.error);
+            changeLog._scriptEditFailures = changeLog._scriptEditFailures || [];
+            changeLog._scriptEditFailures.push('⟦' + regexName + '⟧ ' + _segField + ' 行级编辑' + _segRes.error);
+            return _didModify;
+          }
+          _oldRx[_segField] = _segRes.content;
+          _didModify = true;
+          changeLog.updated++;
+          return _didModify;
+        }
+        const _plc = (cfg.placement !== undefined && cfg.placement !== null) ? cfg.placement : [2];
+        // ★字段级编辑：只收集 AI 实际提供的字段（未提供的字段不覆盖旧值，实现"改哪项贴哪项"）
+        // ★键名别名：AI 常输出 regex= / replacement=（等号形式），兼容 findRegex/regex/find/find_regex 与 replaceString/replacement/replace/replace_string
+        const _provided = {};
+        const _frV = cfg.findRegex !== undefined ? cfg.findRegex : (cfg.regex !== undefined ? cfg.regex : (cfg.find !== undefined ? cfg.find : (cfg.find_regex !== undefined ? cfg.find_regex : undefined)));
+        if (_frV !== undefined) _provided.findRegex = _rxStr(_frV);
+        const _rsV = cfg.replaceString !== undefined ? cfg.replaceString : (cfg.replacement !== undefined ? cfg.replacement : (cfg.replace !== undefined ? cfg.replace : (cfg.replace_string !== undefined ? cfg.replace_string : undefined)));
+        if (_rsV !== undefined) _provided.replaceString = _rxStr(_rsV);
+        if (cfg.trimStrings !== undefined) _provided.trimStrings = Array.isArray(cfg.trimStrings) ? cfg.trimStrings : [];
+        if (cfg.placement !== undefined) {
+          let _p = _plc;
+          if (typeof _p === 'string') {
+            try { _p = JSON.parse(_p); } catch (_) { _p = [_p]; }
+          }
+          _provided.placement = Array.isArray(_p) ? _p : [Number(_p)];
+        }
+        if (cfg.disabled !== undefined) _provided.disabled = (cfg.disabled === true || cfg.disabled === 'true');
+        if (cfg.markdownOnly !== undefined) _provided.markdownOnly = (cfg.markdownOnly === true || cfg.markdownOnly === 'true');
+        if (cfg.promptOnly !== undefined) _provided.promptOnly = (cfg.promptOnly === true || cfg.promptOnly === 'true');
+        if (cfg.runOnEdit !== undefined) _provided.runOnEdit = (cfg.runOnEdit === true || cfg.runOnEdit === 'true');
+        if (cfg.minDepth !== undefined) _provided.minDepth = (cfg.minDepth !== undefined && cfg.minDepth !== null) ? Number(cfg.minDepth) : null;
+        if (cfg.maxDepth !== undefined) _provided.maxDepth = (cfg.maxDepth !== undefined && cfg.maxDepth !== null) ? Number(cfg.maxDepth) : null;
+        // 新增时的完整默认；更新时仅合并 provided（保留旧字段）
+        const _newRx = Object.assign({
+          id: 'regex-' + Date.now() + '-' + Math.floor(Math.random() * 10000),
+          scriptName: regexName,
+          findRegex: '',
+          replaceString: '',
+          trimStrings: [],
+          placement: [2],
+          disabled: false,
+          markdownOnly: false,
+          promptOnly: false,
+          runOnEdit: false,
+          minDepth: null,
+          maxDepth: null,
+          substituteRegex: 0
+        }, _provided);
+        if (rFoundIdx >= 0) {
+          // ★v184：系统固定正则1-5（思维链/变量更新/隐藏标记）由系统保护禁止AI修改；
+          //   状态栏正则6（mvu-status-bar）是AI可编辑资产——放行字段级编辑（与 mergePartial 白名单设计对齐，
+          //   原先误拦截导致 ::: upsert regex: 改状态栏配置静默失败）
+          const _old = cd.extensions.regex_scripts[rFoundIdx];
+          if (_old && _old.id && /^(d668c8a6-fa6a-444d-a5d6-8f68b73a3c36|5bb4b588-23ca-4564-8df5-882104eff764|6fb572ae-a9ea-436d-9779-ad100f1ff7f5|bf1b7441-5cf1-426d-bd6c-911332be9923|mvu-beautify-complete|mvu-beautify-thinking|mvu-status-hide)$/.test(_old.id)) {
+            console.warn('[opblock] 拦截固定正则修改:', regexName);
+            return _didModify;
+          }
+          const _merged = {};
+          Object.keys(_old || {}).forEach(function(k) { _merged[k] = _old[k]; });
+          Object.keys(_provided).forEach(function(k) { _merged[k] = _provided[k]; });
+          // ★v185 整体重写守卫（applyOps正则路径）：replaceString/findRegex 被整段覆盖但只改了几十行 → 违规反馈（已保存）
+          ['replaceString', 'findRegex'].forEach(function(_fK) {
+            if (_provided[_fK] !== undefined && _old && String(_old[_fK] || '').trim() && String(_provided[_fK]).trim()) {
+              const _dsRx = _diffLinesStat(String(_old[_fK] || ''), String(_provided[_fK]));
+              if (_dsRx && _dsRx.sameRatio >= 0.6 && _dsRx.changed >= 3) {
+                changeLog._fullRewriteWarnings = changeLog._fullRewriteWarnings || [];
+                changeLog._fullRewriteWarnings.push('⟦' + regexName + '⟧ ' + _fK + ' 被整体重写（' + _dsRx.total + ' 行里只改了 ' + _dsRx.changed + ' 行，' + Math.round(_dsRx.sameRatio * 100) + '% 内容没变）——本轮已保存，但违反行级编辑协议；下次同等改动必须用 ::: upsert regex:' + regexName + ' + _action: replace + _field: ' + _fK + ' 只输出改动的行');
+              }
+            }
+          });
+        const _isSbRx = regexName.indexOf('[美化]MVU状态栏') >= 0 || String(_merged.findRegex || '').indexOf('StatusPlaceHolder') >= 0;
+        if (!_isSbRx) {
+            const _beforeFence = String(_merged.replaceString || '');
+            _merged.replaceString = _ensureHtmlFence(_merged.replaceString);
+            if (_merged.replaceString !== _beforeFence) changeLog._autoFenced = (changeLog._autoFenced || 0) + 1;
+          }
+          cd.extensions.regex_scripts[rFoundIdx] = _merged;
+          _checkCaptureString(changeLog, regexName, _merged);
+          _didModify = true;
+          changeLog.updated++;
+          // ★v197 观察策略：正则字段级编辑后登记观察（写即观察，同轮后续行级编辑放行）
+          if (_provided.replaceString !== undefined) {
+            _hObservePresent('regex:' + regexName.toLowerCase() + ':replaceString', String(_merged.replaceString || ''));
+            if (!changeLog._editedAssets) changeLog._editedAssets = [];
+            if (changeLog._editedAssets.indexOf('regex:' + regexName.toLowerCase() + ':replaceString') < 0) changeLog._editedAssets.push('regex:' + regexName.toLowerCase() + ':replaceString');
+          }
+          if (_provided.findRegex !== undefined) {
+            _hObservePresent('regex:' + regexName.toLowerCase() + ':findRegex', String(_merged.findRegex || ''));
+            if (!changeLog._editedAssets) changeLog._editedAssets = [];
+            if (changeLog._editedAssets.indexOf('regex:' + regexName.toLowerCase() + ':findRegex') < 0) changeLog._editedAssets.push('regex:' + regexName.toLowerCase() + ':findRegex');
+          }
+          // ★v188 语法体检：字段级更新后按字段类型检查（HTML配对/正则编译）
+          if (_provided.replaceString !== undefined) {
+            _syntaxCheckAfterEdit(changeLog, 'regex', regexName, String(_old.replaceString || ''), String(_merged.replaceString || ''), { field: 'replaceString' });
+          }
+          if (_provided.findRegex !== undefined) {
+            _syntaxCheckAfterEdit(changeLog, 'regex', regexName, String(_old.findRegex || ''), String(_merged.findRegex || ''), { field: 'findRegex' });
+          }
+        } else if (op.action === 'upsert') {
+          // ★v186.5 源头堵漏：界面/美化类正则禁止空壳入库。真实案例：AI 用 ::: upsert regex
+          //   手写 '[界面]正文美化' 只给 findRegex 没写 replaceString，空壳与正常同名正则并存，
+          //   写入酒馆后保存角色卡一直失败（酒馆按名称索引正则）。空壳在源头拒绝，
+          //   执行结果反馈给 AI 让其补全内容。
+          const _isUiName = regexName.indexOf('[界面]') >= 0 || regexName.indexOf('[美化]') >= 0;
+          if (_isUiName && !String(_newRx.replaceString || '').trim()) {
+            changeLog._scriptEditFailures = changeLog._scriptEditFailures || [];
+            changeLog._scriptEditFailures.push('⟦' + regexName + '⟧ 界面/美化类正则必须包含 replaceString（HTML/替换内容），空壳正则会破坏酒馆保存——请输出完整内容后重试');
+            return _didModify;
+          }
+        const _isSbRxNew = regexName.indexOf('[美化]MVU状态栏') >= 0 || String(_newRx.findRegex || '').indexOf('StatusPlaceHolder') >= 0;
+        if (!_isSbRxNew) {
+            const _beforeFence = String(_newRx.replaceString || '');
+            _newRx.replaceString = _ensureHtmlFence(_newRx.replaceString);
+            if (_newRx.replaceString !== _beforeFence) changeLog._autoFenced = (changeLog._autoFenced || 0) + 1;
+          }
+          cd.extensions.regex_scripts.push(_newRx);
+          _checkCaptureString(changeLog, regexName, _newRx);
+          _didModify = true;
+          changeLog.added++;
+          // ★v197 观察策略：正则新建即观察（写即观察，同轮后续行级编辑放行）
+          if (String(_newRx.replaceString || '').trim()) _hObservePresent('regex:' + regexName.toLowerCase() + ':replaceString', String(_newRx.replaceString || ''));
+          if (String(_newRx.findRegex || '').trim()) _hObservePresent('regex:' + regexName.toLowerCase() + ':findRegex', String(_newRx.findRegex || ''));
+          if (!changeLog._editedAssets) changeLog._editedAssets = [];
+          ['replaceString', 'findRegex'].forEach(function(_k2) {
+            const _ak2 = 'regex:' + regexName.toLowerCase() + ':' + _k2;
+            if (changeLog._editedAssets.indexOf(_ak2) < 0) changeLog._editedAssets.push(_ak2);
+          });
+          // ★v188 新建正则同样体检（HTML配对/正则编译，落盘即报）
+          if (String(_newRx.replaceString || '').trim()) {
+            _syntaxCheckAfterEdit(changeLog, 'regex', regexName, '', String(_newRx.replaceString), { field: 'replaceString' });
+          }
+          if (String(_newRx.findRegex || '').trim()) {
+            _syntaxCheckAfterEdit(changeLog, 'regex', regexName, '', String(_newRx.findRegex), { field: 'findRegex' });
+          }
+        }
+        return _didModify;
       }
       // ★v263 从 applyOps 迁出：条目 upsert/update（世界书条目）——按「职责」切片第 1 步
       //   为什么：条目段是 upsert 的主干（read → 规范化 → patch → 匹配/模糊回退 → 模板/推断 → 写回），
@@ -31976,7 +32529,373 @@ async function clearSnapshotsAfter(msgIndex) {
       //   返回值 = 是否修改了卡片：read / 空 key / update 未命中返回 false；更新与新增返回 true。
       //   安全网：preview/test-upsert.js 50 项断言（read、精确更新、模糊回退、歧义、模板、缩水警告）。
       function applyEntryOp(op, cd, changeLog) {
-        return __cwAgentBridge.applyAssetOp(op, cd, changeLog, 'worldinfo');
+        // ★v192 条目只读工具：`::: upsert 条目名` + `_action: read`（可带 `_lines: a-b`）
+        //   → 回显条目 content 带行号原文。清单化注入后 AI 查看条目正文的唯一入口（同脚本/正则 read）。
+        if (/^_action:\s*read\b/m.test(String(op.content || ''))) {
+          const _eRdRaw = String(op.content || '');
+          const _eRdBody = _eRdRaw.replace(/^_action:\s*read\s*[\r\n]+/gm, '').trim();
+          const _eRdLm = _eRdBody.match(_LINES_RANGE_RE);
+          const _eNk = _opNormKey(op.key);
+          let _eFound = null;
+          for (let fi = 0; fi < cd.character_book.entries.length; fi++) {
+            if (_opNormKey(cd.character_book.entries[fi].comment) === _eNk) { _eFound = cd.character_book.entries[fi]; break; }
+          }
+          if (!_eFound) {
+            changeLog._scriptEditFailures = changeLog._scriptEditFailures || [];
+            changeLog._scriptEditFailures.push('⟦' + op.key + '⟧ 查看失败——条目不存在（请从上方「世界书条目清单」复制精确 comment）');
+            return false;
+          }
+          // ★v312：显式 _lines: a-b 区间按区间长度读（封顶 500），不再固定 60 行
+          const _rdMax4 = (_eRdLm && _eRdLm[1] && _eRdLm[2]) ? Math.min(500, Math.max(1, parseInt(_eRdLm[2], 10) - parseInt(_eRdLm[1], 10) + 1)) : 60;
+          const _eRdRes = _readLinesWithNumbers(String(_eFound.content || ''),
+            _eRdLm ? _eRdLm[1] : 1, _eRdLm && _eRdLm[2] ? _eRdLm[2] : null, _rdMax4);
+          // ★v197 观察策略：条目 read 登记"已见 + 版本戳"
+          const _eKey = 'entry:' + String(_eFound.comment || op.key || '').toLowerCase();
+          _hObservePresent(_eKey, String(_eFound.content || ''));
+          changeLog._readResults = changeLog._readResults || [];
+          changeLog._readResults.push('⟦条目:' + (_eFound.comment || op.key) + '⟧ 第' + _eRdRes.from + '-' + _eRdRes.to + '行 / 共' + _eRdRes.total + '行' +
+            (_eRdRes.truncated ? '（本次读取区间已按单次 500 行上限截断——请继续下一页 _lines: 再 read）' : '') +
+            '｜版本 ' + _hVersionStamp(_eKey) +
+            '（编辑时加 `_version: 上面这串` 可防基于旧版本覆盖）：\n' + _eRdRes.text);
+          changeLog._readOnlyActions = true;
+          return false;
+        }
+
+        const nk = _opNormKey(op.key);
+        if (!nk) {
+          console.warn('[opblock] 跳过空key');
+          return false;
+        }
+
+        // 剥去入存comment的外层装饰括号（复用顶层 _stripOuterBrackets）
+        let cleanComment = normalizeMvuEntryComment(_stripOuterBrackets(op.key));
+
+        // ===== ✅新增：构造基础增量对象（含 AI 块体元信息头里的 keys/secondary_keys/selectiveLogic/constant/...）=====
+        const basePatch = {
+          comment: cleanComment
+        };
+        // ===== 🧹清洗 MVU 条目 content 中混入的 enabled/content/comment 等配置字段 =====
+        // ★修复：先剥离可能误加的外层代码围栏（AI 用 ```yaml 包裹正文时），再做 MVU 字段清洗
+        let _cleanedContent = (op.content && op.content.trim().length > 0) ?
+          _stripEntryConfigFromContent(cleanComment, _stripCodeFence(op.content)) : op.content;
+        // ⚠️严格核心名判定（剥 [xxx]/<xxx> 前缀后精确匹配）：
+        // 避免"<自定义条目>变量当前状态使用说明"等普通条目被 indexOf 误伤、内容被强制改写成固定模板
+        const _cleanCore = _entryCommentCore(cleanComment);
+        // ★修复（用户实况"导出的角色卡和聊天气泡里的不一样"）：opblock 路径此前漏了 InitVar 规范化——
+        //   AI 输出带 stat_data 根键 / JSON 结构 / yaml 围栏的正文时原样入库，导出时才剥掉导致两端不一致。
+        //   与兜底路径（mergePartial 清洗区）同款：_stripCodeFence 已在 _cleanedContent 时做过，这里再做 InitVar 专属规范化。
+        if (_cleanedContent && _isInitVarComment(cleanComment, _cleanedContent)) {
+          _cleanedContent = normalizeInitVarContent(_cleanedContent);
+        }
+        // 变量当前状态条目：强制规范化为标准格式（丢弃变量实际值/配置字段）
+        if (_cleanedContent && (_cleanCore === '变量当前状态' || _cleanCore === '变量列表')) {
+          _cleanedContent = normalizeVarListContent(_cleanedContent);
+        }
+        // 变量输出格式/强调条目：强制使用固定模板，丢弃AI混入的变量值/配置字段
+        if (_cleanedContent && (_cleanCore === '变量输出格式' || _cleanCore === '变量输出格式强调')) {
+          _cleanedContent = normalizeVarOutputFormatContent(cleanComment, _cleanedContent);
+        }
+        // ★v280 第7条状态栏占位提醒：强制固定模板（用户实况：AI 写的提醒内容不统一）
+        if (_cleanedContent && _cleanCore === '占位符提醒') {
+          _cleanedContent = normalizeStatusPlaceholderContent(_cleanedContent);
+        }
+        // 变量更新规则条目：规范化缩进/range格式/移除string的type字段
+        if (_cleanedContent && _cleanCore === '变量更新规则') {
+          _cleanedContent = normalizeVarUpdateRuleContent(_cleanedContent);
+        }
+        if (_cleanedContent && _cleanedContent.trim().length > 0) basePatch.content = _cleanedContent;
+        const metaKeysTop = ['keys', 'secondary_keys', 'selectiveLogic', 'constant', 'selective', 'depth', 'cooldown', 'sticky', 'delay',
+          'vectorized', 'prevent_recursion', 'exclude_recursion', 'delay_until_recursion', 'use_regex',
+          'probability', 'group', 'order', 'insertion_order', 'position', 'useProbability', 'scan_depth',
+          'match_whole_words', 'enabled', 'group_weight', 'role', 'case_sensitive', 'use_group_scoring',
+          'group_override', 'ignore_budget', 'addMemo', 'outlet_name', 'automation_id', 'triggers',
+          'match_persona_description', 'match_character_description', 'match_character_personality',
+          'match_character_depth_prompt', 'match_scenario', 'match_creator_notes'
+        ];
+        const extMap = {
+          selectiveLogic: 'selectiveLogic',
+          depth: 'depth',
+          position: 'position',
+          sticky: 'sticky',
+          cooldown: 'cooldown',
+          delay: 'delay',
+          probability: 'probability',
+          useProbability: 'useProbability',
+          prevent_recursion: 'prevent_recursion',
+          exclude_recursion: 'exclude_recursion',
+          delay_until_recursion: 'delay_until_recursion',
+          scan_depth: 'scan_depth',
+          match_whole_words: 'match_whole_words',
+          case_sensitive: 'case_sensitive',
+          use_group_scoring: 'use_group_scoring',
+          group: 'group',
+          group_weight: 'group_weight',
+          group_override: 'group_override',
+          role: 'role',
+          outlet_name: 'outlet_name',
+          automation_id: 'automation_id',
+          triggers: 'triggers',
+          match_persona_description: 'match_persona_description',
+          match_character_description: 'match_character_description',
+          match_character_personality: 'match_character_personality',
+          match_character_depth_prompt: 'match_character_depth_prompt',
+          match_scenario: 'match_scenario',
+          match_creator_notes: 'match_creator_notes',
+          ignore_budget: 'ignore_budget',
+          addMemo: 'addMemo',
+          vectorized: 'vectorized'
+        };
+        let extPatch = null;
+        for (let _mki = 0; _mki < metaKeysTop.length; _mki++) {
+          const _mk = metaKeysTop[_mki];
+          if (op[_mk] === undefined) continue;
+          if (extMap[_mk] !== undefined) {
+            extPatch = extPatch || {};
+            extPatch[extMap[_mk]] = op[_mk];
+          } else {
+            basePatch[_mk] = op[_mk];
+          }
+        }
+
+        // 精确匹配现有条目
+        let foundIdx = -1;
+        for (let fi = 0; fi < cd.character_book.entries.length; fi++) {
+          if (_opNormKey(cd.character_book.entries[fi].comment) === nk) {
+            foundIdx = fi;
+            break;
+          }
+        }
+        // ★v211 str_replace 闭环（harness str_replace 工具移植）：update 精确 comment
+        //   未命中时，归一化模糊回退——目标名称（去 <前缀> 取名称）对现有条目名称做
+        //   「双向子串包含」判定（白娅 ⊂ 白娅的银发 / 反向）；唯一候选才替换（防误伤），
+        //   歧义（名字太泛命中多条）拒绝不落盘。不做字符集相似回退——单字差（白娅/
+        //   白夜）极可能是不同实体，替换即误伤（harness 精神：精确+唯一，模糊仅限包含）。
+        //   upsert 不触发回退：其语义是"新增或更新"，精确未命中按新增处理（保持现有行为）。
+        //   注意：不能复用 _entryCommentCore（它提取尖括号内前缀如 <人物>→人物），
+        //   必须去前缀取名称（<人物>白娅→白娅），否则同前缀条目全被误判为候选。
+        let _fuzzyCands = [];
+        if (foundIdx < 0 && op.action === 'update') {
+          const _stripPrefix = function(c) { return String(c || '').replace(/^<[^>]+>\s*/, '').trim(); };
+          const _nkCore = _stripPrefix(cleanComment);
+          if (_nkCore && _nkCore.length >= 2) {
+            const _nkNorm = _opNormKey(_nkCore);
+            for (let fi2 = 0; fi2 < cd.character_book.entries.length; fi2++) {
+              const _ec = _stripPrefix(cd.character_book.entries[fi2].comment || '');
+              if (!_ec || _ec.length < 2) continue;
+              const _eNorm = _opNormKey(_ec);
+              if (_nkNorm && _eNorm &&
+                  (_eNorm.indexOf(_nkNorm) >= 0 || _nkNorm.indexOf(_eNorm) >= 0)) {
+                _fuzzyCands.push(fi2);   // 双向子串包含
+              }
+            }
+            if (_fuzzyCands.length === 1) foundIdx = _fuzzyCands[0];
+          }
+        }
+
+        if (foundIdx >= 0) {
+          // 更新
+          // ★v211：模糊回退命中的可追溯记录（AI 可看到"精确未命中→已按近似名更新"）
+          if (_fuzzyCands.length === 1) {
+            changeLog._fuzzyHits = changeLog._fuzzyHits || [];
+            changeLog._fuzzyHits.push('⟦' + op.key + '⟧ 精确未命中，模糊回退命中『' + cd.character_book.entries[foundIdx].comment + '』');
+          }
+          const oldEntry = cd.character_book.entries[foundIdx];
+          const mergedEntry = Object.assign({}, oldEntry, basePatch);
+          if (extPatch) mergedEntry.extensions = Object.assign({}, (oldEntry && oldEntry.extensions) || {}, extPatch);
+          // order 三向同步：AI 写的顶层 order / insertion_order 必须同步到三处，否则导出时 insertion_order 优先会吞掉新值
+          if (basePatch.order !== undefined) {
+            mergedEntry.insertion_order = basePatch.order;
+            mergedEntry.extensions = mergedEntry.extensions || {};
+            mergedEntry.extensions.order = basePatch.order;
+          } else if (basePatch.insertion_order !== undefined) {
+            mergedEntry.insertion_order = basePatch.insertion_order;
+            mergedEntry.extensions = mergedEntry.extensions || {};
+            mergedEntry.extensions.order = basePatch.insertion_order;
+          }
+          // ===== ✅新增：keys 为空时，按<标签>分类+实体名自动派生（蓝灯不派生）=====
+          const _tmplHere = getEntryTemplate(mergedEntry.comment || '');
+          // ★修复（用户实况"生成的MVU变量还是没有优先级权重"）：update 已有 MVU 条目时
+          //   同样强制模板 meta（与 upsert/mergePartial 同口径）——AI 改条目写错 position/depth/order
+          //   或乱加触发词都会被纠正回规范值；第7条 <状态栏>占位符提醒 恒为常驻(蓝灯)+高权重
+          {
+            const _updCore = _entryCommentCore(mergedEntry.comment || '');
+            const _isUpdMvuSys = (_updCore === '变量输出格式' || _updCore === '变量输出格式强调' || _updCore === '变量更新规则' ||
+              _isInitVarComment(mergedEntry.comment, mergedEntry.content) || (_updCore === '变量当前状态' || _updCore === '变量列表') ||
+              (String(mergedEntry.comment || '').indexOf('状态栏') >= 0 && (String(mergedEntry.comment || '').indexOf('占位') >= 0 || String(mergedEntry.comment || '').indexOf('提醒') >= 0)));
+            if (_isUpdMvuSys && _tmplHere) {
+              mergedEntry.selective = _tmplHere.selective;
+              mergedEntry.constant = _tmplHere.constant;
+              mergedEntry.insertion_order = _tmplHere.order;
+              mergedEntry.keys = [];
+              mergedEntry.secondary_keys = [];
+              if (_tmplHere.enabled !== undefined) mergedEntry.enabled = _tmplHere.enabled;
+              mergedEntry.extensions = mergedEntry.extensions || {};
+              mergedEntry.extensions.order = _tmplHere.order;
+              mergedEntry.extensions.position = _tmplHere.position;
+              mergedEntry.extensions.depth = _tmplHere.depth;
+            }
+          }
+          // ★修复 P0-17：EJS 阶段条目（禁用、纯文本、命名含 _阶段NN_）不派生触发词——
+          // 阶段条目由控制器 getwi 加载，意外获得 keys 会被 ST 自动激活，破坏多阶段互斥
+          if ((!mergedEntry.keys || mergedEntry.keys.length === 0) && !_isEjsStageEntry(mergedEntry.comment, mergedEntry.content) && !((_tmplHere && _tmplHere.constant) || mergedEntry.constant)) {
+            try {
+              mergedEntry.keys = _deriveEntryKeys(mergedEntry.comment, _tmplHere, mergedEntry.content);
+            } catch (derr) { logWarn("_deriveEntryKeys", derr); }
+          }
+          if (!mergedEntry.secondary_keys) mergedEntry.secondary_keys = [];
+          // ★v192 清单化配套守卫（软性，不阻断）：旧正文较长而新正文大幅缩水 → 大概率是
+          //   AI 没先 read 就凭摘要改条目（v191 全文注入时无此风险）。合法精简不受影响
+          //   （只在缩到不足一半且旧文>200字时提示），AI 可下轮 read 后重发完整内容。
+          if (basePatch.content !== undefined && basePatch.content !== null) {
+            const _oldLen = String((oldEntry && oldEntry.content) || '').length;
+            const _newLen = String(basePatch.content || '').length;
+            if (_oldLen > 200 && _newLen > 0 && _newLen < _oldLen * 0.5) {
+              changeLog._entryShrinkWarnings = changeLog._entryShrinkWarnings || [];
+              changeLog._entryShrinkWarnings.push('⟦' + (mergedEntry.comment || op.key) + '⟧ 新正文仅' + _newLen + '字，不足原文(' + _oldLen + '字)一半——若是有意精简可忽略；若是修改该条，先 `_action: read` 该条目拿完整旧正文，再输出 旧内容+改动 的完整版（凭摘要改会丢内容）');
+            }
+          }
+          cd.character_book.entries[foundIdx] = mergedEntry;
+          changeLog.updated++;
+          // ★v197 观察策略：条目更新登记观察（写即观察）
+          _hObserveAfterWrite('entry:' + String(mergedEntry.comment || op.key || '').toLowerCase(), String(mergedEntry.content || ''));
+          if (!changeLog._editedAssets) changeLog._editedAssets = [];
+          const _eUpdKey = 'entry:' + String(mergedEntry.comment || op.key || '').toLowerCase();
+          if (changeLog._editedAssets.indexOf(_eUpdKey) < 0) changeLog._editedAssets.push(_eUpdKey);
+          return true;
+        } else {
+          // upsert: 新增；update: 警告不新增
+          if (op.action === 'update') {
+            console.warn('[opblock] update 找不到条目:', op.key);
+            // ★v211：未命中/歧义都落到操作回执（触发 op-failed 摩擦、用户可见、可回溯）
+            changeLog._opErrors = changeLog._opErrors || [];
+            if (_fuzzyCands.length > 1) {
+              changeLog._opErrors.push('🔒【update 歧义】「' + op.key + '」模糊匹配到 ' + _fuzzyCands.length + ' 条（' + _fuzzyCands.map(function(x) { return cd.character_book.entries[x].comment; }).join('、').slice(0, 120) + '）——名字太泛已拒绝修改，请用精确 comment 重发');
+            } else {
+              changeLog._opErrors.push('🔒【update 未命中】「' + op.key + '」——不存在该条目（可用 `_action: read` 查看现有条目名后重发）');
+            }
+          } else {
+            const newEntry = Object.assign({
+              comment: cleanComment,
+              content: op.content || '',
+              keys: [],
+              secondary_keys: [],
+              extensions: {}
+            }, basePatch);
+            if (extPatch) newEntry.extensions = Object.assign({}, newEntry.extensions || {}, extPatch);
+
+            // ★v317.4 新建 InitVar 初始值中性化（数字=0 / 其他=null，禁止编造剧情数值；更新已有条目不干预）
+            if (_isInitVarComment(newEntry.comment || '', newEntry.content || '')) {
+              const _neuInit = neutralizeInitVarContent(newEntry.content);
+              if (_neuInit && _neuInit.trim()) newEntry.content = _neuInit;
+            }
+
+            // ===== 优先级：AI 显式元信息 > 内容特征推断 > 模板 > 通用兜底 =====
+            // 1) 内容特征推断（只填 AI 没写的字段；ext 字段分流到 newEntry.extensions）
+            try {
+              const inferred = inferEntryConfig(newEntry.comment || '', newEntry.content);
+              const _extMapForInfer = {
+                selectiveLogic:1, depth:1, position:1, sticky:1, cooldown:1, delay:1,
+                probability:1, useProbability:1, prevent_recursion:1, exclude_recursion:1,
+                delay_until_recursion:1, scan_depth:1, match_whole_words:1, case_sensitive:1,
+                use_group_scoring:1, group:1, group_weight:1, group_override:1, role:1,
+                outlet_name:1, automation_id:1, triggers:1, vectorized:1, ignore_budget:1, addMemo:1
+              };
+              if (!newEntry.extensions) newEntry.extensions = {};
+              Object.keys(inferred).forEach(function(k) {
+                if (_extMapForInfer[k]) {
+                  if (newEntry.extensions[k] === undefined) newEntry.extensions[k] = inferred[k];
+                } else {
+                  if (newEntry[k] === undefined) newEntry[k] = inferred[k];
+                }
+              });
+            } catch (_) {}
+
+            // 2) 模板兜底
+            const _tmplNew = getEntryTemplate(newEntry.comment || '');
+            if (_tmplNew) {
+              // MVU 系统条目强制使用模板的 selective/constant 值
+              const _isNewMvuSys = (String(newEntry.comment || '').toLowerCase().indexOf('变量输出格式') >= 0 ||
+                String(newEntry.comment || '').toLowerCase().indexOf('变量更新规则') >= 0 ||
+                String(newEntry.comment || '').toLowerCase().indexOf('[initvar]') >= 0 ||
+                String(newEntry.comment || '').indexOf('初始变量') >= 0 ||
+                (String(newEntry.comment || '').indexOf('变量当前状态') >= 0 || String(newEntry.comment || '').indexOf('变量列表') >= 0) ||
+                (String(newEntry.comment || '').indexOf('状态栏') >= 0 && (String(newEntry.comment || '').indexOf('占位') >= 0 || String(newEntry.comment || '').indexOf('提醒') >= 0)));
+              if (_isNewMvuSys) {
+                // ★修复（用户实况"生成的MVU变量还是没有优先级权重"）：AI 生成走本路径（::: 操作块），
+                //   之前只有 selective/constant 强制模板，position/depth/order 在 AI 显式写错时被落库。
+                //   现与 mergePartial 同口径：MVU 规范条目 meta 一律模板为准（AI 错值也纠正），
+                //   常驻条目触发词清空（"变量占位符提醒的关键字有问题"），enabled 补模板值。
+                newEntry.selective = _tmplNew.selective;
+                newEntry.constant = _tmplNew.constant;
+                newEntry.insertion_order = _tmplNew.order;
+                newEntry.order = _tmplNew.order;
+                newEntry.keys = [];
+                newEntry.secondary_keys = [];
+                if (_tmplNew.enabled !== undefined) newEntry.enabled = _tmplNew.enabled;
+                if (!newEntry.extensions) newEntry.extensions = {};
+                newEntry.extensions.order = _tmplNew.order;
+                newEntry.extensions.position = _tmplNew.position;
+                newEntry.extensions.depth = _tmplNew.depth;
+              } else {
+                if (newEntry.constant === undefined) newEntry.constant = _tmplNew.constant;
+                if (newEntry.selective === undefined) newEntry.selective = _tmplNew.selective;
+                if (newEntry.insertion_order === undefined) newEntry.insertion_order = _tmplNew.order;
+                // AI 显式写了顶层 order（操作块元信息）→ 优先级最高，覆盖模板值
+                if (newEntry.order !== undefined && newEntry.order !== null) {
+                  newEntry.insertion_order = newEntry.order;
+                }
+                // 同步 extensions.order 与顶层 insertion_order：优先尊重 AI 显式写的 order
+                if (newEntry.extensions && newEntry.extensions.order !== undefined) {
+                  newEntry.insertion_order = newEntry.extensions.order;
+                } else if (newEntry.extensions) {
+                  newEntry.extensions.order = newEntry.insertion_order;
+                }
+                // AI 顶层 order 也回写到 extensions.order，保证导出/写入一致
+                if (newEntry.order !== undefined && newEntry.extensions) {
+                  newEntry.extensions.order = newEntry.order;
+                }
+              }
+              if (newEntry.use_regex === undefined) newEntry.use_regex = _tmplNew.use_regex;
+              if (!newEntry.extensions) newEntry.extensions = {};
+              const ext = newEntry.extensions;
+              if (ext.position === undefined) ext.position = _tmplNew.position;
+              if (ext.depth === undefined) ext.depth = _tmplNew.depth;
+              if (ext.probability === undefined) ext.probability = _tmplNew.probability;
+              if (ext.useProbability === undefined) ext.useProbability = _tmplNew.useProbability;
+              if (ext.selectiveLogic === undefined) ext.selectiveLogic = _tmplNew.selectiveLogic;
+              if (ext.prevent_recursion === undefined) ext.prevent_recursion = _tmplNew.prevent_recursion;
+              if (ext.exclude_recursion === undefined) ext.exclude_recursion = _tmplNew.exclude_recursion;
+              if (ext.delay_until_recursion === undefined) ext.delay_until_recursion = _tmplNew.delay_until_recursion;
+              if (ext.scan_depth === undefined) ext.scan_depth = _tmplNew.scan_depth;
+              if (ext.group === undefined) ext.group = _tmplNew.group;
+              if (ext.group_weight === undefined) ext.group_weight = _tmplNew.group_weight;
+              if (ext.match_whole_words === undefined) ext.match_whole_words = _tmplNew.match_whole_words;
+              if (ext.sticky === undefined) ext.sticky = _tmplNew.sticky;
+              if (ext.cooldown === undefined) ext.cooldown = _tmplNew.cooldown;
+              if (ext.delay === undefined) ext.delay = _tmplNew.delay;
+            }
+            if (newEntry.position === undefined) delete newEntry.position;
+            // ===== ✅新增：新条目 keys 为空自动派生 =====
+            // ★修复 P0-17：EJS 阶段条目（禁用、纯文本、命名含 _阶段NN_）不派生触发词——
+            // 阶段条目由控制器 getwi 加载，意外获得 keys 会被 ST 自动激活，破坏多阶段互斥
+            if ((!newEntry.keys || newEntry.keys.length === 0) && !_isEjsStageEntry(newEntry.comment, newEntry.content) && !(newEntry.constant || (_tmplNew && _tmplNew.constant))) {
+              try {
+                newEntry.keys = _deriveEntryKeys(newEntry.comment, _tmplNew, newEntry.content);
+              } catch (derr2) { logWarn("_deriveEntryKeys", derr2); }
+            }
+            if (!newEntry.secondary_keys) newEntry.secondary_keys = [];
+            cd.character_book.entries.push(newEntry);
+            changeLog.added++;
+            // ★v197 观察策略：条目新建即观察（写即观察）
+            _hObserveAfterWrite('entry:' + String(newEntry.comment || op.key || '').toLowerCase(), String(newEntry.content || ''));
+            if (!changeLog._editedAssets) changeLog._editedAssets = [];
+            const _eNewKey = 'entry:' + String(newEntry.comment || op.key || '').toLowerCase();
+            if (changeLog._editedAssets.indexOf(_eNewKey) < 0) changeLog._editedAssets.push(_eNewKey);
+            return true;
+          }
+        }
+
+        return false;
       }
       // ★v262 从 applyOps 迁出：交互协议块（todo / ask_user / plan）分发
       //   为什么：这三块只写 changeLog、不落盘，而且都是"处理完即 return"的提前返回。
@@ -32109,7 +33028,105 @@ async function clearSnapshotsAfter(msgIndex) {
       }
       // ★v253 从 applyOps 拆出的动作处理器：delete
       function applyDeleteOp(op, cd, changeLog) {
-        return __cwAgentBridge.applyAssetOp(op, cd, changeLog, 'delete');
+        let _didModify = false;
+        // 检测是否是脚本删除（key以 script: 开头）
+        if (op.key && /^script:/i.test(op.key)) {
+          // ★v299 删除路径同样清洗脚本名（与 applyScriptOp 一致）
+          const delScriptName = op.key.replace(/^script:\s*/i, '').replace(/[\s]*[）)\]\]}》、.。]+$/g, '').trim() || '未命名脚本';
+          const delScripts = cd.extensions.tavern_helper.scripts;
+          let delCount = 0;
+          cd.extensions.tavern_helper.scripts = delScripts.filter(function(s) {
+            const match = (s.name || '').toLowerCase() === delScriptName.toLowerCase() ||
+              (s.id || '') === delScriptName;
+            if (match && isFixedMvuScript(s)) {
+              console.warn('[opblock] 拦截固定脚本删除:', delScriptName);
+              return true; // 保留
+            }
+            if (match) delCount++;
+            return !match;
+          });
+          if (delCount > 0) {
+            _didModify = true;
+            changeLog.deleted += delCount;
+            // ★v200 观察策略：脚本删除后登记 absent——否则观察记录残留 present，
+            //   后续对已删目标发编辑会被放行（观察策略失效），锚点未命中产生误导性报错
+            _hObserveAbsent('script:' + delScriptName.toLowerCase());
+            if (!changeLog._editedAssets) changeLog._editedAssets = [];
+            const _akDel = 'script:' + delScriptName.toLowerCase();
+            if (changeLog._editedAssets.indexOf(_akDel) < 0) changeLog._editedAssets.push(_akDel);
+          }
+          return _didModify;
+        }
+
+        // ★ 删除自由正则：::: delete regex:正则名
+        if (op.key && /^regex:/i.test(op.key)) {
+          const delRegexName = op.key.replace(/^regex:\s*/i, '').trim();
+          cd.extensions = cd.extensions || {};
+          if (!Array.isArray(cd.extensions.regex_scripts)) cd.extensions.regex_scripts = [];
+          const _rxBefore = cd.extensions.regex_scripts.length;
+          cd.extensions.regex_scripts = cd.extensions.regex_scripts.filter(function(rr) {
+            const _m = (String(rr.scriptName || rr.script_name || '')).toLowerCase() === delRegexName.toLowerCase() ||
+              (rr.id || '') === delRegexName;
+            if (_m && rr.id && /^(d668c8a6-fa6a-444d-a5d6-8f68b73a3c36|5bb4b588-23ca-4564-8df5-882104eff764|6fb572ae-a9ea-436d-9779-ad100f1ff7f5|bf1b7441-5cf1-426d-bd6c-911332be9923|mvu-beautify-complete|mvu-beautify-thinking|mvu-status-hide)$/.test(rr.id)) {
+              console.warn('[opblock] 拦截固定正则删除:', delRegexName);
+              return true; // 保留
+            }
+            return !_m;
+          });
+          const _delCount = _rxBefore - cd.extensions.regex_scripts.length;
+          if (_delCount > 0) {
+            _didModify = true;
+            changeLog.deleted += _delCount;
+            // ★v200 观察策略：正则删除后登记 absent（与脚本删除同口径）
+            _hObserveAbsent('regex:' + delRegexName.toLowerCase());
+          }
+          return _didModify;
+        }
+
+        const dk = _opNormKey(op.key);
+        if (!dk) {
+          console.warn('[opblock] delete空key');
+          return _didModify;
+        }
+        let removeCount = 0;
+        const _deletedComments = []; // ★v200 实际被删条目的卡内 comment（登记 absent 观察用）
+        const strippedDk = dk.replace(/^[<\[【⟦『「〈《\(\[{]+|[>\]】⟧』」〉》\)\]}]+$/g, '').trim();
+        cd.character_book.entries = cd.character_book.entries.filter(function(e) {
+          if (!e || typeof e !== 'object') {
+            removeCount++;
+            return false;
+          } // 防御：null/字符串/数字直接当脏数据删掉
+          const ek = _opNormKey(e.comment || '');
+          const strippedEk = ek.replace(/^[<\[【⟦『「〈《\(\[{]+|[>\]】⟧』」〉》\)\]}]+$/g, '').trim();
+          // ★只走规范化后的精确相等（去括号、小写化）。
+          //   原先用 indexOf 子串匹配会"删林月连带删林月之章"——误删不可挽回，漏删会经 _deleteFailures 提示 AI 用精确 comment 重试。
+          const shouldDelete = (ek === dk) || (strippedDk && strippedEk && strippedEk === strippedDk);
+          if (shouldDelete) {
+            removeCount++;
+            if (e.comment) _deletedComments.push(String(e.comment));
+          }
+          return !shouldDelete;
+        });
+        if (removeCount > 0) {
+          _didModify = true;
+          changeLog.deleted += removeCount;
+          // ★v200 观察策略：条目删除后登记 absent（harness fs-observation-policy：删除后 read 才知道目标不存在）
+          //   用卡内真实 comment 作 assetKey（与 read/更新登记口径一致；AI 删除名可能有装饰括号差异）
+          (_deletedComments.length ? _deletedComments : [String(op.key || '')]).forEach(function(_dc) {
+            _hObserveAbsent('entry:' + _dc.toLowerCase());
+          });
+          if (!changeLog._editedAssets) changeLog._editedAssets = [];
+          const _akDelE = 'entry:' + String((_deletedComments[0] || op.key || '')).toLowerCase();
+          if (changeLog._editedAssets.indexOf(_akDelE) < 0) changeLog._editedAssets.push(_akDelE);
+        } else {
+          // ⚠️【修复AI删除条目不生效 #2】用户反馈：AI写了删除指令，但预览里旧条目一直堆叠，完全看不到删除。
+          // 原来删除失败只打 console.warn，用户看不到。这里把 applyOps 中 delete 没匹配到条目的 key 挂到
+          // changeLog._deleteFailures 上，外层 callAIChat 会弹 Toast 明确告诉用户"删失败了，comment不对"。
+          console.warn('[opblock] delete 找不到条目:', op.key);
+          changeLog._deleteFailures = changeLog._deleteFailures || [];
+          changeLog._deleteFailures.push(String(op.key || '').slice(0, 120));
+        }
+        return _didModify;
       }
       // ★v256 从 applyOps 迁出的纯函数（只依赖入参，不碰 changeLog）
       function _isMvuEntryKey(comment) {
@@ -32134,10 +33151,66 @@ async function clearSnapshotsAfter(msgIndex) {
 
       // ★v252 从 applyOps 拆出的两个动作处理器（行为不变，仅原样搬运 + 用返回值代替外部 modified）
       function applySetOp(op, cd, changeLog, validFields) {
-        return __cwAgentBridge.applyAssetOp(op, cd, changeLog, 'set', validFields);
+        let _didModify = false;
+        const fieldName = op.key.toLowerCase().trim();
+        if (validFields.indexOf(fieldName) >= 0) {
+          // ===== Agent模式：不再拦截MVU内容写入顶层字段 =====
+          if (fieldName === 'alternate_greetings') {
+            // alternate_greetings 转为数组：按 "---分割---" 或独立行 "---" 分隔（与输出协议一致；整段多行文本为一条）
+            cd.alternate_greetings = op.content.split(/\s*---分割---\s*/).map(function(s) {
+              return s.trim();
+            }).filter(Boolean);
+          } else {
+            cd[fieldName] = op.content;
+          }
+          _didModify = true;
+          changeLog.fieldUpdates++;
+          changeLog._fieldNames = changeLog._fieldNames || [];
+          if (changeLog._fieldNames.indexOf(fieldName) < 0) changeLog._fieldNames.push(fieldName);
+        } else {
+          console.warn('[opblock] set 未知字段:', fieldName);
+        }
+        return _didModify;
       }
       function applyRenameOp(op, cd, changeLog) {
-        return __cwAgentBridge.applyAssetOp(op, cd, changeLog, 'rename');
+        let _didModify = false;
+        const oldK = _opNormKey(op.oldKey);
+        const newK = op.newKey.trim();
+        if (!oldK || !newK) {
+          console.warn('[opblock] rename 空key');
+          return false;
+        }
+        // 剥去newKey装饰括号（复用顶层 _stripOuterBrackets）
+        let cleanNewKey = _stripOuterBrackets(newK);
+        let renamed = false;
+        let _renamedFrom = '';
+        for (let ri = 0; ri < cd.character_book.entries.length; ri++) {
+          if (_opNormKey(cd.character_book.entries[ri].comment) === oldK) {
+            _renamedFrom = String(cd.character_book.entries[ri].comment || '');
+            cd.character_book.entries[ri].comment = cleanNewKey;
+            renamed = true;
+            break;
+          }
+        }
+        if (renamed) {
+          _didModify = true;
+          changeLog.renamed++;
+          // ★v200 观察策略：rename 迁移观察——旧 key 登记 absent，新 key 登记 present（内容已变）
+          if (_renamedFrom && cleanNewKey) {
+            _hObserveAbsent('entry:' + _renamedFrom.toLowerCase());
+            _hObservePresent('entry:' + String(cleanNewKey).toLowerCase(), String(cd.character_book.entries.find(function(e) {
+              return _opNormKey(e.comment) === _opNormKey(cleanNewKey);
+            }) ? cd.character_book.entries.find(function(e) {
+              return _opNormKey(e.comment) === _opNormKey(cleanNewKey);
+            }).content : ''));
+            if (!changeLog._editedAssets) changeLog._editedAssets = [];
+            const _akRen = 'entry:' + String(cleanNewKey).toLowerCase();
+            if (changeLog._editedAssets.indexOf(_akRen) < 0) changeLog._editedAssets.push(_akRen);
+          }
+        } else {
+          console.warn('[opblock] rename 找不到条目:', op.oldKey);
+        }
+        return _didModify;
       }
       // ===== 兜底：从AI回复中提取状态栏HTML（当AI只输出```html而非JSON时）=====
       // 场景：用户让AI"改状态栏"，AI直接输出了```html代码块而非JSON的regex_scripts

@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  const VERSION = '3.0.2';
+  const VERSION = '3.0.3';
   const TAG = '[写卡器]';
 
   function resolveScriptUrl() {
@@ -29,9 +29,7 @@
 
   (async () => {
     const compat = await import(/* webpackIgnore: true */ base + 'src/compat/tavern-helper.js?ver=' + VERSION);
-    const bridge = await import(/* webpackIgnore: true */ base + 'src/bridge.js?ver=' + VERSION);
     compat.installCompat();
-    bridge.installBridge();
     console.log(TAG, 'v329.59 宿主兼容层已就绪', window.__cwCompatReport);
     await import(/* webpackIgnore: true */ base + 'src/v329/cardwriter.js?ver=' + VERSION);
     if (window.__cwV329 && typeof window.__cwV329.entry === 'function' && typeof window.$ !== 'function') {
