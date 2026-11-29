@@ -109,6 +109,7 @@ function renderMessageActions(msg, index) {
     '<div class="cw-msg-actions" role="toolbar" aria-label="消息操作">',
     '  <button type="button" data-msg-act="edit" title="修改这条消息">' + icon('edit', 12) + '<span>修改</span></button>',
     '  <button type="button" data-msg-act="copy" title="复制原文">' + icon('copy', 12) + '<span>复制</span></button>',
+    '  <button type="button" data-msg-act="wide" title="加宽阅读">' + icon('eye', 12) + '<span>宽读</span></button>',
     '  <button type="button" data-msg-act="revoke" class="cw-danger" title="撤回这条及其后的消息">' + icon('undo', 12) + '<span>撤回</span></button>',
     '  <button type="button" data-msg-act="regen" title="从这条重新生成">' + icon('refresh', 12) + '<span>重试</span></button>',
     '</div>',
@@ -232,6 +233,10 @@ function renderTrace(trace) {
       + (time ? '<span class="cw-trace-time">' + time + '</span>' : '')
       + '</div>'
       + (ops ? '<div class="cw-trace-ops">' + ops + '</div>' : '')
+      + (st.verdict ? '<div class="cw-trace-verdict' + (st.verdict.pass ? ' cw-ok' : ' cw-fail') + '">'
+        + (st.verdict.pass ? '✓ 门禁通过' : '× 门禁未过') + ' · ' + escapeHtml(String(st.verdict.step || '').slice(0, 46))
+        + (!st.verdict.pass && st.verdict.missing && st.verdict.missing.length ? '<em>' + escapeHtml(st.verdict.missing.join('；')).slice(0, 120) + '</em>' : '')
+        + '</div>' : '')
       + '</li>';
   }).join('');
   return [
@@ -369,7 +374,10 @@ export function renderPreview(container, data, opts) {
   const planBlock = (plan.length || todos.length) ? [
     '<div class="cw-preview-sec">',
     '  <div class="cw-preview-sec-head">计划 / 待办</div>',
-    plan.length ? '<ol class="cw-plan">' + plan.map((p) => '<li>' + escapeHtml(p.text) + '</li>').join('') + '</ol>' : '',
+    plan.length ? '<ol class="cw-plan">' + plan.map((p) => '<li data-status="' + escapeHtml(p.status || 'pending') + '">'
+      + ({ pending: '○', doing: '◐', done: '✓', blocked: '⚠' }[p.status] || '○') + ' ' + escapeHtml(p.text)
+      + (p.verify && !p.verify.pass && p.verify.missing && p.verify.missing.length ? '<em class="cw-plan-err">' + escapeHtml(p.verify.missing.join('；')).slice(0, 100) + '</em>' : '')
+      + '</li>').join('') + '</ol>' : '',
     todos.length ? '<div class="cw-todos">' + todos.map((t) => {
       const mark = { pending: '☐', doing: '◐', done: '☑', blocked: '⚠' }[t.status] || '☐';
       return '<div class="cw-todo cw-todo-' + escapeHtml(t.status) + '"><span>' + mark + '</span>' + escapeHtml(t.text) + '</div>';

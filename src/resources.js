@@ -984,16 +984,63 @@ function bumpAssetVersion(state, kind, name) {
   return s.versions[k];
 }
 
-function claimVersion(state, kind, name, fields) {
+function observedKey(kind, name) {
+  return vKey(kind, name);
+}
+
+function sigText(value) {
+  const t = String(value == null ? '' : value);
+  let h = 5381;
+  for (let i = 0; i < t.length; i += 1) h = ((h << 5) + h + t.charCodeAt(i)) | 0;
+  return t.length + '@' + (h >>> 0).toString(36);
+}
+
+/** read 时登记观察：编辑必须先看过原文（deepseek-harness fs-observation-policy） */
+function noteObserved(state, kind, name, content) {
+  const holder = sessionOf(state);
+  holder.observed = holder.observed || {};
+  holder.observed[observedKey(kind, name)] = { stamp: sigText(content), at: Date.now() };
+}
+
+function getObserved(state, kind, name) {
+  const holder = sessionOf(state);
+  return (holder.observed && holder.observed[observedKey(kind, name)]) || null;
+}
+
+/**
+ * 版本 CAS：兼容两种写法
+ *   _version: 3          整数版本（旧协议）
+ *   _version: 120@a1b2    read 回显的长度@哈希戳（能抓"同版本但内容被改"）
+ * 编辑还要求先 read 过目标，且 read 之后内容没被别人动过。
+ */
+function claimVersion(state, kind, name, fields, currentText) {
   const cur = getAssetVersion(state, kind, name);
-  if (cur <= 0) return cur;
-  const raw = fields && fields._version;
-  const claimed = Number.parseInt(String(raw === undefined ? '' : raw), 10);
-  if (!Number.isFinite(claimed)) {
-    throw new Error('「' + name + '」当前 _version: ' + cur + '，改之前先 read 一次拿版本号（防止覆盖别处刚写的改动）');
+  const raw = fields && (fields._version !== undefined ? fields._version : fields._stamp);
+  const claimed = String(raw === undefined || raw === null ? '' : raw).trim();
+  const obs = getObserved(state, kind, name);
+
+  if (!obs) {
+    throw new Error('先读才能改：「' + name + '」本会话还没 read 过。先发 `::: read ' + kind + ':' + name + '` 看原文（会回 _version），再基于原文改');
   }
-  if (claimed !== cur) {
-    throw new Error('版本冲突：「' + name + '」现在是 _version: ' + cur + '，你手里是 ' + claimed + '；重新 read 再看一遍再改');
+  if (obs.stamp !== sigText(currentText)) {
+    throw new Error('版本冲突：「' + name + '」在你 read 之后已被改动（当前 ' + sigText(currentText) + '，你读到的是 ' + obs.stamp + '）——重新 read 再改');
+  }
+  if (!claimed) {
+    if (cur === 0) return 0; // 从没版本的新资产：read 过的原文就是基线
+    throw new Error('「' + name + '」当前 _version: ' + cur + '；改之前先 read 一次拿版本号（防止覆盖别处刚写的改动）');
+  }
+  if (claimed.includes('@')) {
+    if (claimed !== obs.stamp && claimed !== sigText(currentText)) {
+      throw new Error('版本冲突：「' + name + '」当前版本戳 ' + sigText(currentText) + '，你提交了 ' + claimed + '；重新 read 再改');
+    }
+    return cur;
+  }
+  const n = Number.parseInt(claimed, 10);
+  if (!Number.isFinite(n)) {
+    throw new Error('_version 要写整数或 read 回显的「长度@哈希」，例如 ' + cur + ' 或 ' + sigText(currentText));
+  }
+  if (n !== cur) {
+    throw new Error('版本冲突：「' + name + '」现在是 _version: ' + cur + '，你手里是 ' + n + '；重新 read 再看一遍再改');
   }
   return cur;
 }
@@ -1032,6 +1079,86 @@ function spliceLines(text, range, newText, mode, after) {
   return lines.join('\n');
 }
 
+function normLine(line) {
+  return String(line || '').replace(/\s+/g, ' ').trim();
+}
+
+function lineSimilarity(a, b) {
+  const x = normLine(a);
+  const y = normLine(b);
+  if (!x || !y) return 0;
+  if (x === y) return 1;
+  const n = Math.max(x.length, y.length);
+  const dp = new Array(y.length + 1);
+  for (let j = 0; j <= y.length; j += 1) dp[j] = j;
+  for (let i = 1; i <= x.length; i += 1) {
+    let prev = dp[0];
+    dp[0] = i;
+    for (let j = 1; j <= y.length; j += 1) {
+      const tmp = dp[j];
+      dp[j] = Math.min(dp[j] + 1, dp[j - 1] + 1, prev + (x[i - 1] === y[j - 1] ? 0 : 1));
+      prev = tmp;
+    }
+  }
+  return 1 - dp[y.length] / n;
+}
+
+/** 用原文片段定位替换区间：精确 → 去缩进/空白 → 首行模糊 + 块相似 */
+function locateByFind(text, find) {
+  const raw = String(find == null ? '' : find);
+  if (!raw.trim()) return null;
+  const direct = text.indexOf(raw);
+  if (direct >= 0) {
+    const startLine = text.slice(0, direct).split('\n').length;
+    const removed = raw.split('\n').length;
+    return { from: startLine, to: startLine + removed - 1, exact: true };
+  }
+  const lines = text.split('\n');
+  const want = raw.split('\n').map(normLine).filter((x, i, arr) => x || (i > 0 && i < arr.length - 1));
+  if (!want.length) return null;
+  for (let i = 0; i + want.length <= lines.length; i += 1) {
+    let ok = true;
+    for (let k = 0; k < want.length; k += 1) {
+      if (normLine(lines[i + k]) !== want[k]) { ok = false; break; }
+    }
+    if (ok) return { from: i + 1, to: i + want.length, exact: true };
+  }
+  let best = null;
+  for (let i = 0; i < lines.length; i += 1) {
+    const s = lineSimilarity(lines[i], want[0]);
+    if (s < 0.62) continue;
+    let sum = s;
+    let hit = 1;
+    for (let k = 1; k < want.length && i + k < lines.length; k += 1) {
+      const sk = lineSimilarity(lines[i + k], want[k]);
+      if (sk < 0.5) break;
+      sum += sk;
+      hit += 1;
+    }
+    const avg = sum / want.length;
+    if (!best || avg > best.score) best = { from: i + 1, to: i + Math.max(1, hit), score: avg, exact: false };
+  }
+  return best && best.score >= 0.7 ? best : null;
+}
+
+function numberedAround(text, from, to, pad) {
+  const lines = String(text || '').split('\n');
+  const start = Math.max(1, from - (pad || 2));
+  const end = Math.min(lines.length, to + (pad || 2));
+  const out = [];
+  for (let i = start; i <= end; i += 1) out.push(String(i).padStart(4, ' ') + '| ' + lines[i - 1]);
+  return out.join('\n');
+}
+
+function bracketReport(body) {
+  const pairs = [['{', '}', '{}'], ['(', ')', '()'], ['[', ']', '[]']];
+  return pairs.map(([a, b, label]) => {
+    const open = (String(body).match(new RegExp('\\' + a, 'g')) || []).length;
+    const close = (String(body).match(new RegExp('\\' + b, 'g')) || []).length;
+    return label + ' 净差 ' + (open - close > 0 ? '+' : '') + (open - close);
+  }).join('，');
+}
+
 async function currentAssetText(op, state) {
   if (op.kind === 'script') {
     const src = findHelperScriptSource(state, op.name) || findDraftScript(state, op.name);
@@ -1057,21 +1184,38 @@ async function currentAssetText(op, state) {
 async function lineEdit(op, state) {
   const fields = op.fields || {};
   const mode = op.action === 'append' ? 'append' : op.action;
-  const range = mode === 'append' ? null : parseEditRange(fields._lines);
-  if (mode !== 'append' && !range) throw new Error('_lines 要写成 "12-20" 或 "12"，且 start >= 1');
-
-  const holderPosition = String(fields._position || fields.position || 'before').toLowerCase();
   const text = await currentAssetText(op, state);
 
-  if (mode !== 'append') claimVersion(state, op.kind, op.name, fields);
+  if (mode !== 'append') claimVersion(state, op.kind, op.name, fields, text);
 
-  const next = mode === 'append'
-    ? (String(text || '').replace(/\s+$/, '') + '\n' + String(fields.content || '')).trim()
-    : spliceLines(text, range, fields.content, mode, mode === 'insert' && holderPosition === 'after');
-
-  if (op.kind === 'script') {
-    assertScriptSyntax(next, op.name);
+  let next = '';
+  let range = null;
+  let locateNote = '';
+  if (mode === 'append') {
+    next = (String(text || '').replace(/\s+$/, '') + '\n' + String(fields.content || '')).trim();
+    range = { from: String(text || '').split('\n').length + 1, to: String(text || '').split('\n').length + 1 };
+    locateNote = '追加到末尾';
+  } else {
+    range = parseEditRange(fields._lines);
+    if (!range) {
+      const find = String(fields._find || fields.find || fields._anchor || '').trim();
+      if (!find) throw new Error('_lines 要写成 "12-20" 或 "12"，也可以用 find: 原文片段 定位；先 read 看原文');
+      const loc = locateByFind(text, find);
+      if (!loc) {
+        const lines = String(text || '').split('\n');
+        const first = String(find).split('\n')[0].trim();
+        const near = lines.map((l, i) => ({ l, i: i + 1, s: lineSimilarity(l, first) })).sort((a, b) => b.s - a.s).slice(0, 3)
+          .map((x) => '  第' + x.i + '行: ' + String(x.l).slice(0, 80)).join('\n');
+        throw new Error('定位未命中：find 片段在「' + op.name + '」里找不到。\n最接近的候选：\n' + near + '\n先 read 逐字复制原文，或改用 _lines');
+      }
+      range = { from: loc.from, to: loc.to };
+      locateNote = loc.exact ? '原文片段定位' : '模糊匹配定位（请核对回显）';
+    }
+    const holderPosition = String(fields._position || fields.position || 'before').toLowerCase();
+    next = spliceLines(text, range, fields.content, mode, mode === 'insert' && holderPosition === 'after');
   }
+
+  if (op.kind === 'script') assertScriptSyntax(next, op.name);
 
   let undo = null;
   let where = '';
@@ -1104,10 +1248,16 @@ async function lineEdit(op, state) {
   }
 
   if (!version) version = bumpAssetVersion(state, op.kind, op.name);
+  noteObserved(state, op.kind, op.name, next);
   const total = next.split('\n').length;
+  const contentLines = String(fields.content || '').split('\n').length;
+  const echoFrom = mode === 'delete' ? Math.max(1, range.from - 1) : range.from;
+  const echoTo = mode === 'delete' ? Math.min(total, range.from) : Math.min(total, range.from + contentLines - 1);
+  const verb = mode === 'append' ? '追加' : mode === 'insert' ? '插入' : mode === 'delete' ? '删行' : '替换';
   return {
     ok: true,
-    message: where + '｜' + (mode === 'append' ? '追加' : mode === 'insert' ? '插入' : mode === 'delete' ? '删行' : '替换') + '完成，现在共 ' + total + ' 行｜_version: ' + version,
+    message: where + '｜' + verb + '完成（' + (locateNote || '按行号') + '），现在共 ' + total + ' 行｜_version: ' + version + ' · _stamp: ' + sigText(next) +
+      '\n回显 ' + echoFrom + '-' + echoTo + ' 行：\n' + numberedAround(next, echoFrom, echoTo, 2),
     undo,
   };
 }
@@ -1127,9 +1277,17 @@ function executePlan(state, op) {
   const before = holder.plan ? JSON.parse(JSON.stringify(holder.plan)) : null;
   const bodyText = (op.body || []).filter((x) => String(x || '').trim()).join('\n');
   const raw = bodyText || f.content || f._task || '';
-  const items = cleanList(raw).map((x, i) => ({ id: i + 1, text: x, status: 'pending' }));
+  const oldPlan = Array.isArray(holder.plan) ? holder.plan : [];
+  const items = cleanList(raw).map((x, i) => {
+    const done = /^\s*\[[xX√]\]/.test(x);
+    const text = x.replace(/^\s*\[[ xX√]?\]\s*/, '').replace(/^\s*(?:-|•|\d+[.、)])\s*/, '').trim();
+    const prev = oldPlan.find((p) => p.text === text);
+    return { id: i + 1, text, status: prev ? prev.status : (done ? 'done' : 'pending'), verify: prev ? prev.verify : null, retry: prev ? prev.retry : 0 };
+  });
   if (!items.length) throw new Error('plan 里没读到步骤');
   holder.plan = items;
+  holder.planCursor = items.findIndex((x) => x.status !== 'done');
+  if (holder.planCursor < 0) holder.planCursor = items.length;
   return {
     ok: true,
     message: '计划已更新，共 ' + items.length + ' 步：\n' + items.map((x) => x.id + '. ' + x.text).join('\n'),
@@ -1151,6 +1309,9 @@ function executeTodo(state, op) {
   if (!hit) {
     hit = { id: holder.todos.length + 1, text: task, status: 'pending' };
     holder.todos.push(hit);
+  }
+  if (status === 'doing') {
+    holder.todos.forEach((t) => { if (t !== hit && t.status === 'doing') t.status = 'pending'; });
   }
   hit.status = status;
   const marks = { pending: '☐', doing: '◐', done: '☑', blocked: '⚠' };
@@ -1183,17 +1344,17 @@ function executeAsk(state, op) {
 function assertScriptSyntax(content, name) {
   const text = String(content || '').trim();
   if (!text) return;
-  try {
-    // MVU zod 脚本是模块：import/export 不能进 new Function，先剥掉再校函数体
-    const body = text
+  // MVU zod 脚本是模块：import/export 不能进 new Function，先剥掉再校函数体
+  const body = text
       .replace(/^\s*import\s+[\s\S]*?from\s+['"][^'"]+['"]\s*;?\s*$/gm, '')
       .replace(/^\s*import\s*['"][^'"]+['"]\s*;?\s*$/gm, '')
       .replace(/^\s*export\s+default\s+/gm, '')
       .replace(/^\s*export\s+(const|let|var|function|class)\b/gm, '$1')
       .replace(/^\s*export\s*\{[^}]*\}\s*;?\s*$/gm, '');
+  try {
     new Function(body);
   } catch (err) {
-    throw new Error('脚本「' + name + '」语法没过（' + (err.message || err) + '），这次改动已撤销，改完再写');
+    throw new Error('脚本「' + name + '」语法没过（' + (err.message || err) + '）；括号平衡：' + bracketReport(body) + '。这次改动已撤销，先 read 错误附近再小范围修');
   }
 }
 
@@ -1296,9 +1457,10 @@ export async function readAsset(op, state) {
   if (!src) throw new Error('找不到 ' + op.kind + '「' + op.name + '」（先用 ::: search 找名字）');
   const res = withLineNumbers(src.content, range);
   const version = getAssetVersion(state, op.kind, op.name);
+  noteObserved(state, op.kind, op.name, src.content);
   return {
     ok: true,
-    message: '读取 ' + src.from + '「' + op.name + '」共 ' + res.total + ' 行，显示 ' + (res.to ? res.from + '-' + res.to : '无') + ' 行｜_version: ' + version + '：\n' + res.text + (res.more || ''),
+    message: '读取 ' + src.from + '「' + op.name + '」共 ' + res.total + ' 行，显示 ' + (res.to ? res.from + '-' + res.to : '无') + ' 行｜_version: ' + version + ' · _stamp: ' + sigText(src.content) + '：\n' + res.text + (res.more || ''),
   };
 }
 

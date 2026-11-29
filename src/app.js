@@ -1,11 +1,12 @@
 /**
  * 应用编排：状态、Agent 循环、存档槽位、卡导入导出
  */
-import { getCtx, generate, generateStream, streamSupported, toast, charName } from './st.js';
+import { getCtx, generate, generateStream, streamSupported, toast, charName, estimateTokens } from './st.js';
 import { loadSettings, persistSettings, getSession, putSession, listSessions, removeSession, emptySession } from './store.js';
 import { buildPrompt, defaultEnabled, sectionStats } from './prompt.js';
 import { parseOps, splitOps } from './ops.js';
 import { executeOps, buildObservation, isFinished, ChangeSet } from './agent.js';
+import { snapshot, verifyStep, collectFixDirectives, compactHistory, sessionReport } from './kernel.js';
 import {
   describeResources, resolveBookName, buildCardSpec, saveCharacterToTavern,
   downloadJson, importCardFile, exportPng, uploadAvatar,
@@ -21,6 +22,9 @@ export async function boot({ base, version }) {
 
   const settings = loadSettings();
   if (!settings.enabled || !Object.keys(settings.enabled).length) settings.enabled = defaultEnabled();
+
+  if (settings.compactChars == null) settings.compactChars = 24000;
+  if (settings.autoFix == null) settings.autoFix = true;
 
   let slots = [];
   try { slots = await listSessions(); } catch (err) { console.warn('[写卡器] 读存档列表失败', err); }
@@ -223,6 +227,25 @@ export async function boot({ base, version }) {
     refresh();
   }
 
+  async function finalizePendingPlan() {
+    const plan = (app.session.plan || []).filter((p) => p.status !== 'done' && p.status !== 'blocked');
+    if (!plan.length) return [];
+    if (!app.runBaseline) return plan;
+    let details = null;
+    try { details = await collectResourcePreview(app.state()); } catch (_) { details = null; }
+    const now = snapshot(app.state(), details);
+    plan.forEach((p) => {
+      const v = verifyStep({ step: p.text, before: app.runBaseline, after: now, execLines: [] });
+      p.verify = { pass: v.pass, missing: v.missing, warns: v.warns, at: Date.now(), final: true };
+      if (v.pass) p.status = 'done';
+    });
+    return plan.filter((p) => p.status !== 'done');
+  }
+
+  function failuresFromLines(lines) {
+    return (lines || []).filter((l) => /失败|未执行|版本冲突|语法没过|找不到|缺少|未命中/.test(String(l)));
+  }
+
   async function runLoop(inputDemand, attachments, options) {
     if (app.running) return;
     const runOptions = options || {};
@@ -266,6 +289,14 @@ export async function boot({ base, version }) {
     refresh();
 
     const maxSteps = Math.max(1, Math.min(12, app.settings.maxSteps || 8));
+    let fixRounds = 0;
+    let finalChecks = 0;
+    app.runBaseline = null;
+    try {
+      let details = null;
+      try { details = await collectResourcePreview(app.state()); } catch (_) { details = null; }
+      app.runBaseline = snapshot(app.state(), details);
+    } catch (_) { app.runBaseline = null; }
     let emptyStreak = 0;
     let wroteAny = false;
     let completed = false;
@@ -282,13 +313,21 @@ export async function boot({ base, version }) {
         if (app.session.goal && app.session.goal.status === 'active') app.session.goal.rounds = (app.session.goal.rounds || 0) + 1;
 
         const resources = describeResources(app.state());
+        const modelHistory = compactHistory(app.session, {
+          chars: app.settings.compactChars || 24000,
+          keep: 8,
+        });
+        const promptState = Object.assign({}, app.state(), { historyForModel: modelHistory });
         const prompt = buildPrompt({
-          state: app.state(),
+          state: promptState,
           demand: step === 0 ? demand : '',
           enabled: app.settings.enabled,
           budget: app.settings.budget || 6000,
           resources,
         });
+        const promptTokens = estimateTokens(prompt);
+        if (app.ui) app.ui.setTokens(promptTokens, app.settings.budget || 6000);
+        const stepStartedAt = Date.now();
 
         const aiMessageIndex = app.session.history.length;
         recordMessageSnapshot(aiMessageIndex);
@@ -366,6 +405,31 @@ export async function boot({ base, version }) {
           stepTrace.phase = isFinished(reply) ? 'done' : 'empty';
           stepTrace.endedAt = Date.now();
           if (isFinished(reply)) {
+            const pendingFix = (app.session.lastFailures || []).slice();
+            if (app.settings.autoFix !== false && pendingFix.length && fixRounds < 2) {
+              fixRounds += 1;
+              app.session.history.push({
+                role: 'system',
+                content: '【自动修正 · 第 ' + fixRounds + '/2 次】上一轮还有失败项没修，不要收工：\n' + pendingFix.join('\n')
+                  + '\n只输出要修的部分（read → 小范围 replace），修完再输出「### 完成」。',
+              });
+              app.ui.setPhase('自动修正 · 第 ' + fixRounds + ' 次', 'fix');
+              app.ui.setStatus('还有失败项，自动回传');
+              continue;
+            }
+            const stillPending = await finalizePendingPlan();
+            if (stillPending.length && finalChecks < 1) {
+              finalChecks += 1;
+              app.session.history.push({
+                role: 'system',
+                content: '【收尾核对】计划里还有步骤没通过：\n' + stillPending.map((p) => '· ' + p.text + (p.verify && p.verify.missing ? '：' + p.verify.missing.join('；') : '')).join('\n')
+                  + '\n按缺口补最后一遍，再输出「### 完成」。',
+              });
+              app.ui.setPhase('收尾核对', 'warn');
+              refresh();
+              continue;
+            }
+            app.session.lastFailures = [];
             completed = true;
             app.ui.setPhase('已完成', 'done');
             if (wroteAny) {
@@ -398,6 +462,15 @@ export async function boot({ base, version }) {
         emptyStreak = 0;
         stepTrace.phase = 'acting';
         app.ui.setPhase('执行写入', 'tool');
+        const planList = app.session.plan || [];
+        const cursor = Number.isFinite(app.session.planCursor) ? app.session.planCursor : planList.findIndex((p) => p.status !== 'done');
+        const planStep = cursor >= 0 && cursor < planList.length ? planList[cursor] : null;
+        let beforeSnap = null;
+        {
+          let details = null;
+          try { details = await collectResourcePreview(app.state()); } catch (_) { details = null; }
+          beforeSnap = snapshot(app.state(), details);
+        }
         let lastPaint = 0;
         const { lines, ask } = await executeOps(ops, {
           state: app.state(),
@@ -425,11 +498,56 @@ export async function boot({ base, version }) {
         stepTrace.phase = 'done';
         stepTrace.endedAt = Date.now();
         if (lines.some((l) => l.includes('✅'))) wroteAny = true;
+
+        // ★步骤门禁：对比执行前后快照，验证这一步是否真做完（不是"看起来做了"）
+        let verdict = null;
+        let gateStep = planStep;
+        let gateCursor = cursor;
+        if (!gateStep) {
+          const fresh = app.session.plan || [];
+          const freshCursor = fresh.findIndex((p) => p.status !== 'done');
+          if (freshCursor >= 0) { gateStep = fresh[freshCursor]; gateCursor = freshCursor; }
+        }
+        if (gateStep && beforeSnap) {
+          let afterDetails = null;
+          try { afterDetails = await collectResourcePreview(app.state()); } catch (_) { afterDetails = null; }
+          const afterSnap = snapshot(app.state(), afterDetails);
+          verdict = verifyStep({ step: gateStep.text, before: beforeSnap, after: afterSnap, execLines: lines });
+          gateStep.verify = { pass: verdict.pass, missing: verdict.missing, warns: verdict.warns, at: Date.now() };
+          stepTrace.verdict = { pass: verdict.pass, missing: verdict.missing, warns: verdict.warns, step: gateStep.text };
+          if (verdict.pass) {
+            gateStep.status = 'done';
+            app.session.planCursor = gateCursor + 1;
+            lines.push('✅ 步骤门禁通过：「' + gateStep.text + '」' + (verdict.warns.length ? '（提示：' + verdict.warns.join('；') + '）' : ''));
+          } else {
+            gateStep.retry = (gateStep.retry || 0) + 1;
+            if (gateStep.retry >= 3) {
+              gateStep.status = 'blocked';
+              app.session.planCursor = gateCursor + 1;
+              lines.push('⚠ 步骤门禁连续 3 次未通过，已跳过：「' + gateStep.text + '」——失败项：' + verdict.missing.join('；'));
+            } else {
+              lines.push('🚨 步骤门禁未通过（第 ' + gateStep.retry + '/3 次）：「' + gateStep.text + '」——' + verdict.missing.join('；'));
+            }
+          }
+          app.ui.setPhase(verdict.pass ? '步骤通过' : '待修正', verdict.pass ? 'done' : 'warn');
+        }
         if (mvuDeferred && String((app.session.draft && app.session.draft.name) || '').trim()) {
           mvuDeferred = false;
           await preflightMvu('MVU');
         }
+        const fixDirectives = collectFixDirectives(lines);
+        app.session.lastFailures = fixDirectives.concat(verdict && !verdict.pass && gateStep
+          ? ['【步骤门禁】「' + gateStep.text + '」未通过：' + verdict.missing.join('；')]
+          : []);
         app.session.history.push({ role: 'system', content: buildObservation(ops, lines) });
+        app.session.turnUsage = (app.session.turnUsage || []).concat([{
+          round: step + 1,
+          promptTokens,
+          ops: ops.length,
+          failures: (verdict && verdict.missing ? verdict.missing.length : 0) + failuresFromLines(lines).length,
+          ms: Date.now() - stepStartedAt,
+          at: Date.now(),
+        }]).slice(-60);
         if (ask) {
           app.session.history.push({ role: 'ask', content: ask.question, ask, time: Date.now() });
           stepTrace.phase = 'waiting';
@@ -440,7 +558,35 @@ export async function boot({ base, version }) {
         }
         refresh();
 
-        if (isFinished(reply)) {
+        const finished = isFinished(reply);
+        const needFix = app.settings.autoFix !== false && (fixDirectives.length || (verdict && !verdict.pass));
+        if (finished && needFix && fixRounds < 2) {
+          fixRounds += 1;
+          const gateLines = verdict && !verdict.pass
+            ? ['【步骤门禁】「' + gateStep.text + '」未通过：' + verdict.missing.join('；')]
+            : [];
+          const fixText = '【自动修正 · 第 ' + fixRounds + '/2 次】上一轮你写了「完成」，但核验没过。先修下面这些，再重新输出操作块：\n'
+            + gateLines.concat(fixDirectives).join('\n') + '\n只输出要修的部分（read → 小范围 replace），不要整卡重写，也不要复述已经成功的内容。';
+          app.session.history.push({ role: 'system', content: fixText });
+          app.ui.setPhase('自动修正 · 第 ' + fixRounds + ' 次', 'fix');
+          app.ui.setStatus('核验未过，自动回传修正');
+          refresh();
+          continue;
+        }
+        if (finished) {
+          const stillPending = await finalizePendingPlan();
+          if (stillPending.length && finalChecks < 1) {
+            finalChecks += 1;
+            app.session.history.push({
+              role: 'system',
+              content: '【收尾核对】计划里还有步骤没通过：\n' + stillPending.map((p) => '· ' + p.text + (p.verify && p.verify.missing ? '：' + p.verify.missing.join('；') : '')).join('\n')
+                + '\n按缺口补最后一遍，再输出「### 完成」。',
+            });
+            app.ui.setPhase('收尾核对', 'warn');
+            refresh();
+            continue;
+          }
+          app.session.lastFailures = [];
           completed = true;
           app.ui.setPhase('已完成', 'done');
           if (wroteAny) {
@@ -554,6 +700,20 @@ export async function boot({ base, version }) {
       await persist();
       refresh();
       toast('success', '角色卡字段已保存');
+    },
+    onExportReport: () => {
+      try {
+        const text = sessionReport(app.session);
+        const blob = new Blob([text], { type: 'text/markdown;charset=utf-8' });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = 'card-writer-report-' + new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-') + '.md';
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+        toast('success', '会话复盘已导出');
+      } catch (err) {
+        toast('error', '导出失败：' + (err.message || err));
+      }
     },
     onExportChat: async () => {
       const payload = {

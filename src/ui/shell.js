@@ -128,6 +128,32 @@ function slDrawWave(cv, W, H, pr, t) {
   ctx.shadowBlur = 0;
 }
 
+const V217_CSS = `
+.cw-bubble { font-size: calc(13.5px * var(--cw-fs, 1)); }
+.cw-msg.cw-wide { align-self: stretch; }
+.cw-msg.cw-wide .cw-bubble { max-width: 100%; }
+.cw-msg.cw-wide .cw-chips { max-width: 100%; }
+.cw-ctx-chip { font-size: 10.5px; color: var(--cw-fg-soft); padding: 2px 7px; border-radius: 20px; border: 1px solid var(--cw-line); background: color-mix(in srgb, var(--cw-fg) 6%, transparent); white-space: nowrap; }
+.cw-trace-verdict { margin: 6px 0 0 22px; font-size: 11px; line-height: 1.45; display: flex; flex-wrap: wrap; gap: 6px; color: var(--cw-fg-soft); }
+.cw-trace-verdict.cw-ok { color: var(--cw-sage); }
+.cw-trace-verdict.cw-fail { color: var(--cw-amber); }
+.cw-trace-verdict em { font-style: normal; opacity: .8; }
+.cw-plan li { list-style: none; padding: 3px 0; display: flex; gap: 6px; align-items: baseline; }
+.cw-plan li[data-status="done"] { color: var(--cw-sage); }
+.cw-plan li[data-status="blocked"] { color: var(--cw-amber); }
+.cw-plan-err { font-style: normal; font-size: 10.5px; opacity: .75; }
+.cw-phase[data-state="warn"] { color: var(--cw-amber); border-color: color-mix(in srgb, var(--cw-amber) 50%, transparent); background: rgba(245, 158, 11, .12); }
+.cw-phase[data-state="fix"] { color: #c4a5ff; border-color: rgba(196, 165, 255, .45); background: rgba(154, 120, 255, .12); }
+`;
+
+function injectV217Css() {
+  if (document.getElementById('cw-v217-css')) return;
+  const style = document.createElement('style');
+  style.id = 'cw-v217-css';
+  style.textContent = V217_CSS;
+  document.head.appendChild(style);
+}
+
 export function createShell(opts) {
   const { version, settings } = opts;
   let root = null;
@@ -332,6 +358,7 @@ export function createShell(opts) {
     if (root && document.body.contains(root)) return root;
     root = document.createElement('div');
     root.className = 'cw-root';
+    injectV217Css();
     root.innerHTML = [
       '<div class="cw-float" id="cw-float" title="我的写卡器 · 单击打开/关闭 / 长按快捷菜单 / 拖拽移动 / 拖到屏幕边缘可收起 / 滚轮缩放" aria-label="我的写卡器悬浮图标">',
       '  <span class="cw-float-ring"></span>',
@@ -384,6 +411,7 @@ export function createShell(opts) {
         '          <button class="cw-more-item" data-act="tab" data-tab="inspector" role="menuitem">', icon('sliders', 16), '<span>发送内容</span><em>本轮发给 AI 的内容</em></button>',
         '          <button class="cw-more-item" data-act="tab" data-tab="preview" role="menuitem">', icon('eye', 16), '<span>切换预览</span><em>角色卡装配结果</em></button>',
         '          <button class="cw-more-item" data-act="exportChat" role="menuitem">', icon('fileExport', 16), '<span>导出聊天记录</span><em>JSON 备份</em></button>',
+        '          <button class="cw-more-item" data-act="exportReport" role="menuitem">', icon('fileExport', 16), '<span>导出会话复盘</span><em>逐轮用量 / 门禁</em></button>',
         '          <button class="cw-more-item" data-act="help" role="menuitem">', icon('key', 16), '<span>键盘快捷键</span><em>?</em></button>',
         '          <div class="cw-more-sep"></div>',
         '          <div class="cw-more-label">会话</div>',
@@ -421,6 +449,7 @@ export function createShell(opts) {
         '              <button class="cw-tool-btn" data-act="attach" title="添加文件附件">', icon('plus', 16), '</button>',
         '              <button class="cw-pill" data-act="deepThink" title="思考实时展开">', icon('sparkle', 12), '深度思考</button>',
         '              <button class="cw-pill" data-act="refPriority" title="优先读取附件与现有资产">', icon('book', 12), '资料优先</button>',
+        '              <span class="cw-ctx-chip" id="cw-ctx-chip" title="本轮提示词占用" hidden></span>',
         '              <span class="cw-compose-hint">Ctrl+Enter 发送</span>',
         '            </div>',
         '            <div class="cw-compose-right">',
@@ -447,6 +476,7 @@ export function createShell(opts) {
       '</div>',
     ].join('\n');
     document.body.appendChild(root);
+    try { root.style.setProperty('--cw-fs', String(Number(settings.fontScale) || 1)); } catch (_) { /* ignore */ }
 
     panel = root.querySelector('#cw-panel');
     logEl = root.querySelector('#cw-log');
@@ -531,6 +561,7 @@ export function createShell(opts) {
       if (act === 'settings') openSettings();
       if (act === 'theme') toggleTheme();
       if (act === 'exportChat' && opts.onExportChat) opts.onExportChat();
+      if (act === 'exportReport' && opts.onExportReport) opts.onExportReport();
       if (act === 'help') showHelp();
       if (act === 'jumpLatest') {
         if (logEl) logEl.scrollTo({ top: logEl.scrollHeight, behavior: 'smooth' });
@@ -662,6 +693,11 @@ export function createShell(opts) {
             multiline: true,
             onSave: (value) => opts.onEditMessage && opts.onEditMessage(index, role, value),
           });
+          return;
+        }
+        if (act === 'wide') {
+          messageEl?.classList.toggle('cw-wide');
+          messageEl?.classList.remove('cw-actions-open');
           return;
         }
         if (opts.onMessageAction) opts.onMessageAction(index, role, act);
@@ -1902,6 +1938,15 @@ export function createShell(opts) {
       '<label class="cw-settings-row">流式输出',
       '  <input type="checkbox" data-set="stream"' + (settings.stream !== false ? ' checked' : '') + '>',
       '</label>',
+      '<label class="cw-settings-row">对话字号（1 = 默认）',
+      '  <input type="number" min="0.85" max="1.35" step="0.05" data-set="fontScale" value="' + (settings.fontScale || 1) + '">',
+      '</label>',
+      '<label class="cw-settings-row">核验未过自动修正',
+      '  <input type="checkbox" data-set="autoFix"' + (settings.autoFix !== false ? ' checked' : '') + '>',
+      '</label>',
+      '<label class="cw-settings-row">历史压缩阈值（字）',
+      '  <input type="number" min="8000" max="60000" step="1000" data-set="compactChars" value="' + (settings.compactChars || 24000) + '">',
+      '</label>',
       '<label class="cw-settings-row">脚本写入范围',
       '  <select data-set="scriptScope">',
       '    <option value="character"' + (settings.scriptScope !== 'preset' && settings.scriptScope !== 'global' ? ' selected' : '') + '>角色脚本</option>',
@@ -1929,12 +1974,13 @@ export function createShell(opts) {
     let value = e.target.type === 'checkbox' ? e.target.checked : e.target.value;
     if (e.target.type === 'number') value = Number.parseInt(value, 10) || 0;
     settings[key] = value;
+    if (key === 'fontScale' && root) root.style.setProperty('--cw-fs', String(Math.max(0.85, Math.min(1.35, Number(value) || 1))));
     opts.onSettingsChange({ [key]: value });
   }
 
   function syncSettingsDrawer() {
     if (!root) return;
-    const defaults = { maxSteps: 8, budget: 6000, readBudget: 2000, stream: true, scriptScope: 'character', regexScope: 'character', bookName: '' };
+    const defaults = { maxSteps: 8, budget: 6000, readBudget: 2000, stream: true, autoFix: true, compactChars: 24000, fontScale: 1, scriptScope: 'character', regexScope: 'character', bookName: '' };
     root.querySelectorAll('#cw-settings-drawer [data-set]').forEach((el) => {
       const key = el.dataset.set;
       if (!key) return;
@@ -1990,6 +2036,15 @@ export function createShell(opts) {
     },
     setStatus(text) {
       if (statusEl) statusEl.textContent = text || '';
+    },
+    setTokens(n, budget) {
+      const chip = root && root.querySelector('#cw-ctx-chip');
+      if (!chip) return;
+      const v = Number(n) || 0;
+      if (!v) { chip.hidden = true; return; }
+      chip.hidden = false;
+      chip.textContent = '≈' + (v >= 1000 ? (v / 1000).toFixed(1) + 'k' : v) + 'T';
+      chip.title = '本轮提示词约 ' + v + ' token' + (budget ? '，预算 ' + budget : '');
     },
     setPhase(text, state) {
       if (!phaseEl) return;

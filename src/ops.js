@@ -20,7 +20,7 @@
  * 兼容：散装 ```javascript 代码块不会被当脚本执行，只提示用户改格式。
  */
 
-const HEAD = /^\s*:::\s*(upsert|create|add|set|update|write|delete|patch|remove|read|search|replace|insert|append|plan|todo|ask|创建|新建|添加|更新|修改|删除|写入|计划|待办|询问)(?:\s+([A-Za-z_\u4e00-\u9fff]+))?(?:\s*[:：]\s*|\s+)?(.*?)\s*$/;
+const HEAD = /^\s*:::\s*(upsert|create|add|set|update|write|delete|patch|remove|read|search|replace|insert|append|str_replace|edit|plan|todo|ask|创建|新建|添加|更新|修改|删除|写入|计划|待办|询问)(?:\s+([A-Za-z_\u4e00-\u9fff]+))?(?:\s*[:：]\s*|\s+)?(.*?)\s*$/;
 const BARE_HEAD = /^\s*:::\s*(character|char|card|worldinfo|world|wi|lore|regex|script|vars|mvu|goal|plan|todo|ask|avatar|角色|人物|世界书|正则|脚本|变量|头像|计划|待办|提问)\s*(?:[:：]\s*|\s+)?(.*?)\s*$/;
 
 export const KIND_ALIAS = {
@@ -69,6 +69,7 @@ const FIELD_KEYS = new Set(Object.keys(FIELD_ALIAS).concat([
   'position', 'order', 'constant', 'depth', 'probability', 'role', 'enabled', 'comment',
   'scriptName', 'script_name', 'markdownOnly', 'promptOnly', 'runOnEdit', 'minDepth', 'maxDepth',
   'value', 'id', 'avatar', 'tags', 'world', 'title', 'body', 'text', 'pattern', 'trigger',
+  '_find', '_anchor', '_stamp', '_replace_all', '_objective', '_max_rounds', '_update', '_blocked_code', '_blocked_message',
   'description', 'personality', 'scenario', 'first_mes', 'mes_example', 'creator_notes',
   'system_prompt', 'post_history_instructions', 'alternate_greetings', 'character_version',
   '描述', '性格', '场景', '首条消息', '对话示例', '作者注释', '系统提示', '标签', '卡名',
@@ -114,6 +115,8 @@ function parseFields(lines) {
 }
 
 function normalizeAction(action) {
+  if (action === 'str_replace') return 'replace';
+  if (action === 'edit') return 'replace';
   if (['create', 'add', 'set', 'update', 'write', '创建', '新建', '添加', '更新', '修改', '写入'].includes(action)) return 'upsert';
   if (['remove', '删除'].includes(action)) return 'delete';
   if (action === '计划') return 'plan';
@@ -200,7 +203,9 @@ export function validateOp(op) {
       return { ok: true };
     }
     if (op.kind === 'regex' && op.action === 'replace') return { ok: false, reason: 'regex 不支持行级改，直接 upsert 整条重写' };
-    if (!op.fields._lines) return { ok: false, reason: op.action + ' 缺少 _lines（先 read 看行号，例如 _lines: 12-20）' };
+    if (op.action === 'replace' && !op.fields._lines && !op.fields._find && !op.fields.find) {
+      return { ok: false, reason: 'replace 缺少定位：_lines（如 12-20）或 find（要替换的原文片段）至少给一个；先 read 看原文' };
+    }
     if (!op.fields.content) return { ok: false, reason: op.action + ' 缺少 content' };
     return { ok: true };
   }
