@@ -848,7 +848,7 @@ export function createShell(opts) {
     // 列表页直接挂 body，避免酒馆里任何父级 transform/层叠上下文把它压住
     if (slPage.parentNode !== document.body) document.body.appendChild(slPage);
     // 即使样式表被酒馆缓存成旧版，也保证列表页一定能盖在最上层显示
-    slPage.style.cssText = 'position:fixed;left:0;top:0;right:0;bottom:0;z-index:2147482400;background:#141518;display:none;flex-direction:column;pointer-events:auto;';
+    slPage.style.cssText = 'position:fixed;left:0;top:0;right:0;bottom:0;width:100vw;height:100vh;height:100dvh;z-index:2147482400;background:#141518;display:none;flex-direction:column;pointer-events:auto;';
     slListEl = slPage.querySelector('#cw-sl-list');
   }
 
