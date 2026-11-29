@@ -1,12 +1,12 @@
 /* 我的写卡器 · SillyTavern 扩展入口（v3 移植版）
  *
  * 329.59 原脚本整体移植：界面、存档、悬浮图标、热插拔、生成管线保持原样。
- * 唯一替换的是「Agent 执行层」——操作块的实际写入走 src/agent 资源层。
+ * 唯一替换的是「真实写入层」——操作块写入走 src/compat + src/st 的宿主桥。
  */
 (function () {
   'use strict';
 
-  const VERSION = '3.0.10';
+  const VERSION = '3.0.11';
   const TAG = '[写卡器]';
 
   function resolveScriptUrl() {

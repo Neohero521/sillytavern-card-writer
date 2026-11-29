@@ -8,7 +8,75 @@
  * 只补 API，不改原脚本行为。
  */
 import { getCtx, postJson, generate as stGenerate, generateStream, getStreamProfile } from '../st.js';
-import { readBook, writeBook, listBooks } from '../resources.js';
+/* 世界书 REST 兜底：只在原生 TavernHelper 对应 API 缺失或抛错时使用。
+   注意 ST 世界书磁盘字段是 disable（true=禁用），助手格式是 enabled，必须显式转换。 */
+function _wbPosNum(raw) {
+  if (typeof raw === 'number' && Number.isFinite(raw)) return raw;
+  const t = String((raw && raw.type) || raw || '').toLowerCase();
+  if (t === 'before_character_definition' || t === 'before_char' || t === '角色定义前') return 0;
+  if (t === 'after_character_definition' || t === 'after_char' || t === '角色定义后') return 1;
+  if (t === 'before_author_note' || t === 'before_an' || t === '作者注释前') return 2;
+  if (t === 'after_author_note' || t === 'after_an' || t === '作者注释后') return 3;
+  if (t === 'before_example_messages' || t === 'before_example' || t === '示例前') return 5;
+  if (t === 'after_example_messages' || t === 'after_example' || t === '示例后') return 6;
+  return 4;
+}
+function _wbRoleNum(raw) {
+  if (typeof raw === 'number' && Number.isFinite(raw)) return raw;
+  return String(raw || 'system').toLowerCase() === 'user' ? 1 : String(raw || '').toLowerCase() === 'assistant' ? 2 : 0;
+}
+function _wbToStEntry(e, index) {
+  const src = (e && typeof e === 'object') ? e : {};
+  const strat = (src.strategy && typeof src.strategy === 'object') ? src.strategy : {};
+  const pos = (src.position && typeof src.position === 'object') ? src.position : {};
+  const rec = (src.recursion && typeof src.recursion === 'object') ? src.recursion : {};
+  const keys = Array.isArray(src.keys) ? src.keys : (Array.isArray(strat.keys) ? strat.keys : (Array.isArray(src.key) ? src.key : []));
+  const secKeys = Array.isArray(src.secondary_keys) ? src.secondary_keys
+    : (Array.isArray(src.keysecondary) ? src.keysecondary
+    : (Array.isArray(strat.keys_secondary && strat.keys_secondary.keys) ? strat.keys_secondary.keys : []));
+  const posNum = _wbPosNum(pos.type !== undefined ? pos.type : (src.position_num !== undefined ? src.position_num : src.position));
+  const enabled = (src.enabled !== undefined ? !!src.enabled : !src.disable);
+  return {
+    uid: Number.isFinite(Number(src.uid)) ? Number(src.uid) : index,
+    key: keys.filter((k) => typeof k === 'string' && k),
+    keysecondary: secKeys.filter((k) => typeof k === 'string' && k),
+    comment: String(src.name || src.comment || src.title || ('条目' + (index + 1))),
+    content: String(src.content || ''),
+    constant: (strat.type ? strat.type === 'constant' : !!src.constant),
+    selective: (src.selective !== undefined ? !!src.selective : true),
+    order: Number(pos.order !== undefined ? pos.order : (src.order !== undefined ? src.order : (src.insertion_order !== undefined ? src.insertion_order : 100))) || 0,
+    position: posNum,
+    disable: !enabled,
+    depth: Number(pos.depth !== undefined ? pos.depth : (src.depth !== undefined ? src.depth : 4)) || 0,
+    role: _wbRoleNum(pos.role !== undefined ? pos.role : src.role),
+    probability: Number(src.probability !== undefined ? src.probability : 100) || 0,
+    useProbability: (src.useProbability !== undefined ? !!src.useProbability : true),
+    excludeRecursion: !!(rec.prevent_outgoing !== undefined ? rec.prevent_outgoing : src.excludeRecursion),
+    preventRecursion: !!(rec.prevent_incoming !== undefined ? rec.prevent_incoming : src.preventRecursion),
+    delayUntilRecursion: Number(rec.delay_until !== undefined ? rec.delay_until : (src.delayUntilRecursion || 0)) || 0,
+    group: String(src.group || ''),
+    groupOverride: !!src.groupOverride,
+    groupWeight: Number(src.groupWeight !== undefined ? src.groupWeight : 100) || 100,
+    scanDepth: (src.scanDepth !== undefined ? src.scanDepth : null),
+    caseSensitive: (src.caseSensitive !== undefined ? src.caseSensitive : null),
+    matchWholeWords: (src.matchWholeWords !== undefined ? src.matchWholeWords : null),
+    vectorized: !!src.vectorized,
+    extensions: (src.extensions && typeof src.extensions === 'object') ? src.extensions : {},
+    extra: (src.extra && typeof src.extra === 'object') ? src.extra : {},
+  };
+}
+async function readBook(name) {
+  const data = await postJson('/api/worldinfo/get', { name });
+  return { entries: (data && data.entries) || {} };
+}
+async function writeBook(name, data) {
+  const entries = (data && data.entries) || {};
+  const out = {};
+  Object.keys(entries).forEach((uid, i) => {
+    out[uid] = _wbToStEntry(entries[uid], Number.isFinite(Number(uid)) ? Number(uid) : i);
+  });
+  await postJson('/api/worldinfo/edit', { name, data: { entries: out } });
+}
 
 const native = {};
 const generationAborts = new Map();
@@ -268,7 +336,7 @@ function entriesObject(list, old) {
 }
 async function getWorldbook(name) {
   const direct = pick('getWorldbook');
-  if (direct && !native._installedWI) {
+  if (direct) {
     try { const r = await direct(name); if (r) return Array.isArray(r) ? r : entryArray(r); } catch (_) { /* fall through */ }
   }
   const data = await readBook(name);
@@ -276,7 +344,7 @@ async function getWorldbook(name) {
 }
 async function createWorldbook(name, entries) {
   const direct = pick('createWorldbook');
-  if (direct && !native._installedWI) {
+  if (direct) {
     try { return await direct(name, entries); } catch (_) { /* fall through */ }
   }
   const existing = await readBook(name).catch(() => ({ entries: {} }));
@@ -285,7 +353,7 @@ async function createWorldbook(name, entries) {
 }
 async function updateWorldbookWith(name, updater, options) {
   const direct = pick('updateWorldbookWith');
-  if (direct && !native._installedWI) { try { return await direct(name, updater, options); } catch (_) { /* fall through */ } }
+  if (direct) { try { return await direct(name, updater, options); } catch (_) { /* fall through */ } }
   const data = await readBook(name);
   const before = entryArray(data);
   const after = await updater(before);
@@ -293,14 +361,14 @@ async function updateWorldbookWith(name, updater, options) {
 }
 async function createWorldbookEntries(name, entries, options) {
   const direct = pick('createWorldbookEntries');
-  if (direct && !native._installedWI) { try { return await direct(name, entries, options); } catch (_) { /* fall through */ } }
+  if (direct) { try { return await direct(name, entries, options); } catch (_) { /* fall through */ } }
   const data = await readBook(name).catch(() => ({ entries: {} }));
   const old = entryArray(data);
   await writeBook(name, { entries: entriesObject(old.concat(Array.isArray(entries) ? entries : []), data) });
 }
 async function deleteWorldbookEntries(name, predicate, options) {
   const direct = pick('deleteWorldbookEntries');
-  if (direct && !native._installedWI) { try { return await direct(name, predicate, options); } catch (_) { /* fall through */ } }
+  if (direct) { try { return await direct(name, predicate, options); } catch (_) { /* fall through */ } }
   const data = await readBook(name);
   const before = entryArray(data);
   const after = typeof predicate === 'function' ? before.filter((e) => !predicate(e)) : before.filter((e) => !(predicate || []).includes(e.uid));

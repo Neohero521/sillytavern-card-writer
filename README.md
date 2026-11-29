@@ -2,9 +2,17 @@
 
 写在酒馆里的 AI 写卡 Agent：一句需求进去，角色卡字段、世界书条目、正则、脚本各自落到酒馆真正的位置。
 
-> 版本 **3.0.10**：写卡器 329.59 原脚本在酒馆扩展里恢复成原版完整 Agent。UI、存档、悬浮图标、生成循环、行级编辑语义全部照原版；只修了“真实写入酒馆”这一层。
+> 版本 **3.0.11**：写卡器 329.59 原脚本在酒馆扩展里恢复成原版完整 Agent。UI、存档、悬浮图标、生成循环、行级编辑语义全部照原版；只修了“真实写入酒馆”这一层。
 >
-> 3.0.10 修掉新建卡首次写入的世界书绑定：新卡尚无聊天文件时不再走 `selectCharacterById`（会 500/卡死），改为按角色名直接 `merge-attributes` 写入 `data.extensions.world`；首存即绑定，不再需要第二次保存。
+> 3.0.11 修复世界书开关落盘：兼容层在原生 `TavernHelper` 可用时改为优先走原生世界书 API，`[InitVar]初始变量` 等条目按 `disabled` 正确落盘；并恢复“世界书名”显式输入（留空跟随角色卡名），不再被旧卡名粘住。仓库内旧 v2 模块与失效测试已删除。
+
+## v3.0.11：世界书开关 + 世界书名 + 历史清理
+
+- 世界书写入改为原生优先：`getWorldbook / createWorldbook / updateWorldbookWith / createWorldbookEntries / deleteWorldbookEntries` 在宿主提供时全部走原生，不再被反向守卫跳过。
+- REST 兜底补齐字段转换：助手格式 `enabled` → 酒馆 `disable`，并转换 `key / position / role / recursion / effect` 等字段；即使原生缺失也不会写出“全部启用”的坏世界书。
+- `[InitVar]初始变量`、`[mvu_update]变量输出格式强调` 落盘 `disable:true`；其余 MVU 条目 `disable:false`，与 329.59 模板一致。
+- 「更多 → 世界书 → 书名」新增显式覆盖：留空跟随角色卡名，手填后写入酒馆与 `character_book.name` 均使用该书名；新卡/导入会清空覆盖。
+- 删除历史 v2 模块（`agent.js / kernel.js / mvu.js / ops.js / prompt.js / resources.js / store.js`）及其测试；`src/st.js` 与 `src/compat/tavern-helper.js` 为当前唯一宿主桥。
 
 ## v3.0.10：原版 Agent 恢复 + 真实酒馆写入
 
@@ -229,8 +237,8 @@ content: |
 manifest.json          酒馆扩展清单
 index.js               入口：加载模块、单实例保护
 src/v329/cardwriter.js   329.59 原脚本正文（唯一前端与 Agent 内核）
-src/compat/tavern-helper.js  真实宿主代理：TavernHelper / getContext / REST / 生成兜底
-src/st.js、store.js、ops.js、resources.js、agent.js、prompt.js  旧 v2 模块，仅测试保留，运行时不加载
+src/compat/tavern-helper.js  真实宿主代理：TavernHelper / getContext / 世界书 REST 兜底 / 生成兜底
+src/st.js                宿主 REST、事件与生成工具（兼容层依赖）
 ```
 
 ## 存档槽位

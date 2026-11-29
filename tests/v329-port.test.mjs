@@ -26,5 +26,15 @@ assert.match(v329, /getContext\(\)/, '应通过 getContext 兼容新版酒馆');
 assert.match(manifest.version, /^3\./);
 assert.equal(manifest.version, JSON.parse(await read('package.json')).version);
 assert.ok(!manifest.css, '不应再向宿主注入旧自建 UI 样式');
+const compat = await read('src/compat/tavern-helper.js');
+assert.match(v329, /worldbook_name/, '应支持世界书名显式覆盖');
+assert.match(v329, /const bookName = _wbOverride \|\| cardName/, '世界书名留空时应跟随卡名');
+assert.match(v329, /world: bookName/, '导出 extensions.world 应使用最终世界书名');
+assert.doesNotMatch(compat, /direct && !native\._installedWI/, '原生助手存在时不应跳过原生世界书 API');
+assert.match(compat, /disable: !enabled/, 'REST 兜底必须把助手 enabled 转成酒馆 disable');
+assert.doesNotMatch(compat, /from '\.\.\/resources\.js'/, '不应再依赖旧 v2 资源层');
+for (const legacy of ['agent.js','kernel.js','mvu.js','ops.js','prompt.js','resources.js','store.js']) {
+  assert.ok(!(await read('src/' + legacy).catch(() => '')), '历史模块应已删除：' + legacy);
+}
 
 console.log('v329 移植结构检查通过');

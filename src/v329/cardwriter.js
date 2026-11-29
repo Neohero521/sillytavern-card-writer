@@ -1521,6 +1521,8 @@
   //   ②buildExportCard 内部局部变量改名 builtCardData，彻底消除同名遮蔽。
   let cardData = {
       name: '',
+      // 世界书名显式覆盖：留空=跟随角色卡名；新版 UI 在「更多 → 世界书」中可改
+      worldbook_name: '',
       description: '',
       personality: '',
       scenario: '',
@@ -4552,6 +4554,11 @@ body{background:var(--canvas);font-size:var(--fs-base);letter-spacing:.005em}
 .mm-item:hover{background:var(--surface-soft);color:var(--ink)}
 .mm-item .mm-item-hint{margin-left:auto;font-size:var(--fs-xs);color:var(--muted)}
 .mm-item svg{width:16px;height:16px;opacity:.8}
+.mm-field{display:flex;align-items:center;gap:8px;padding:2px 10px 6px}
+.mm-field-label{font-size:var(--fs-sm);color:var(--ink-soft);white-space:nowrap}
+.mm-field input{flex:1;min-width:0;height:30px;padding:0 8px;border:1px solid var(--hairline);border-radius:var(--rd-sm);
+  background:var(--surface-soft);color:var(--ink);font:inherit;font-size:var(--fs-sm);outline:none}
+.mm-field input:focus{border-color:var(--accent,#2a6fd1)}
 #moreMenu .perm-select,#moreMenu .persona-select{display:flex;justify-content:space-between;width:100%;height:36px;margin:0;padding:0 10px;
   background:transparent;border:1px solid transparent;border-radius:var(--rd-sm);font-size:var(--fs-md);color:var(--ink-soft)}
 #moreMenu .perm-select:hover,#moreMenu .persona-select:hover{background:var(--surface-soft);border-color:transparent}
@@ -6994,6 +7001,11 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
     '<div class="ws-dropdown" id="wsDropdown"></div>' +
     '</div>' +
     '<button class="mm-item" id="mmSaveBtn" title="把当前卡片装配并写入酒馆角色卡">' + svgIcon('save', 16) + ' 写入酒馆角色卡</button>' +
+    '<div class="mm-label">世界书</div>' +
+    '<div class="mm-field" title="留空则跟随角色卡名；手填则写入酒馆时用这个名字">' +
+    '<span class="mm-field-label">书名</span>' +
+    '<input id="wbNameInput" type="text" placeholder="跟随角色卡名" autocomplete="off" spellcheck="false">' +
+    '</div>' +
     '<div class="mm-sep"></div>' +
     // —— 偏好 ——
     '<div class="mm-label">偏好</div>' +
@@ -21023,6 +21035,9 @@ function buildPrompt(cardData, cardGenerated, messages, agentDirective) {
     };
     // normalizeRegexScripts 已提取为外层共享函数（导入/导出共用）
     const cardName = cd.name || '未命名世界';
+    // 世界书名：显式覆盖优先，留空则跟随角色卡名（与旧版自由填写世界书名的语义一致）
+    const _wbOverride = String((cd && (cd.worldbook_name || (v3Data && v3Data.worldbook_name))) || '').trim();
+    const bookName = _wbOverride || cardName;
     const cardDesc = cd.description || '';
     // 检测是否包含MVU核心条目：宽泛匹配——只要存在任意 MVU 核心条目（含 [initvar] 或其他MVU特征，即使缺 [InitVar]）也视为 MVU 卡
     // 🐛修复：简化冗余判定（原先 hasInitVar 精确判定 + hasAnyMVU 宽泛判定再合并，等价于直接宽泛判定）
@@ -21270,7 +21285,7 @@ function buildPrompt(cardData, cardGenerated, messages, agentDirective) {
         return {
           talkativeness: '0.5',
           fav: false,
-          world: cardName,
+          world: bookName,
           depth_prompt: depthPrompt,
           regex_scripts: exportedRegex,
           'xiaobaix-template': {
@@ -21294,7 +21309,7 @@ function buildPrompt(cardData, cardGenerated, messages, agentDirective) {
         //   无值时省略（ST 会按全局设置处理），保证与旧行为完全兼容
         const _cbSrc = cd.character_book || (v3Data.character_book) || {};
         const _cbOut = {
-          name: cardName,
+          name: bookName,
           entries: entries
         };
         if (typeof _cbSrc.description === 'string' && _cbSrc.description) _cbOut.description = _cbSrc.description;
@@ -22726,12 +22741,25 @@ function buildPrompt(cardData, cardGenerated, messages, agentDirective) {
         const btn = doc.getElementById('moreBtn');
         const menu = doc.getElementById('moreMenu');
         if (!btn || !menu) return;
+        const _wbInput = doc.getElementById('wbNameInput');
+        const _syncWbInput = function() {
+          if (!_wbInput) return;
+          _wbInput.value = String((typeof cardData !== 'undefined' && cardData && cardData.worldbook_name) || '');
+        };
         btn.addEventListener('click', function(e) {
           e.stopPropagation();
           const open = !menu.classList.contains('show');
           menu.classList.toggle('show', open);
           btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+          if (open) _syncWbInput();
         });
+        if (_wbInput) {
+          _syncWbInput();
+          _wbInput.addEventListener('input', function() {
+            if (typeof cardData === 'undefined' || !cardData) return;
+            cardData.worldbook_name = String(_wbInput.value || '').trim();
+          });
+        }
         const _save = doc.getElementById('mmSaveBtn');
         if (_save) _save.addEventListener('click', function() {
           try { saveCharacter(); } catch (err) { logError('moreMenu.save', err, '写入酒馆失败：' + (err && err.message ? err.message : '未知错误')); }
@@ -25627,6 +25655,7 @@ function buildPrompt(cardData, cardGenerated, messages, agentDirective) {
       function createEmptyCardData() {
         return {
           name: '',
+          worldbook_name: '',
           description: '',
           personality: '',
           scenario: '',
