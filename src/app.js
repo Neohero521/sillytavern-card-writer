@@ -12,7 +12,7 @@ import {
   downloadJson, importCardFile, exportPng, uploadAvatar,
   ensureMvuAssets, inspectRegexes, collectResourcePreview,
 } from './resources.js';
-import { createShell } from './ui/shell.js';
+import { createShell } from './ui/shell329.js';
 
 function sessionHasBody(s) {
   if (!s) return false;

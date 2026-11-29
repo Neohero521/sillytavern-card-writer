@@ -45,10 +45,15 @@ const PATHS = {
   globe: 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM2 12h20M12 2a15 15 0 0 1 0 20M12 2a15 15 0 0 0 0 20',
   target: 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM12 18a6 6 0 1 0 0-12 6 6 0 0 0 0 12zM12 14a2 2 0 1 0 0-4 2 2 0 0 0 0 4z',
   document: 'M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-6-6zM14 2v6h6M9 13h6M9 17h6',
+  arrowLeft: 'M19 12H5M12 19l-7-7 7-7',
+  doc: 'M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-6-6zM14 2v6h6M9 13h6M9 17h6',
+  map: 'M9 3L3 5v16l6-2 6 2 6-2V3l-6 2-6-2zM9 3v16M15 5v16',
+  eyeOff: 'M17.94 17.94A10.06 10.06 0 0 1 12 20c-5 0-9-4-10.5-8a13.9 13.9 0 0 1 3-4.6M9.9 4.2A10.2 10.2 0 0 1 12 4c5 0 9 4 10.5 8a14 14 0 0 1-2.4 3.9M14.1 14.1a3 3 0 0 1-4.2-4.2M3 3l18 18',
+  docVar: 'M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-6-6zM14 2v6h6M8 13h.01M12 13h4M8 17h.01M12 17h4',
   more: 'M5 12h.01M12 12h.01M19 12h.01',
 };
 
-const FILLED = new Set(['sparkle', 'play', 'checkCircle']);
+const FILLED = new Set(['sparkle', 'play']);
 
 export function icon(name, size = 16, cls = '') {
   const d = PATHS[name];

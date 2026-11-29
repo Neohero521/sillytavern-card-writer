@@ -11,81 +11,75 @@ global.CSS = dom.window.CSS || { escape: (s) => s };
 global.Blob = dom.window.Blob;
 global.URL.createObjectURL = () => 'blob:x';
 global.URL.revokeObjectURL = () => {};
+global.confirm = () => true;
 
-const { createShell } = await import('../src/ui/shell.js');
+const { createShell } = await import('../src/ui/shell329.js');
 
 let sent = 0;
 const shell = createShell({
-  version: '2.17.0',
-  settings: { maxSteps: 8, budget: 6000, stream: true, autoFix: true, compactChars: 24000, fontScale: 1.1 },
+  version: '329.59',
+  settings: { maxSteps: 8, budget: 6000, stream: true, autoFix: true, compactChars: 24000, fontScale: 1, theme: 'auto', deepThink: true },
   onSend: () => { sent += 1; },
   onSettingsChange: () => {},
-  onNewCard: () => {},
   onClose: () => {},
+  onListSessions: async () => ({
+    sessions: [
+      { id: 'a', name: '雾港守夜人', updatedAt: Date.now(), history: [{ role: 'user', content: 'x' }] },
+      { id: 'b', name: '赛博酒馆', updatedAt: Date.now() - 1000, history: [] },
+    ],
+    currentId: 'a',
+  }),
+  onLoadSession: () => {},
+  onDeleteSession: async () => {},
+  onExport: () => {},
 });
 shell.mount();
-shell.open();
+shell.open(true);
 await new Promise((r) => setTimeout(r, 20));
 
 const panel = document.querySelector('#cw-panel');
 if (!panel || panel.hidden) throw new Error('面板没有打开');
+if (!panel.classList.contains('app')) throw new Error('面板没有使用 329.59 的 .app 外壳');
+if (panel.querySelector('#closeBtn') || panel.querySelector('.cw-hbtn-close')) throw new Error('不应存在右上角关闭按钮');
+if (!panel.querySelector('.topbar.topbar--main')) throw new Error('缺少 329.59 顶栏');
+if (!panel.querySelector('.chat-panel .chat-messages')) throw new Error('缺少原版 chat-panel/chat-messages');
+if (!panel.querySelector('.send-content-panel') || !panel.querySelector('.preview-panel')) throw new Error('缺少原版三栏');
+if (!panel.querySelector('.composer .chat-input')) throw new Error('缺少原版 composer');
 
-// 字号变量生效
-const root = document.querySelector('.cw-root');
-if (root.style.getPropertyValue('--cw-fs').trim() !== '1.1') throw new Error('字号变量没生效');
-
-// v2.17.1：右上角不再有关闭按钮；存档列表是面板内一级页，不是浮层
-if (panel.querySelector('.cw-hbtn-close')) throw new Error('右上角关闭按钮还在');
+// 存档列表：原版全屏页 + 原版卡片
+document.querySelector('[data-act="slots"]').click();
+await new Promise((r) => setTimeout(r, 30));
 const slPage = document.querySelector('#cw-sl-page');
-if (!slPage || slPage.parentElement !== panel.querySelector('.cw-body')) throw new Error('存档页没有放进 panel body');
-document.querySelector('.cw-hbtn-slots').click();
-await new Promise((r) => setTimeout(r, 20));
-if (panel.querySelector('.cw-body').dataset.tab !== 'slots') throw new Error('存档页签没有切到 slots');
-if (slPage.hidden) throw new Error('存档页没有显示');
-// 空对话不再出现“开始一张新的角色卡”首屏
-document.querySelector('.cw-tabs .cw-tab[data-tab="chat"]').click();
-shell.renderChat([]);
-const logEmpty = document.querySelector('#cw-log');
-if (/开始一张新的角色卡/.test(logEmpty.textContent)) throw new Error('欢迎首屏还在');
-if (!logEmpty.querySelector('.cw-empty-plain')) throw new Error('空状态没渲染');
+if (!slPage || slPage.hidden) throw new Error('存档页没有显示');
+if (!slPage.querySelector('.szxq-sl-list .szxq-sl-item')) throw new Error('存档条目没有按 329.59 结构渲染');
+document.querySelector('[data-act="slotsClose"]').click();
 
-// token 芯片
+// 真实 DOM 渲染
+shell.renderChat([{ role: 'user', content: '写个白娅' }, { role: 'assistant', content: '开场白写好了', reasoning: '先确定语气', time: Date.now() }], []);
+const logEl = document.querySelector('#cw-log');
+if (!logEl.querySelector('.chat-msg.user .bubble') || !logEl.querySelector('.chat-msg.assistant .bubble')) throw new Error('消息没有按原版 .chat-msg 渲染');
+if (!logEl.querySelector('.dsh-think-row')) throw new Error('思考行没有渲染');
+
+shell.renderPreview({ draft: { name: '白娅', description: '酒馆老板娘', tags: ['赛博'] }, resources: {}, scripts: [] });
+if (!document.querySelector('#cw-preview .pv-section')) throw new Error('预览没有按 .pv-section 渲染');
+
+shell.renderInspector({ sections: [{ id: 'draft', title: '角色卡草稿', desc: 'x', enabled: true, chars: 10 }], promptText: 'prompt', budget: 6000 });
+if (!document.querySelector('#cw-inspector .cw-send-card')) throw new Error('发送内容没有按原版面板渲染');
+
+// token 仪表
 shell.setTokens(12345, 6000);
 const chip = document.querySelector('#cw-ctx-chip');
-if (!chip || chip.hidden || !chip.textContent.includes('12.3kT')) throw new Error('token 芯片异常：' + (chip && chip.textContent));
-
-// 对话 + 轨迹 + 门禁
-shell.renderChat([
-  { role: 'user', content: '写个白娅' },
-  { role: 'assistant', content: '开场白写好了', time: Date.now() },
-  { role: 'ask', content: '要什么基调？', ask: { options: ['冷硬', '温柔'] } },
-], [{ step: 1, phase: 'done', ops: [], verdict: { pass: false, step: '写开场白', missing: ['first_mes 没有变化'] } }]);
-
-const log = document.querySelector('#cw-log');
-if (!log.textContent.includes('开场白写好了')) throw new Error('消息没渲染');
-const verdict = document.querySelector('.cw-trace-verdict');
-if (!verdict || !verdict.textContent.includes('门禁未过')) throw new Error('门禁结果没显示');
-if (!verdict.textContent.includes('first_mes 没有变化')) throw new Error('门禁失败项没显示');
-
-// 宽读按钮
-const msg = document.querySelector('.cw-msg-ai');
-msg.classList.add('cw-actions-open');
-const wideBtn = msg.querySelector('[data-msg-act="wide"]');
-if (!wideBtn) throw new Error('缺少宽读按钮');
-wideBtn.click();
-if (!msg.classList.contains('cw-wide')) throw new Error('宽读没生效');
-
-// 设置面板
-document.querySelector('[data-act="settings"]').click();
-const settingsPanel = document.querySelector('#cw-settings-drawer');
-if (!settingsPanel || settingsPanel.hidden) throw new Error('设置面板没打开');
-const fontInput = settingsPanel.querySelector('[data-set="fontScale"]');
-if (!fontInput || fontInput.value !== '1.1') throw new Error('字号设置没回显');
+if (!chip || !chip.textContent.includes('%')) throw new Error('上下文仪表没有更新');
 
 // 发送
-const ta = document.querySelector('#cw-input');
-ta.value = '写一张卡';
+const input = document.querySelector('#cw-input');
+input.value = '继续补世界书';
 document.querySelector('[data-act="send"]').click();
-if (sent !== 1) throw new Error('发送没有触发');
+if (sent !== 1) throw new Error('发送回调没有触发');
+if (input.value) throw new Error('发送后输入框没有清空');
 
-console.log('UI 烟测通过：面板 / 字号 / 存档一级页 / 空状态 / token / 消息 / 门禁 / 宽读 / 设置 / 发送');
+// 移动端三页切换类
+shell.setPhase('生成中', 'think');
+if (!document.querySelector('#cw-phase-text').textContent.includes('生成中')) throw new Error('阶段没有更新');
+
+console.log('UI 烟测通过：329 顶栏 / 三栏 / composer / 存档页 / 消息 / 预览 / 发送面板 / 发送');
