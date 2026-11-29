@@ -1,0 +1,30 @@
+name: sync-v2141
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/sync-v2141.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Apply v2.14.1 files
+        run: |
+          set -e
+          curl -kL --retry 3 --max-time 60 -o /tmp/cw-v2141.tgz "https://aka.doubaocdn.com/s/dEMpHWO6Y1"
+          tar -xzf /tmp/cw-v2141.tgz -C .
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add index.js manifest.json src/app.js src/ui/shell.js style.css
+          if git diff --cached --quiet; then echo 'no changes'; exit 0; fi
+          git commit -m "fix: v2.14.1 移动端长按点击与列表滚动修复"
+          git push origin HEAD:main
