@@ -207,6 +207,33 @@ function findRegex(cd, name) {
   return arr.find((r) => String(r.scriptName || r.name || '').toLowerCase() === low || String(r.id || '') === name) || null;
 }
 
+const FIXED_SCRIPT_IDS = { '961f366d-e403-45c2-8155-3d14ec86de53': 'MVU (bundle.js)' };
+const FIXED_REGEX_IDS = {
+  'd668c8a6-fa6a-444d-a5d6-8f68b73a3c36': '仅格式思维链',
+  '5bb4b588-23ca-4564-8df5-882104eff764': '只发送最新2楼的变量更新',
+  '6fb572ae-a9ea-436d-9779-ad100f1ff7f5': '[美化]变量完成',
+  'bf1b7441-5cf1-426d-bd6c-911332be9923': '[美化]变量更新中',
+  'mvu-status-hide': '[不发送]隐藏状态栏标记',
+};
+
+function isFixedScript(s) {
+  if (!s) return false;
+  if (s.id && FIXED_SCRIPT_IDS[s.id]) return true;
+  const c = String(s.content || '');
+  return c.indexOf('MagVarUpdate') >= 0 || c.indexOf('bundle.js') >= 0;
+}
+
+function isFixedRegex(r) {
+  if (!r) return false;
+  if (r.id && FIXED_REGEX_IDS[r.id]) return true;
+  const find = String(r.findRegex || '');
+  if (find.indexOf('Analysis') >= 0 && r.promptOnly) return true;
+  if (find.indexOf('UpdateVariable') >= 0 && r.promptOnly) return true;
+  if (find.indexOf('UpdateVariable') >= 0 && r.markdownOnly && !r.promptOnly) return true;
+  if (find.indexOf('StatusPlaceHolderImpl') >= 0 && r.promptOnly && !r.markdownOnly) return true;
+  return false;
+}
+
 function findEntry(cd, name) {
   const entries = (cd.character_book && cd.character_book.entries) || [];
   return entries.find((e) => String(e.comment || e.name || '').trim() === String(name || '').trim()) || null;
@@ -319,6 +346,14 @@ function editText(text, meta, kindLabel, name, changeLog) {
 }
 
 async function applyLineEdit(cd, kind, name, meta, changeLog) {
+  if (kind === 'script' && isFixedScript(findScript(cd, name))) {
+    fail(changeLog, '⟦' + name + '⟧ 固定脚本受保护，不可修改或删除');
+    return true;
+  }
+  if (kind === 'regex' && isFixedRegex(findRegex(cd, name))) {
+    fail(changeLog, '⟦' + name + '⟧ 系统固定正则受保护，不可修改或删除');
+    return true;
+  }
   if (kind === 'script') {
     const s = findScript(cd, name);
     if (!s) { fail(changeLog, '⟦' + name + '⟧ 行级编辑失败——目标脚本不存在'); return true; }
@@ -356,7 +391,15 @@ async function applyAssetOp(op, cd, changeLog, kind, parser) {
 
   const raw = String(op.content || '');
   const meta = parseMeta(raw);
-  const name = cleanName(opName(op));
+  const rawName = opName(op).trim();
+  let name = cleanName(rawName);
+  if (k === 'script') {
+    const exactScript = findScript(cd, rawName) || findScript(cd, name);
+    if (exactScript) name = exactScript.name || name;
+  } else if (k === 'regex') {
+    const exactRegex = findRegex(cd, rawName) || findRegex(cd, name);
+    if (exactRegex) name = exactRegex.scriptName || exactRegex.name || name;
+  }
   if (meta.action === 'read') return readTarget(cd, k, name, raw, changeLog);
   if (meta.action === 'search') return searchCard(cd, meta.search, changeLog);
   if (['replace', 'delete', 'insert', 'insert_before', 'append'].includes(meta.action)) return applyLineEdit(cd, k, name, meta, changeLog);
@@ -373,6 +416,14 @@ async function applyAssetOp(op, cd, changeLog, kind, parser) {
     return false;
   }
   const action = String(op.action || 'upsert').toLowerCase();
+  if (k === 'script' && isFixedScript(findScript(cd, name))) {
+    fail(changeLog, '⟦' + name + '⟧ 固定脚本受保护，不可修改或删除');
+    return false;
+  }
+  if (k === 'regex' && isFixedRegex(findRegex(cd, name))) {
+    fail(changeLog, '⟦' + name + '⟧ 系统固定正则受保护，不可修改或删除');
+    return false;
+  }
   const modelOp = { action: action === 'delete' ? 'delete' : (action === 'update' ? 'update' : 'upsert'), kind: k, name, fields };
   try {
     const result = await executeOp(modelOp, state);
