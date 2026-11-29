@@ -1,0 +1,27 @@
+name: sync-ui
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/sync-ui.yml'
+permissions:
+  contents: write
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Fetch files
+        run: |
+          set -e
+          curl -L --fail --retry 3 'https://aka.doubaocdn.com/s/IZ10yNur6h' -o src/ui/shell.js
+          curl -L --fail --retry 3 'https://aka.doubaocdn.com/s/nkjxVVMkQN' -o src/store.js
+      - name: Commit and push
+        run: |
+          git config user.name 'Neohero521'
+          git config user.email 'Neohero521@users.noreply.github.com'
+          git add src/ui/shell.js src/store.js
+          git commit -m 'v2.10.5: copy v329 floating quick menu'
+          git push
