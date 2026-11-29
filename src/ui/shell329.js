@@ -97,144 +97,177 @@ function msgAvatar(role) {
   return '<div class="avatar avatar-letter">写</div>';
 }
 
-function shellHtml(version) {
-  return [
-    '<div class="topbar topbar--main">',
-    '  <div class="topbar-left">',
-    '    <h1>' + icon('bolt', 18, 'topbar-ic') + ' 我的写卡器',
-    '      <span style="font-weight:700;font-size:.75em;color:var(--accent,#2a6fd1);margin-left:8px">v329.59</span>',
-    '      <span style="font-weight:400;font-size:.8em;color:var(--ink-soft)"> · Agent</span>',
-    '    </h1>',
-    '    <div class="topbar-status"><span class="save-state" id="cw-status" aria-live="polite"></span></div>',
-    '  </div>',
-    '  <div class="topbar-right">',
-    '    <span class="phase" id="cw-phase">0%</span>',
-    '    <div class="more-wrap" id="cw-more-wrap">',
-    '      <button class="icon-btn" id="cw-more-btn" data-act="more" aria-label="更多设置" aria-expanded="false" title="更多：工作区 / 权限 / 风格 / 流式 / 压缩 / 回溯 / 主题">' + icon('menu', 15) + ' 更多</button>',
-    '      <div class="more-menu" id="cw-more-menu" role="menu">',
-    '        <div class="mm-label">本轮</div>',
-    '        <div class="stats-pills" id="cw-stats" title="本轮统计：token / 耗时 / 操作数">',
-    '          <span class="stat-pill" data-kind="tokens" id="cw-stat-tokens">' + icon('chart', 12) + ' <span id="cw-stat-tokens-val">0</span></span>',
-    '          <span class="stat-pill" data-kind="time" id="cw-stat-time">' + icon('gauge', 12) + ' <span id="cw-stat-time-val">0s</span></span>',
-    '          <span class="stat-pill" data-kind="ops" id="cw-stat-ops">' + icon('layers', 12) + ' <span id="cw-stat-ops-val">0</span></span>',
-    '        </div>',
-    '        <div class="mm-sep"></div>',
-    '        <div class="ws-dropdown-wrap" id="cw-ws-wrap">',
-    '          <button class="mm-item" id="cw-ws-btn" data-act="workspace" aria-label="工作区" title="工作区：字体大小 / 进度总览 / 导入导出">' + icon('folderOpen', 16) + ' 工作区 <span class="mm-item-hint">字体 · 导入导出</span></button>',
-    '          <div class="ws-dropdown" id="cw-ws-dropdown"></div>',
-    '        </div>',
-    '        <button class="mm-item" id="cw-mm-save" data-act="saveCard" title="把当前卡片装配并写入酒馆角色卡">' + icon('save', 16) + ' 写入酒馆角色卡</button>',
-    '        <div class="mm-sep"></div>',
-    '        <div class="mm-label">偏好</div>',
-    '        <div class="perm-select" id="cw-perm" data-mode="auto" title="权限模式：自动批准 / 智能询问（仅高风险确认）/ 拒绝">',
-    '          <span style="display:inline-flex;align-items:center;gap:8px"><span class="perm-dot"></span>权限模式</span><span id="cw-perm-label">自动</span>',
-    '        </div>',
-    '        <div class="persona-select" id="cw-persona" data-persona="default" title="写卡风格：默认 / 严谨 / 创意 / 简洁 / 详尽">',
-    '          <span>写卡风格</span><span id="cw-persona-label">默认</span>',
-    '        </div>',
-    '        <button class="mm-item" id="cw-stream-btn" data-act="stream" aria-label="流式传输" title="流式传输：开=打字机流式输出，关=一次性输出">' + icon('bolt', 16) + ' 流式传输</button>',
-    '        <button class="mm-item" id="cw-sendcontents-btn" data-act="tab" data-tab="inspector" aria-label="发送内容设置" title="调整这一轮发送给 AI 的内容（移动端聊天区右滑打开）">' + icon('sliders', 16) + ' 发送内容设置</button>',
-    '        <button class="mm-item" id="cw-theme-btn" data-act="theme" aria-label="切换明暗主题" title="切换明暗主题">' + icon('moon', 16) + ' 切换主题</button>',
-    '        <div class="mm-sep"></div>',
-    '        <div class="mm-label">会话</div>',
-    '        <button class="mm-item" id="cw-compact-btn" data-act="compact" aria-label="压缩对话" title="压缩对话历史：把较早的轮次折叠成摘要，腾出上下文">' + icon('scroll', 16) + ' 压缩对话历史</button>',
-    '        <button class="mm-item" id="cw-restore-compact-btn" data-act="restoreCompact" aria-label="撤销最近压缩" title="恢复最近一次对话压缩前的完整聊天记录">' + icon('undo', 16) + ' 撤销最近压缩</button>',
-    '        <button class="mm-item" id="cw-trace-btn" data-act="exportReport" title="导出本轮复盘报告（逐轮 token / 耗时 / 摩擦明细）">' + icon('scroll', 16) + ' 导出会话复盘</button>',
-    '        <button class="mm-item preview-switch-btn" id="cw-preview-switch-btn" data-act="tab" data-tab="preview" aria-label="预览" title="切换预览面板">' + icon('eye', 16) + ' 切换预览</button>',
-    '        <div class="mm-sep"></div>',
-    '        <button class="mm-item" id="cw-help-btn" data-act="help" title="查看键盘快捷键">' + icon('key', 16) + ' 键盘快捷键 <span class="mm-item-hint">?</span></button>',
-    '        <button class="mm-item" id="cw-diag-btn" data-act="diag" title="导出诊断报告（版本 / 环境 / 最近错误），遇到问题发给开发者">' + icon('info', 16) + ' 导出诊断信息</button>',
-    '        <button class="mm-item" id="cw-corrupt-btn" data-act="exportCorrupt" title="导出最近一次损坏存档的原始内容（仅用于排查或外部恢复）">' + icon('fileExport', 16) + ' 导出损坏存档</button>',
-    '      </div>',
-    '    </div>',
-    '  </div>',
-    '</div>',
-    '<div class="main cw-main-body" data-tab="chat">',
-    '  <div class="swipe-indicator" id="cw-swipe-indicator"></div>',
-    '  <aside class="send-content-panel" id="cw-inspector" aria-label="发送内容"></aside>',
-    '  <div class="chat-panel" id="cw-chat-panel" style="position:relative">',
-    '    <div class="ctx-bar" id="cw-ctx-bar"><div class="ctx-actions" id="cw-ctx-actions">',
-    '      <button class="qa-mini" data-example="检查当前卡，先读取已有字段和资产，列出缺口，然后补到可以直接开聊。">' + icon('checkCircle', 13) + ' 检查成品</button>',
-    '      <button class="qa-mini" data-example="补全世界书：先读取已有条目，避免重复，再写入缺口。">' + icon('scroll', 13) + ' 补世界书</button>',
-    '      <button class="qa-mini" data-example="补齐 MVU 变量结构、初始变量、更新规则和状态栏。">' + icon('docVar', 13) + ' 补 MVU</button>',
-    '      <button class="qa-mini" data-example="检查当前正则和脚本，先读原文，再只修有问题的部分。">' + icon('sliders', 13) + ' 查资产</button>',
-    '    </div></div>',
-    '    <div class="chat-scroll-wrap">',
-    '      <div class="chat-messages" id="cw-log"></div>',
-    '      <button class="jump-latest" id="cw-jump" type="button" hidden>' + icon('arrowDown', 13) + ' 新消息</button>',
-    '      <div class="scroll-btns" id="cw-scroll-btns"><button id="cw-scroll-top" title="回顶部" aria-label="回顶部" style="display:none">' + icon('arrowUp', 14) + '</button><button id="cw-scroll-bottom" title="到底部" aria-label="到底部">' + icon('arrowDown', 14) + '</button></div>',
-    '    </div>',
-    '    <div class="turn-navigator-wrap" id="cw-turn-nav"></div>',
-    '    <div id="cw-running-status" class="running-status"></div>',
-    '    <div class="todo-bar" id="cw-todo-bar" style="display:none" data-open="false">',
-    '      <div class="todo-bar-head" id="cw-todo-head"><span class="todo-bar-ic">' + icon('checkCircle', 14) + '</span><span class="todo-bar-title">制卡进度</span><span class="todo-bar-progress"><span class="todo-bar-fill" id="cw-todo-fill" style="width:0%"></span></span><span class="todo-bar-count" id="cw-todo-count">0/0</span><span class="todo-bar-chevron">▾</span></div>',
-    '      <div class="todo-bar-body" id="cw-todo-body"></div>',
-    '    </div>',
-    '    <div class="agent-options-bar" id="cw-agent-options" style="display:none"></div>',
-    '    <div class="chat-input-area">',
-    '      <div class="composer" id="cw-composer">',
-    '        <div class="chat-img-preview" id="cw-img-preview" style="display:none"><img id="cw-img-thumb" alt="待发送图片"><span class="cip-name" id="cw-img-name"></span><button class="cip-remove" id="cw-img-remove" title="移除图片" aria-label="移除图片">' + icon('close', 13) + '</button></div>',
-    '        <div class="chat-files" id="cw-files-preview" style="display:none"></div>',
-    '        <textarea class="chat-input" id="cw-input" placeholder="发消息，或拖入文件…" title="Ctrl+Enter 发送 · Enter 换行" rows="1"></textarea>',
-    '        <div class="composer-bar">',
-    '          <div class="composer-left">',
-    '            <button class="pill-btn is-on" id="cw-think" type="button" aria-pressed="true" data-act="deepThink" title="深度思考：思考进行中自动展开实时流；关闭后只保留折叠摘要">' + icon('sparkle', 13) + '深度思考</button>',
-    '            <button class="pill-btn" id="cw-ref" type="button" aria-pressed="false" data-act="refPriority" title="资料优先：要求 AI 先引用已上传附件与角色卡世界书条目再回答（酒馆无联网搜索，不会假装联网）">' + icon('globe', 13) + '资料优先</button>',
-    '            <span class="context-meter" id="cw-context-meter" title="上下文 token 使用量">',
-    '              <button class="context-meter-trigger" id="cw-context-meter-trigger" type="button" aria-label="查看上下文 token 用量" aria-expanded="false">',
-    '                <span class="cm-ring-wrap"><svg class="context-meter-ring" id="cw-cm-ring" viewBox="0 0 20 20" aria-hidden="true"><circle class="cm-bg" cx="10" cy="10" r="7"></circle><circle class="cm-fill" id="cw-cm-fill" cx="10" cy="10" r="7" stroke-dasharray="43.98" stroke-dashoffset="43.98" transform="rotate(-90 10 10)"></circle></svg><span class="context-meter-label" id="cw-ctx-chip">0%</span></span>',
-    '              </button>',
-    '              <span class="context-meter-panel" id="cw-cm-panel" role="dialog" aria-label="上下文 token 与压缩">',
-    '                <div class="cmp-head"><span class="cmp-title">上下文用量</span><span class="cmp-live">实时估算</span></div>',
-    '                <div class="cmp-token-main"><span id="cw-cm-token-now">0</span><span class="cmp-token-unit"> / <span id="cw-cm-token-max">128K</span> tokens</span></div>',
-    '                <div class="cmp-status" id="cw-cm-status">上下文余量充足</div>',
-    '                <div class="cmp-row"><span><span class="cmp-swatch" style="background:var(--accent)"></span>系统提示与卡片</span><span class="cmp-val" id="cw-cm-system">0T</span></div>',
-    '                <div class="cmp-row"><span><span class="cmp-swatch" style="background:var(--sage-text)"></span>历史消息</span><span class="cmp-val" id="cw-cm-history">0T</span></div>',
-    '                <div class="cmp-row"><span><span class="cmp-swatch" style="background:var(--amber)"></span>当前输入</span><span class="cmp-val" id="cw-cm-input">0T</span></div>',
-    '                <div class="cmp-row cmp-total"><span>总计 / 上限</span><span class="cmp-val" id="cw-cm-total">0T / 128K</span></div>',
-    '                <button class="cmp-compact-btn" id="cw-cm-compact-btn" type="button">' + icon('scroll', 13) + ' <span>压缩对话</span></button>',
-    '                <div class="cmp-compact-hint" id="cw-cm-compact-hint">压缩会保留完整聊天记录，只把较早内容整理成检查点。</div>',
-    '              </span>',
-    '            </span>',
-    '          </div>',
-    '          <div class="composer-right">',
-    '            <button class="chat-img-btn" id="cw-img-btn" style="display:none" aria-hidden="true" tabindex="-1">' + icon('image', 16) + '</button>',
-    '            <button class="chat-img-btn chat-file-btn" id="cw-file-btn" style="display:none" aria-hidden="true" tabindex="-1">' + icon('paperclip', 16) + '</button>',
-    '            <button class="circle-btn" id="cw-attach-btn" data-act="attach" type="button" title="添加附件（任意格式文件 / 图片）" aria-label="添加附件" aria-haspopup="menu" aria-expanded="false">' + icon('plus', 18) + '</button>',
-    '            <button class="chat-clear-input" id="cw-clear-input" type="button" title="清空输入" aria-label="清空输入">' + icon('close', 13) + '</button>',
-    '            <button class="btn-send" id="cw-send" data-act="send" type="button" title="发送（Ctrl+Enter）" aria-label="发送">' + icon('arrowUp', 18, 'send-icon') + icon('spinner', 18, 'send-spinner ic-spin') + '</button>',
-    '          </div>',
-    '          <div class="attach-menu" id="cw-attach-menu" role="menu" style="display:none">',
-    '            <button class="attach-item" data-attach="file" type="button" role="menuitem">' + icon('paperclip', 15) + '<span>上传文件</span><span class="ai-hint">任意格式</span></button>',
-    '            <button class="attach-item" data-attach="image" type="button" role="menuitem">' + icon('image', 15) + '<span>上传图片</span><span class="ai-hint">AI 视觉输入</span></button>',
-    '          </div>',
-    '        </div>',
-    '        <div class="composer-drop" aria-hidden="true">' + icon('paperclip', 16) + '<span>松开以添加文件</span></div>',
-    '      </div>',
-    '    </div>',
-    '  </div>',
-    '  <div class="preview-panel" id="cw-preview-panel">',
-    '    <div class="preview-header">',
-    '      <span class="pv-title">' + icon('clipboard', 15) + ' 预览</span>',
-    '      <button class="pv-export" data-act="exportCard" title="导出角色卡 JSON" aria-label="导出角色卡JSON">' + icon('download', 15) + '</button>',
-    '      <div class="pv-more-wrap">',
-    '        <button class="pv-export" id="cw-pv-more-btn" aria-haspopup="true" aria-expanded="false" title="更多预览操作" aria-label="更多预览操作">' + icon('list', 15) + '</button>',
-    '        <div class="pv-more" id="cw-pv-more-menu" role="menu">',
-    '          <button class="pv-more-item" data-act="pvToggleAll" type="button">' + icon('list', 14) + ' 全部展开 / 收起</button>',
-    '          <button class="pv-more-item" data-act="pvRefresh" type="button">' + icon('refresh', 14) + ' 刷新预览</button>',
-    '          <button class="pv-more-item" data-act="exportChat" type="button">' + icon('fileExport', 14) + ' 导出聊天记录</button>',
-    '        </div>',
-    '      </div>',
-    '    </div>',
-    '    <div class="preview-body" id="cw-preview"></div>',
-    '  </div>',
-    '</div>',
-    '<div class="szxq-sl-page" id="cw-sl-page" hidden>',
-    '  <div class="szxq-sl-wrap"><div class="szxq-sl-list" id="cw-sl-list"></div></div>',
-    '</div>',
-    '<div class="work-toast-layer" id="cw-toast-layer"></div>',
-  ].join('\n');
-}
+  function shellHtml(version) {
+  const CARDER_VERSION = 'v329.59';
+    return (
+    '<div class="topbar topbar--main">' +
+    '<div class="topbar-left">' +
+    '<h1>' + icon('bolt', 18, 'topbar-ic') + ' 我的写卡器<span style="font-weight:700;font-size:.75em;color:var(--accent,#2a6fd1);margin-left:8px">' + CARDER_VERSION + '</span><span style="font-weight:400;font-size:.8em;color:var(--ink-soft)"> · Agent</span></h1>' +
+    // ★v318.8 把「已保存」与「上下文占用」挪到顶部闪电标题旁
+    '<div class="topbar-status">' +
+    '<span class="save-state" id="cw-status" aria-live="polite"></span>' +
+    '</div>' +
+    '</div>' +
+    // ★v226：顶栏只保留「阶段 + 更多 + 关闭」——其余全部收进「更多」浮层
+    //   （所有控件保留原 id，bindEvents 的绑定关系与行为完全不变）
+    '<div class="topbar-right">' +
+    '<span class="phase" id="cw-phase">0%</span>' +
+    '<div class="more-wrap" id="cw-more-wrap">' +
+    '<button class="icon-btn" id="cw-more-btn" data-act="more" aria-label="更多设置" aria-expanded="false" title="更多：工作区 / 权限 / 风格 / 流式 / 压缩 / 回溯 / 主题">' + icon('menu', 15) + ' 更多</button>' +
+    '<div class="more-menu" id="cw-more-menu" role="menu">' +
+    // —— 本轮统计（原 statsPills，保留 id）——
+    '<div class="mm-label">本轮</div>' +
+    '<div class="stats-pills" id="cw-stats" title="本轮统计：token / 耗时 / 操作数">' +
+    '<span class="stat-pill" data-kind="tokens" id="cw-stat-tokens">' + icon('chart', 12) + ' <span id="cw-stat-tokens-val">0</span></span>' +
+    '<span class="stat-pill" data-kind="time" id="cw-stat-time">' + icon('gauge', 12) + ' <span id="cw-stat-time-val">0s</span></span>' +
+    '<span class="stat-pill" data-kind="ops" id="cw-stat-ops">' + icon('layers', 12) + ' <span id="cw-stat-ops-val">0</span></span>' +
+    '</div>' +
+    '<div class="mm-sep"></div>' +
+    // —— 工作区（字体 / 工具 / 导入导出）——
+    '<div class="ws-dropdown-wrap" id="cw-ws-wrap">' +
+    '<button class="mm-item" id="cw-ws-btn" data-act="workspace" aria-label="工作区" title="工作区：字体大小 / 进度总览 / 导入导出">' + icon('folderOpen', 16) + ' 工作区 <span class="mm-item-hint">字体 · 导入导出</span></button>' +
+    '<div class="ws-dropdown" id="cw-ws-dropdown"></div>' +
+    '</div>' +
+    '<button class="mm-item" id="cw-mm-save" data-act="saveCard" title="把当前卡片装配并写入酒馆角色卡">' + icon('save', 16) + ' 写入酒馆角色卡</button>' +
+    '<div class="mm-sep"></div>' +
+    // —— 偏好 ——
+    '<div class="mm-label">偏好</div>' +
+    '<div class="perm-select" id="cw-perm" data-act="perm" data-mode="auto" title="权限模式：自动批准 / 智能询问（仅高风险确认）/ 拒绝">' +
+    '<span style="display:inline-flex;align-items:center;gap:8px"><span class="perm-dot"></span>权限模式</span><span id="cw-perm-label">自动</span>' +
+    '</div>' +
+    '<div class="persona-select" id="cw-persona" data-act="persona" data-persona="default" title="写卡风格：默认 / 严谨 / 创意 / 简洁 / 详尽">' +
+    '<span>写卡风格</span><span id="cw-persona-label">默认</span>' +
+    '</div>' +
+    '<button class="mm-item" id="cw-stream-btn" data-act="stream" aria-label="流式传输" title="流式传输：开=打字机流式输出，关=一次性输出">' + icon('bolt', 16) + ' 流式传输</button>' +
+    '<button class="mm-item" id="cw-sendcontents-btn" data-act="tab" data-tab="inspector" aria-label="发送内容设置" title="调整这一轮发送给 AI 的内容（移动端聊天区右滑打开）">' + icon('sliders', 16) + ' 发送内容设置</button>' +
+    '<button class="mm-item" id="cw-theme-btn" data-act="theme" aria-label="切换明暗主题" title="切换明暗主题">' + icon('moon', 16) + ' 切换主题</button>' +
+    '<div class="mm-sep"></div>' +
+    // —— 会话 ——
+    '<div class="mm-label">会话</div>' +
+    '<button class="mm-item" id="cw-compact-btn" data-act="compact" aria-label="压缩对话" title="压缩对话历史：把较早的轮次折叠成摘要，腾出上下文">' + icon('scroll', 16) + ' 压缩对话历史</button>' +
+    '<button class="mm-item" id="cw-restore-compact-btn" data-act="restoreCompact" aria-label="撤销最近压缩" title="恢复最近一次对话压缩前的完整聊天记录">' + icon('undo', 16) + ' 撤销最近压缩</button>' +
+    '<button class="mm-item" id="cw-trace-btn" data-act="exportReport" onclick="window.__cwSessionReport()" title="导出本轮复盘报告（逐轮 token / 耗时 / 摩擦明细）">' + icon('scroll', 16) + ' 导出会话复盘</button>' +
+    '<button class="mm-item preview-switch-btn" id="cw-preview-switch-btn" data-act="tab" data-tab="preview" aria-label="预览" title="切换预览面板">' + icon('eye', 16) + ' 切换预览</button>' +
+    '<div class="mm-sep"></div>' +
+    '<button class="mm-item" id="cw-help-btn" data-act="help" title="查看键盘快捷键">' + icon('key', 16) + ' 键盘快捷键 <span class="mm-item-hint">?</span></button>' +
+    '<button class="mm-item" id="cw-diag-btn" data-act="diag" title="导出诊断报告（版本 / 环境 / 最近错误），遇到问题发给开发者">' + icon('info', 16) + ' 导出诊断信息</button>' +
+    '<button class="mm-item" id="cw-corrupt-btn" data-act="exportCorrupt" title="导出最近一次损坏存档的原始内容（仅用于排查或外部恢复）">' + icon('fileExport', 16) + ' 导出损坏存档</button>' +
+    '</div>' +
+    '</div>' +
+    '</div>' +
+    '</div>' +
+    '<div class="main cw-main-body">' +
+    '<!-- ★优化：左右滑动切换进度指示条（竖屏手势跟手反馈） -->' +
+    '<div class="swipe-indicator" id="cw-swipe-indicator"></div>' +
+    '<aside class="send-content-panel" id="cw-inspector" aria-label="发送内容">' + '' + '</aside>' +
+    '<div class="chat-panel" style="position:relative">' +
+    // ========== ★v318.8 快捷指令条（替代原「Agent创作中 · 条目/常驻/触发 · MVU」信息行）==========
+    '<div class="ctx-bar" id="cw-ctx-bar">' +
+    '<div class="ctx-actions" id="cw-ctx-actions">' +
+    '<button class="qa-mini" data-example="检查当前卡，先读取已有字段和资产，列出缺口，然后补到可以直接开聊。">' + icon('checkCircle', 13) + ' 检查成品</button>' +
+    '<button class="qa-mini" data-example="补全世界书：先读取已有条目，避免重复，再写入缺口。">' + icon('scroll', 13) + ' 补世界书</button>' +
+    '<button class="qa-mini" data-example="补齐 MVU 变量结构、初始变量、更新规则和状态栏。">' + icon('docVar', 13) + ' 补 MVU</button>' +
+    '<button class="qa-mini" data-example="检查当前正则和脚本，先读原文，再只修有问题的部分。">' + icon('sliders', 13) + ' 查资产</button>' +
+    '</div>' +
+    '</div>' +
+    '<div class="chat-scroll-wrap">' +
+    '<div class="chat-messages" id="cw-log"></div>' +
+    '<button class="jump-latest" id="cw-jump" data-act="jumpLatest" type="button">' + icon('arrowDown', 13) + ' 新消息</button>' +
+    '<div class="scroll-btns" id="cw-scroll-btns"><button id="cw-scroll-top" title="回顶部" aria-label="回顶部" style="display:none">' + icon('arrowUp', 14) + '</button><button id="cw-scroll-bottom" title="到底部" aria-label="到底部">' + icon('arrowDown', 14) + '</button></div>' +
+    '</div>' +
+    // ★v203 #4 turn-navigator：轮次导航侧边栏
+    '<div class="turn-navigator-wrap" id="cw-turn-nav"></div>' +
+    // ★v203 #8 RunningStatus：细粒度运行状态
+    '<div id="cw-running-status" class="running-status"></div>' +
+    // ★v202 todo 待办进度条（AI 通过 ::: upsert todo: 更新，常驻聊天区顶部）
+    '<div class="todo-bar" id="cw-todo-bar" style="display:none" data-open="false">' +
+    '<div class="todo-bar-head" id="cw-todo-head">' +
+    '<span class="todo-bar-ic">' + icon('checkCircle', 14) + '</span>' +
+    '<span class="todo-bar-title">制卡进度</span>' +
+    '<span class="todo-bar-progress"><span class="todo-bar-fill" id="cw-todo-fill" style="width:0%"></span></span>' +
+    '<span class="todo-bar-count" id="cw-todo-count">0/0</span>' +
+    '<span class="todo-bar-chevron">▾</span>' +
+    '</div>' +
+    '<div class="todo-bar-body" id="cw-todo-body"></div>' +
+    '</div>' +
+    '<div class="agent-options-bar" id="cw-agent-options" style="display:none"></div>' +
+    // ★v318.8 快捷指令已并入顶部 ctx-bar，原隐藏面板移除
+    // ★v226：输入区合并为一个 composer 容器（输入 + 底部工具条 + 计数都在同一个圆角框内）
+    '<div class="chat-input-area">' +
+    '<div class="composer" id="cw-composer">' +
+    // ★v318.5 附件预览（图片 + 任意文件）放在输入框上方，芯片式
+    '<div class="chat-img-preview" id="cw-img-preview" style="display:none">' +
+    '<img id="cw-img-thumb" alt="待发送图片">' +
+    '<span class="cip-name" id="cw-img-name"></span>' +
+    '<button class="cip-remove" id="cw-img-remove" title="移除图片" aria-label="移除图片">' + icon('close', 13) + '</button>' +
+    '</div>' +
+    '<div class="chat-files" id="cw-files-preview" style="display:none"></div>' +
+    '<textarea class="chat-input" id="cw-input" placeholder="发消息，或拖入文件…" title="Ctrl+Enter 发送 · Enter 换行" rows="1"></textarea>' +
+    '<div class="composer-bar">' +
+    '<div class="composer-left">' +
+    '<button class="pill-btn is-on" id="cw-think" data-act="deepThink" type="button" aria-pressed="true" title="深度思考：思考进行中自动展开实时流；关闭后只保留折叠摘要">' + icon('sparkle', 13) + '深度思考</button>' +
+    '<button class="pill-btn" id="cw-ref" data-act="refPriority" type="button" aria-pressed="false" title="资料优先：要求 AI 先引用已上传附件与角色卡世界书条目再回答（酒馆无联网搜索，不会假装联网）">' + icon('globe', 13) + '资料优先</button>' +
+    // ★v329.0 上下文圆形仪表：点击展开 token 明细和压缩操作，不使用弹窗
+    '<span class="context-meter" id="cw-context-meter" title="上下文 token 使用量">' +
+    '<button class="context-meter-trigger" id="cw-context-meter-trigger" type="button" aria-label="查看上下文 token 用量" aria-expanded="false">' +
+    '<span class="cm-ring-wrap">' +
+    '<svg class="context-meter-ring" id="cw-cm-ring" viewBox="0 0 20 20" aria-hidden="true"><circle class="cm-bg" cx="10" cy="10" r="7"></circle><circle class="cm-fill" id="cw-cm-fill" cx="10" cy="10" r="7" stroke-dasharray="43.98" stroke-dashoffset="43.98" transform="rotate(-90 10 10)"></circle></svg>' +
+    '<span class="context-meter-label" id="cw-ctx-chip">0%</span>' +
+    '</span>' +
+    '</button>' +
+    '<span class="context-meter-panel" id="cw-cm-panel" role="dialog" aria-label="上下文 token 与压缩">' +
+    '<div class="cmp-head"><span class="cmp-title">上下文用量</span><span class="cmp-live">实时估算</span></div>' +
+    '<div class="cmp-token-main"><span id="cw-cm-token-now">0</span><span class="cmp-token-unit"> / <span id="cw-cm-token-max">128K</span> tokens</span></div>' +
+    '<div class="cmp-status" id="cw-cm-status">上下文余量充足</div>' +
+    '<div class="cmp-row"><span><span class="cmp-swatch" style="background:var(--accent)"></span>系统提示与卡片</span><span class="cmp-val" id="cw-cm-system">0T</span></div>' +
+    '<div class="cmp-row"><span><span class="cmp-swatch" style="background:var(--sage-text)"></span>历史消息</span><span class="cmp-val" id="cw-cm-history">0T</span></div>' +
+    '<div class="cmp-row"><span><span class="cmp-swatch" style="background:var(--amber)"></span>当前输入</span><span class="cmp-val" id="cw-cm-input">0T</span></div>' +
+    '<div class="cmp-row cmp-total"><span>总计 / 上限</span><span class="cmp-val" id="cw-cm-total">0T / 128K</span></div>' +
+    '<button class="cmp-compact-btn" id="cw-cm-compact-btn" data-act="cmCompact" type="button">' + icon('scroll', 13) + ' <span>压缩对话</span></button>' +
+    '<div class="cmp-compact-hint" id="cw-cm-compact-hint">压缩会保留完整聊天记录，只把较早内容整理成检查点。</div>' +
+    '</span>' +
+    '</span>' +
+    '</div>' +
+    '<div class="composer-right">' +
+    // 旧的两个入口保留为隐藏按钮（绑定与解析逻辑不变），由 + 菜单代理点击
+    '<button class="chat-img-btn" id="cw-img-btn" style="display:none" aria-hidden="true" tabindex="-1">' + icon('image', 16) + '</button>' +
+    '<button class="chat-img-btn chat-file-btn" id="cw-file-btn" style="display:none" aria-hidden="true" tabindex="-1">' + icon('paperclip', 16) + '</button>' +
+    '<button class="circle-btn" id="cw-attach-btn" data-act="attach" type="button" title="添加附件（任意格式文件 / 图片）" aria-label="添加附件" aria-haspopup="menu" aria-expanded="false">' + icon('plus', 18) + '</button>' +
+    '<button class="chat-clear-input" id="cw-clear-input" type="button" title="清空输入" aria-label="清空输入">' + icon('close', 13) + '</button>' +
+    '<button class="btn-send" id="cw-send" data-act="send" type="button" title="发送（Ctrl+Enter）" aria-label="发送">' +
+    icon('arrowUp', 18, 'send-icon') +
+    icon('spinner', 18, 'send-spinner ic-spin') +
+    '</button>' +
+    '</div>' +
+    '<div class="attach-menu" id="cw-attach-menu" role="menu" style="display:none">' +
+    '<button class="attach-item" id="cw-attach-file" data-attach="file" type="button" role="menuitem">' + icon('paperclip', 15) + '<span>上传文件</span><span class="ai-hint">任意格式</span></button>' +
+    '<button class="attach-item" id="cw-attach-img" data-attach="image" type="button" role="menuitem">' + icon('image', 15) + '<span>上传图片</span><span class="ai-hint">AI 视觉输入</span></button>' +
+    '</div>' +
+    '</div>' +
+    '<div class="composer-drop" aria-hidden="true">' + icon('paperclip', 16) + '<span>松开以添加文件</span></div>' +
+    '</div>' +
+    '</div>' +
+    '</div>' +
+    '<div class="preview-panel" id="cw-preview-panel">' +
+    '<div class="preview-header">' +
+    '<span class="pv-title">' + icon('clipboard', 15) + ' 预览</span>' +
+    // ★v230：只留一个主操作（导出），其余收进「⋯」
+    '<button class="pv-export" id="cw-export-card" data-act="exportCard" title="导出角色卡 JSON" aria-label="导出角色卡JSON">' + icon('download', 15) + '</button>' +
+    '<div class="pv-more-wrap">' +
+    '<button class="pv-export" id="cw-pv-more-btn" data-act="pvMore" aria-haspopup="true" aria-expanded="false" title="更多预览操作" aria-label="更多预览操作">' + icon('list', 15) + '</button>' +
+    '<div class="pv-more" id="cw-pv-more-menu" role="menu">' +
+    '<button class="pv-more-item" id="cw-pv-toggle-all" data-act="pvToggleAll" type="button">' + icon('list', 14) + ' 全部展开 / 收起</button>' +
+    '<button class="pv-more-item" id="cw-pv-refresh" data-act="pvRefresh" type="button">' + icon('refresh', 14) + ' 刷新预览</button>' +
+    '<button class="pv-more-item" id="cw-export-log" data-act="exportChat" type="button">' + icon('fileExport', 14) + ' 导出聊天记录</button>' +
+    '</div>' +
+    '</div>' +
+    '</div>' +
+    '<div class="preview-body" id="cw-preview"></div>' +
+    '</div>' +
+    '</div>' +
+    '<div class="work-toast-layer" id="cw-toast-layer"></div>'
+    );
+  }
 
 export function createShell(opts) {
   const { version, settings } = opts;
@@ -442,6 +475,9 @@ export function createShell(opts) {
       '<input id="cw-float-icon-file" type="file" accept="image/*" hidden>',
       '<input id="cw-files" type="file" multiple hidden>',
       '<div class="cw-panel app" id="cw-panel" hidden aria-label="我的写卡器">' + shellHtml(version) + '</div>',
+      '<div class="szxq-sl-page" id="cw-sl-page" hidden>' +
+        '<div class="szxq-sl-wrap"><div class="szxq-sl-list" id="cw-sl-list"></div></div>' +
+      '</div>',
       '<div class="cw-settings-mask" id="cw-settings-mask" data-act="settingsClose" hidden></div>',
       '<aside class="cw-settings-drawer" id="cw-settings-drawer" hidden>',
       '  <div class="cw-sd-head"><b>写卡器设置</b><button class="cw-btn" data-act="settingsClose" title="关闭">×</button></div>',
