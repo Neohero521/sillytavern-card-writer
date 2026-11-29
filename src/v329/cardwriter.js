@@ -7952,40 +7952,6 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
     '</body>\n' +
     '</html>';
   const MVU_STATUS_BAR_HTML = MVU_STATUS_BAR_TEMPLATE;
-  // ★3.0.14：注入提示词的状态栏骨架（与上方兜底模板不同：init 里不写 waitUntil，对齐提示词红线）。
-  //   用户实测多张卡首次生成的状态栏都像"角色卡管理器/后台看板"（侧栏+导航+表格+按钮组），
-  //   根因是提示词只给了 init 写法、没给结构骨架和视觉定位。骨架固定 script 结构，只让 AI 填样式与 DOM。
-  const MVU_STATUS_BAR_SKELETON = [
-    '<!doctype html>',
-    '<html lang="zh-CN">',
-    '<head>',
-    '  <meta charset="UTF-8">',
-    '  <style>/* 按角色世界观设计配色；紧凑、单屏可见；禁止后台管理布局 */</style>',
-    '</head>',
-    '<body>',
-    '  <!-- 只放"当前剧情状态"：心态/关系/危险度/进度等，每个数值一个唯一 id -->',
-    '  <div id="status-root" class="sb-wrap">',
-    '    <div class="sb-row"><span class="sb-label">标签</span><span class="sb-value" id="v-key1">N/A</span></div>',
-    '    <div class="sb-row"><span class="sb-label">进度</span><span class="sb-bar"><i id="v-key2"></i></span></div>',
-    '  </div>',
-    '  <script type="module">',
-    '    function populateCharacterData(vars) {',
-    '      const all_variables = vars || getAllVariables();',
-    "      $('#v-key1').text(_.get(all_variables, 'stat_data.组名.字段', 'N/A'));",
-    "      $('#v-key2').text(_.get(all_variables, 'stat_data.组名.数值', 0));",
-    '      // 数组：items.map(i => `<li>${i}</li>`).join("") 后 .html()；对象：Object.entries 遍历',
-    '    }',
-    '    async function init() {',
-    "      await waitGlobalInitialized('Mvu');",
-    '      populateCharacterData();',
-    '      eventOn(Mvu.events.VARIABLE_UPDATE_ENDED, (variables) => populateCharacterData(variables));',
-    '    }',
-    '    $(errorCatched(init));',
-    '  </script>',
-    '</body>',
-    '</html>'
-  ].join('\n');
-
   const ENTRY_TEMPLATES = {
     '世界元数据': {
       constant: true,
@@ -17529,10 +17495,6 @@ function buildPrompt(cardData, cardGenerated, messages, agentDirective) {
       '  · 脚本一律 `::: upsert script:脚本名`（**严禁 ```javascript/typescript/js 代码块包裹脚本**，散装代码块只是兜底识别）；修改脚本重发 upsert / 行级编辑，删除：`::: delete script:脚本名`。\n' +
       '  · 除变量结构脚本外，可自由生成任意功能脚本与正则（工具脚本/数据清洗/界面增强等）：正则用 `::: upsert regex:正则名` + 配置字段（findRegex/placement/markdownOnly/promptOnly 等，`:` 或 `=` 均可；字段后**必须用 ```html 围栏包裹 HTML**，写卡器自动作为 replaceString（禁止裸 HTML；不要写 replaceString、不要加 `|-`）），删除 `::: delete regex:正则名`。\n\n' +
       '【第8条状态栏】首次创建输出完整 ```html 文档（写卡器自动提取为正则6）；修改一律对 [美化]MVU状态栏 的 replaceString 做行级编辑（_action: replace/insert），禁止整份重输。\n' +
-      '🧭【状态栏视觉定位 · 首次就必须做对】它是聊天楼层里的"角色当前状态条"（沉浸式 HUD）：紧凑、单屏可见、与角色世界观同风格的配色与纹理；' +
-      '  ✗ 禁止做成后台管理系统/角色卡管理器/数据看板：不要侧边栏、顶部导航栏、表格列表、按钮组、卡片网格 dashboard、标题栏+菜单。' +
-      '  ✓ 只呈现当前剧情状态（心态/关系/危险度/进度/随身物品等），用_.get逐项填充。首次生成必须以下面骨架为基础（保留 script 结构与函数名，只替换样式与 DOM）：\n' +
-      '```html\n' + MVU_STATUS_BAR_SKELETON + '\n```\n' +
       '⚠️状态栏 init 固定写法（写错会导致状态栏读不到变量）：await waitGlobalInitialized(\'Mvu\'); populateCharacterData(); eventOn(Mvu.events.VARIABLE_UPDATE_ENDED, (variables) => populateCharacterData(variables)); —— 不要写 waitUntil（iframe 无此全局）；回调签名是 (variables, variables_before_update)，variables 就是 MvuData（含 stat_data），禁止写 data?.new_variables（恒 undefined）。\n' +
       '· populateCharacterData()：getAllVariables() → _.get(all_variables,"stat_data.路径",默认值) → $(\'#id\').text(值)；数组 items.map(i=>...).join() 后 .html()；对象 Object.entries 遍历；getAllVariables() 仅用于本函数读取显示。\n' +
       '· init：await waitGlobalInitialized(\'Mvu\') → populateCharacterData() → eventOn(Mvu.events.VARIABLE_UPDATE_ENDED, (variables) => populateCharacterData(variables)) → $(errorCatched(init))；（iframe 里没有 waitUntil，别写）回调签名 (variables, variables_before_update)，variables 是 MvuData（含 stat_data），禁止写 data.new_variables；populateCharacterData 需接受可选参数：function populateCharacterData(vars){ const all_variables = vars || getAllVariables(); ... }；\n' +
@@ -17773,7 +17735,14 @@ function buildPrompt(cardData, cardGenerated, messages, agentDirective) {
     //   大任务判定：用户消息含"完整/整套/从头/全部/重构/重做/系统/批量"，或 Agent 步骤描述含生成/搭建/设计/创建类动词
     const _bigTask = /完整|整套|从头|全部|重构|重做|系统|批量/.test(intentText) ||
       (agentDirective && /生成|搭建|设计|创建|补全|完整|系统|状态栏|界面|面板/.test(agentDirective));
-    if (_sgOn('mvu')) specBlock += mvuIntent ? (_bigTask ? mvuSpecBlock : MVU_SPEC_L1) : mvuBrief;
+    // ★3.0.14 根因修复：用户随口说"做MVU/做MVU状态栏/检查一遍然后做MVU"不含 _bigTask 关键词 → 只给精简版，
+    //   精简版对第8条状态栏零信息 → AI 只能靠先验输出"角色卡构建器"网页。规则：用户提到"状态栏"、
+    //   或卡里已有 MVU 资产但还缺第8条状态栏 → 无视 _bigTask，直接给完整规范。
+    const _hasSbRx = _allRegex.some(function(r) {
+      return r && String(r.findRegex || '').indexOf('StatusPlaceHolder') >= 0 && String(r.replaceString || '').trim().length > 0;
+    });
+    const _mvuFullSpec = _bigTask || /状态栏/.test(intentText) || (hasMvuAssets && !_hasSbRx);
+    if (_sgOn('mvu')) specBlock += mvuIntent ? (_mvuFullSpec ? mvuSpecBlock : MVU_SPEC_L1) : mvuBrief;
     if (_sgOn('frontend')) specBlock += feIntent ? (_bigTask ? feSpecBlock : FE_SPEC_L1) : feBrief;
     if (_sgOn('script') && databaseIntent) specBlock += _bigTask ? databaseSpecBlock : DATABASE_SPEC_L1;
     if (_sgOn('round')) specBlock += roundIntent ? roundSpecBlock : roundBrief;
@@ -32431,24 +32400,33 @@ async function clearSnapshotsAfter(msgIndex) {
       //   必须至少含 1 个读变量特征，否则记 🚨 语法体检（界面步骤门禁硬失败），要求按标准 init 重写。
       function _checkStatusBarMvu(changeLog, name, rx) {
         try {
-          if (!rx || typeof rx !== 'object') return;
+          if (!rx || typeof rx !== 'object') return true;
           const nm = String(name || '');
           const fr = String(rx.findRegex || '');
           const isSb = nm.indexOf('MVU状态栏') >= 0 ||
             (fr.indexOf('StatusPlaceHolder') >= 0 && !!rx.markdownOnly && !rx.promptOnly);
-          if (!isSb) return;
+          if (!isSb) return true;
           const rs = String(rx.replaceString || '');
-          if (!/<(!doctype|html|head|body)[\s>]/i.test(rs)) return;   // 非完整 HTML 文档（片段/配置）不检
+          if (!/<(!doctype|html|head|body)[\s>]/i.test(rs)) return true;   // 非完整 HTML 文档（片段/配置）不检 → 必须返回 true，否则调用方当成拒收
           const features = ['getAllVariables', 'getVariables', 'stat_data', 'populateCharacterData', 'Mvu.events', 'waitGlobalInitialized'];
           const hit = features.filter(function(f) { return rs.indexOf(f) >= 0; });
           if (hit.length === 0) {
-            _recordSyntaxWarning(changeLog, nm,
-              '状态栏 HTML 没有任何读变量入口（缺 getAllVariables/getVariables/stat_data/Mvu.events），上卡后不会显示变量——' +
-              '必须按标准写法重写：await waitGlobalInitialized(\'Mvu\'); populateCharacterData(); ' +
+            // ★3.0.14：完整 HTML 文档的状态栏一个读变量入口都没有 → 不再只是 🚨 警告后落盘，直接拒收
+            //   （真实案例：艾莲诺拉卡最终落盘的 [美化]MVU状态栏 是一份"角色卡协议生成器"网页，上卡后不显示任何变量）
+            changeLog._scriptEditFailures = changeLog._scriptEditFailures || [];
+            changeLog._scriptEditFailures.push('⟦' + nm + '⟧ 状态栏 HTML 已拒绝落盘：整个文档没有任何读变量入口（缺 getAllVariables/getVariables/stat_data/Mvu.events），这是一份静态页面而不是 MVU 状态栏——' +
+              '必须重写：await waitGlobalInitialized(\'Mvu\'); populateCharacterData(); ' +
               'eventOn(Mvu.events.VARIABLE_UPDATE_ENDED, (variables) => populateCharacterData(variables)); ' +
-              'populateCharacterData() 内用 getAllVariables() + _.get(all_variables,"stat_data.路径",默认值)；禁止写死默认数据');
+              'populateCharacterData() 内用 getAllVariables() + _.get(all_variables,"stat_data.路径",默认值) 逐项填充；禁止写死默认数据、禁止做成带按钮/选项卡的工具页面');
+            return false;
+          }
+          if (hit.length < 2 && !/stat_data/.test(rs)) {
+            _recordSyntaxWarning(changeLog, nm,
+              '状态栏 HTML 读变量入口不完整（只命中 ' + hit.join('/') + '，缺 stat_data 路径读取），上卡后可能显示默认值——' +
+              'populateCharacterData() 内必须用 getAllVariables() + _.get(all_variables,"stat_data.路径",默认值) 逐项填充，init 里 await waitGlobalInitialized(\'Mvu\') 并 eventOn(Mvu.events.VARIABLE_UPDATE_ENDED, ...) 刷新');
           }
         } catch (_e) {}
+        return true;
       }
       function applyRegexOp(op, cd, changeLog) {
         let _didModify = false;
@@ -32640,9 +32618,11 @@ async function clearSnapshotsAfter(msgIndex) {
             _merged.replaceString = _ensureHtmlFence(_merged.replaceString);
             if (_merged.replaceString !== _beforeFence) changeLog._autoFenced = (changeLog._autoFenced || 0) + 1;
           }
-          cd.extensions.regex_scripts[rFoundIdx] = _merged;
           _checkCaptureString(changeLog, regexName, _merged);
-          _checkStatusBarMvu(changeLog, regexName, _merged);
+          if (_provided.replaceString !== undefined && !_checkStatusBarMvu(changeLog, regexName, _merged)) {
+            return _didModify;   // ★3.0.14 状态栏无读变量入口 → 拒收，不落盘
+          }
+          cd.extensions.regex_scripts[rFoundIdx] = _merged;
           _didModify = true;
           changeLog.updated++;
           // ★v197 观察策略：正则字段级编辑后登记观察（写即观察，同轮后续行级编辑放行）
@@ -32680,9 +32660,11 @@ async function clearSnapshotsAfter(msgIndex) {
             _newRx.replaceString = _ensureHtmlFence(_newRx.replaceString);
             if (_newRx.replaceString !== _beforeFence) changeLog._autoFenced = (changeLog._autoFenced || 0) + 1;
           }
-          cd.extensions.regex_scripts.push(_newRx);
           _checkCaptureString(changeLog, regexName, _newRx);
-          _checkStatusBarMvu(changeLog, regexName, _newRx);
+          if (!_checkStatusBarMvu(changeLog, regexName, _newRx)) {
+            return _didModify;   // ★3.0.14 状态栏无读变量入口 → 拒收，不落盘
+          }
+          cd.extensions.regex_scripts.push(_newRx);
           _didModify = true;
           changeLog.added++;
           // ★v197 观察策略：正则新建即观察（写即观察，同轮后续行级编辑放行）

@@ -89,22 +89,40 @@ assert.ok((v329.match(/aiText = _stripOpBlocksForExtract\(aiText\);/g) || []).le
 }
 // ③ 正文美化提取器必须有特征门控（没有 getMessageData/extractContent/renderPage 的静态面板不收）
 assert.match(v329, /if \(!\/\(getMessageData\|extractContent\|renderPage\)\/i\.test\(block\)\) continue;/, '正文美化提取器应有 TavernHelper 特征门控');
-// ④ 状态栏 upsert regex 必须校验 MVU 读变量特征
+// ④ 状态栏 upsert regex 必须校验 MVU 读变量特征（3.0.14：零入口 → 拒收，不再只是警告）
 {
   const warned = [];
   const check = new Function('warned', 'const _recordSyntaxWarning = (cl, label, msg) => warned.push(label + "|" + msg);\n' + slice('function _checkStatusBarMvu(', 'function applyRegexOp(') + '\nreturn _checkStatusBarMvu;')(warned);
   const staticHtml = '<!DOCTYPE html><html><head><script>const defaultState = { a: 1 }; function updateDashboard(data){}</script></head><body></body></html>';
-  check({}, '[美化]MVU状态栏', { findRegex: '/<StatusPlaceHolderImpl\\/>/g', markdownOnly: true, promptOnly: false, replaceString: staticHtml });
-  assert.equal(warned.length, 1, '静态假状态栏必须记 🚨');
-  assert.match(warned[0], /getAllVariables/);
-  check({}, '[美化]MVU状态栏', { findRegex: '/<StatusPlaceHolderImpl\\/>/g', markdownOnly: true, promptOnly: false, replaceString: staticHtml.replace('updateDashboard', 'getAllVariables().then(updateDashboard)') });
-  assert.equal(warned.length, 1, '含读变量入口的状态栏不应告警');
-  check({}, '[界面]正文美化', { findRegex: '/<story>/g', markdownOnly: true, promptOnly: false, replaceString: staticHtml });
-  assert.equal(warned.length, 1, '非状态栏正则不检');
-  assert.match(v329, /_checkStatusBarMvu\(changeLog, regexName, _newRx\)/, '新建状态栏正则路径应调用校验');
-  assert.match(v329, /_checkStatusBarMvu\(changeLog, regexName, _merged\)/, '更新状态栏正则路径应调用校验');
+  const cl1 = {};
+  const r1 = check(cl1, '[美化]MVU状态栏', { findRegex: '/<StatusPlaceHolderImpl\\/>/g', markdownOnly: true, promptOnly: false, replaceString: staticHtml });
+  assert.equal(r1, false, '静态假状态栏（角色卡构建器页面）必须被拒收');
+  assert.equal((cl1._scriptEditFailures || []).length, 1, '拒收原因要回给 AI');
+  assert.match(cl1._scriptEditFailures[0], /getAllVariables/);
+  assert.match(cl1._scriptEditFailures[0], /已拒绝落盘/);
+  // 只命中 1 个入口且无 stat_data → 放行但 🚨
+  const cl2 = {};
+  const r2 = check(cl2, '[美化]MVU状态栏', { findRegex: '/<StatusPlaceHolderImpl\\/>/g', markdownOnly: true, promptOnly: false, replaceString: staticHtml.replace('updateDashboard', 'getAllVariables') });
+  assert.equal(r2, true, '有读变量入口的状态栏应放行');
+  assert.equal(warned.length, 1, '缺 stat_data 路径应记 🚨');
+  // 完整写法 → 放行不告警
+  const okHtml = '<!DOCTYPE html><html><head></head><body><span id="v1"></span><script>async function init(){ await waitGlobalInitialized("Mvu"); populateCharacterData(); eventOn(Mvu.events.VARIABLE_UPDATE_ENDED, v => populateCharacterData(v)); } function populateCharacterData(v){ const a = v || getAllVariables(); $("#v1").text(_.get(a, "stat_data.x", 0)); } $(errorCatched(init));</script></body></html>';
+  const cl3 = {};
+  assert.equal(check(cl3, '[美化]MVU状态栏', { findRegex: '/<StatusPlaceHolderImpl\\/>/g', markdownOnly: true, promptOnly: false, replaceString: okHtml }), true, '标准状态栏放行');
+  assert.equal(warned.length, 1, '标准状态栏不应告警');
+  // 非状态栏 / 早退路径必须返回 true（否则调用方当拒收）
+  assert.equal(check({}, '[界面]正文美化', { findRegex: '/<story>/g', markdownOnly: true, promptOnly: false, replaceString: staticHtml }), true, '非状态栏正则不检');
+  assert.equal(check({}, '[美化]MVU状态栏', { findRegex: '/<StatusPlaceHolderImpl\\/>/g', markdownOnly: true, promptOnly: false, replaceString: '<div>x</div>' }), true, '非完整HTML文档不检');
+  assert.equal(check({}, '[美化]MVU状态栏', null), true, '空对象不检');
+  assert.match(v329, /if \(_provided\.replaceString !== undefined && !_checkStatusBarMvu\(changeLog, regexName, _merged\)\) \{\s*return _didModify;/, '更新路径：状态栏无读变量入口应拒收且不落盘');
+  assert.match(v329, /if \(!_checkStatusBarMvu\(changeLog, regexName, _newRx\)\) \{\s*return _didModify;/, '新建路径：状态栏无读变量入口应拒收且不落盘');
+  // 路由：用户提"状态栏"或卡里有 MVU 资产但缺第8条 → 无视 _bigTask 直接给完整规范（治"检查一遍然后做MVU"只拿精简版）
+  assert.match(v329, /const _mvuFullSpec = _bigTask \|\| \/状态栏\/\.test\(intentText\) \|\| \(hasMvuAssets && !_hasSbRx\);/, 'MVU 完整规范路由应覆盖状态栏缺失场景');
+  assert.match(v329, /mvuIntent \? \(_mvuFullSpec \? mvuSpecBlock : MVU_SPEC_L1\) : mvuBrief/, 'MVU 规范注入应使用 _mvuFullSpec');
+  // 状态栏提示词已还原：不得残留 3.0.14 早期的骨架注入
+  assert.doesNotMatch(v329, /MVU_STATUS_BAR_SKELETON/, '状态栏骨架注入已按用户要求还原');
+  assert.doesNotMatch(v329, /状态栏视觉定位/, '状态栏视觉定位文案已按用户要求还原');
 }
-// ⑤ 步骤门禁：顶层字段步骤不得按条目步骤判定；字段名不参与条目名单断言
 assert.match(v329, /const isEntryStep = !isTopFieldStep && \/条目\|角色\|NPC/, '条目步骤判定应排除顶层字段步骤');
 assert.match(v329, /if \(\(a\.type === 'count' \|\| a\.type === 'names'\) && isTopFieldStep\) return false;/, '字段步骤应豁免 count/names 断言');
 assert.match(v329, /_TOP_FIELD_NAME_RE\.test\(String\(n\)\.trim\(\)\)\) return false;/, '字段名应跳过条目名单校验');
@@ -135,10 +153,6 @@ assert.match(v329, /_TOP_FIELD_NAME_RE\.test\(String\(n\)\.trim\(\)\)\) return f
   assert.match(v329, /body\.__cwRenderTs = Date\.now\(\);/, '重渲染后应记录时间戳');
   assert.match(v329, /if \(Date\.now\(\) - \(body\.__cwRenderTs \|\| 0\) < 400\) return;/, '重渲染后 400ms 内的 toggle 不应触发自动滚动');
   assert.match(v329, /focus\(\{ preventScroll: true \}\)/, '搜索框焦点恢复不应引发滚动');
-  // ★3.0.14 状态栏骨架注入提示词（治"首次总生成角色卡管理器式状态栏"）
-  assert.match(v329, /const MVU_STATUS_BAR_SKELETON = \[/, '应有注入提示词的状态栏骨架');
-  assert.match(v329, /'```html\\n' \+ MVU_STATUS_BAR_SKELETON \+ '\\n```\\n' \+/, 'MVU 规范块应包含状态栏骨架');
-  assert.match(v329, /禁止做成后台管理系统\/角色卡管理器\/数据看板/, '状态栏视觉定位应明确禁止管理器布局');
 }
 assert.match(v329, /禁止新建重复条目——用 ::: rename 原条目名 → 期望名/, '名单不匹配的打回指令应要求改名而非新建');
 
