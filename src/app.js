@@ -545,6 +545,11 @@ export async function boot({ base, version }) {
       persist();
       refresh();
     },
+    onListSessions: async () => {
+      let slots = [];
+      try { slots = await listSessions(); } catch (_) {}
+      return { sessions: slots, currentId: app.session.id, current: app.session };
+    },
     onClose: () => persist(),
   });
 

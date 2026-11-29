@@ -776,7 +776,8 @@ export function createShell(opts) {
     if (!s) return false;
     const draftName = s.draft && s.draft.name;
     const msgs = (s.history || []).length;
-    const name = String(draftName || s.name || '').trim();
+    const fallbackName = s.name && s.name !== '未命名草稿' ? s.name : '';
+    const name = String(draftName || fallbackName || '').trim();
     return !!name || msgs > 0;
   }
 
@@ -816,16 +817,45 @@ export function createShell(opts) {
     slListEl.innerHTML = ordered.map((s) => slItemHTML(s, s.id === curId)).join('');
   }
 
+  function ensureSlPage() {
+    if (slPage && root && root.contains(slPage)) return;
+    if (!root) return;
+    slPage = document.createElement('div');
+    slPage.className = 'cw-sl-page';
+    slPage.id = 'cw-sl-page';
+    slPage.hidden = true;
+    slPage.innerHTML = '<div class="cw-sl-wrap"><div class="cw-sl-list" id="cw-sl-list"></div></div>';
+    // 即使样式表被酒馆缓存成旧版，也保证列表页一定能盖在最上层显示
+    slPage.style.cssText = 'position:fixed;left:0;top:0;right:0;bottom:0;z-index:2147482400;background:#141518;display:none;flex-direction:column;';
+    root.appendChild(slPage);
+    slListEl = slPage.querySelector('#cw-sl-list');
+    bindSlPage();
+  }
+
   function openSlPage() {
+    ensureSlPage();
     if (!slPage) return;
     closeSettings();
     hideFloatMenu(true);
     if (panel.hidden) open(true);
     slPage.hidden = false;
+    slPage.style.display = 'flex';
     slPage.classList.add('cw-sl-open');
     document.documentElement.setAttribute('data-cw-saves', '1');
     renderSlPage();
-    slListEl.scrollTop = 0;
+    if (slListEl) slListEl.scrollTop = 0;
+    // 打开瞬间先画一次，再用最新落盘数据补一遍，避免列表读到旧快照变成空白
+    try {
+      const pending = opts.onListSessions ? opts.onListSessions() : null;
+      if (pending && typeof pending.then === 'function') {
+        pending.then((data) => {
+          if (!data || !slPage || slPage.hidden) return;
+          if (slHoldEl || slSwipe || slOpenItem) return;
+          slData = data;
+          renderSlPage();
+        }).catch(() => {});
+      }
+    } catch (_) {}
   }
 
   function closeSlPage(immediate) {
@@ -834,6 +864,7 @@ export function createShell(opts) {
     slOpenItem = null;
     if (!slPage) return;
     slPage.classList.remove('cw-sl-open');
+    slPage.style.display = 'none';
     document.documentElement.removeAttribute('data-cw-saves');
     if (immediate !== false) slPage.hidden = true;
   }
@@ -1120,6 +1151,7 @@ export function createShell(opts) {
     let originY = 0;
     let wasDocked = null;
     let undocked = false;
+    let longPressGuardUntil = 0;
 
     applyFloatSize(el);
     applyFloatIcon();
@@ -1146,7 +1178,7 @@ export function createShell(opts) {
       holdAt = Date.now();
       const tick = () => {
         if (!el.classList.contains('cw-float-holding')) return;
-        const p = Math.min(1, (Date.now() - holdAt) / 520);
+        const p = Math.min(1, (Date.now() - holdAt) / 480);
         el.style.setProperty('--p', String(p));
         if (p < 1) holdRaf = requestAnimationFrame(tick);
       };
@@ -1154,12 +1186,13 @@ export function createShell(opts) {
       holdTimer = window.setTimeout(() => {
         holdTimer = 0;
         longPressed = true;
+        longPressGuardUntil = Date.now() + 600;
         try { if (navigator && navigator.vibrate) navigator.vibrate(12); } catch (_) {}
         stopHoldAnim();
         el.classList.remove('cw-float-dragging');
         if (settings.floatDock) undockFloatIcon(el, true);
         showFloatMenu(el);
-      }, 520);
+      }, 480);
     }
 
     function jolt() {
@@ -1172,6 +1205,7 @@ export function createShell(opts) {
 
     el.addEventListener('pointerdown', (e) => {
       if (e.button === 2) return;
+      if (Date.now() < longPressGuardUntil) { e.preventDefault(); return; }
       e.preventDefault();
       if (dragging) return;
       hideFloatMenu();
@@ -1235,7 +1269,7 @@ export function createShell(opts) {
       cancelHold();
       el.classList.remove('cw-float-dragging');
       el.classList.add('cw-float-anim-on');
-      if (longPressed) { longPressed = false; return; }
+      if (longPressed) { longPressed = false; longPressGuardUntil = Date.now() + 350; return; }
       // 停靠态轻点：只滑出，不打开写卡器
       if (wasDock && !didUndock) { undockFloatIcon(el, false); return; }
       if (didMove) {
@@ -1270,6 +1304,10 @@ export function createShell(opts) {
     el.addEventListener('contextmenu', (e) => {
       e.preventDefault();
       e.stopPropagation();
+      // 安卓约 500ms 就会先弹原生菜单；此时把它当作“已完成长按”，
+      // 否则松手时 longPressed 还是 false，会被 onUp 误判成轻点并打开写卡器。
+      longPressed = true;
+      longPressGuardUntil = Date.now() + 600;
       cancelHold();
       if (settings.floatDock) undockFloatIcon(el, true);
       const menu = root.querySelector('#cw-float-menu');
