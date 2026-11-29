@@ -1,0 +1,30 @@
+name: sync-313
+on:
+  push:
+    branches: [main]
+    paths: ['.sync-313.txt']
+permissions:
+  contents: write
+jobs:
+  sync:
+    if: github.repository == 'Neohero521/sillytavern-card-writer'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Download source archive
+        run: curl -L --fail --retry 3 -o /tmp/cw-313.tar.gz 'https://aka.doubaocdn.com/s/bRAjYoiqhH'
+      - name: Apply source and commit
+        run: |
+          tar -xzf /tmp/cw-313.tar.gz -C .
+          git add -A
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'release: 3.0.13 fix exported regex format, mes_example loss, HTML extractor re-save, status bar MVU check, step gate false fails'
+          git push
+      - name: Remove sync helper
+        run: |
+          git rm -f .github/workflows/sync-313.yml .sync-313.txt
+          git commit -m 'chore: remove 3.0.13 sync helper'
+          git push
