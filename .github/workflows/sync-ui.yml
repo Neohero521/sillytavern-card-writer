@@ -1,0 +1,37 @@
+name: sync-ui
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Download and verify archive
+        run: |
+          curl -fL "https://aka.doubaocdn.com/s/SQfgX98JMq" -o /tmp/cw.tgz
+          echo "7165ecb8428da639fe163e1b5beeeffdb509ee46ecb2c10f011c4a83a5c1d7d9  /tmp/cw.tgz" | sha256sum -c -
+          tar -xzf /tmp/cw.tgz -C .
+      - name: Install and test
+        run: |
+          npm ci
+          npm test
+      - name: Commit and push
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add src/app.js src/store.js src/ui/shell329.js src/ui/v329-base.css style.css tests/ui-smoke.test.mjs
+          if git diff --cached --quiet; then echo "no changes"; exit 0; fi
+          git commit -m "feat(ui): 按 329.59 原版深修前端结构与样式"
+          git push
+      - name: Remove temporary workflow
+        run: |
+          git rm .github/workflows/sync-ui.yml
+          git commit -m "chore: 清理临时同步工作流"
+          git push
