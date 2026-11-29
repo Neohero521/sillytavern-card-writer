@@ -145,8 +145,8 @@ function renderTrace(trace) {
       + '</li>';
   }).join('');
   return [
-    '<section class="cw-trace" aria-label="Agent 运行轨迹">',
-    '  <div class="cw-trace-top"><span class="cw-trace-title">' + icon('layers', 13) + ' Agent 轨迹</span><span class="cw-trace-sum">' + list.length + ' 轮 · 写入 ' + okCount + (skipCount ? ' · 跳过 ' + skipCount : '') + (failCount ? ' · 失败 ' + failCount : '') + '</span></div>',
+    '<section class="cw-trace" aria-label="运行轨迹">',
+    '  <div class="cw-trace-top"><span class="cw-trace-title">' + icon('layers', 13) + ' 运行轨迹</span><span class="cw-trace-sum">' + list.length + ' 轮 · 写入 ' + okCount + (skipCount ? ' · 跳过 ' + skipCount : '') + (failCount ? ' · 失败 ' + failCount : '') + '</span></div>',
     '  <ol class="cw-trace-list">' + steps + '</ol>',
     '</section>',
   ].join('');
@@ -156,15 +156,28 @@ export function renderChat(container, messages, trace) {
   const list = (messages || []).filter((m) => m.role !== 'system' || /执行结果|失败|空内容|没有 :::/.test(m.content));
   if (!list.length) {
     container.innerHTML = [
-      '<div class="cw-empty">',
-      '  <div class="cw-empty-icon">' + icon('sparkle', 22) + '</div>',
-      '  <div class="cw-empty-title">从一句话开始</div>',
-      '  <div class="cw-empty-desc">说清想要的角色和世界观，Agent 会自己拆步骤、写字段、建世界书条目，每一轮的执行结果都会回灌给它。</div>',
-      '  <div class="cw-empty-examples">',
-      '    <button class="cw-chip cw-example" data-example="做一个冷面药剂师女主，性格克制，带 3 条世界观条目和一条隐藏思考的正则">冷面药剂师 + 3 条世界观</button>',
-      '    <button class="cw-chip cw-example" data-example="按 MVU 八件套建一张带变量系统的卡：固定层用按钮铺，你写变量结构、初始变量、更新规则和状态栏 HTML">MVU 八件套</button>',
-      '    <button class="cw-chip cw-example" data-example="先 read 这张卡的描述，再改得更克制一些，只改语气不要改设定">读一遍再改</button>',
+      '<div class="cw-welcome">',
+      '  <h2 class="cw-welcome-title">' + icon('sparkle', 22, 'cw-welcome-ic') + ' 开始一张新的角色卡</h2>',
+      '  <p class="cw-welcome-lead">说出你想要的世界、角色，或者一个界面。它会写成一张可以直接用的酒馆角色卡——世界观、世界书条目、开场白，需要的话再加上 MVU 变量系统和前端界面。</p>',
+      '  <div class="cw-welcome-features">',
+      '    <div class="cw-wf-item"><div class="cw-wf-icon">' + icon('chat', 18) + '</div><div class="cw-wf-copy"><div class="cw-wf-title">对话式创作</div><div class="cw-wf-desc">用自然语言描述需求，自动拆解成步骤，一步步写完</div></div></div>',
+      '    <div class="cw-wf-item"><div class="cw-wf-icon">' + icon('sliders', 18) + '</div><div class="cw-wf-copy"><div class="cw-wf-title">MVU 变量系统</div><div class="cw-wf-desc">变量结构、初始值、更新规则与状态栏，一次配齐</div></div></div>',
+      '    <div class="cw-wf-item"><div class="cw-wf-icon">' + icon('layers', 18) + '</div><div class="cw-wf-copy"><div class="cw-wf-title">前端界面</div><div class="cw-wf-desc">正文美化、结构化数据面板，生成后即刻可预览</div></div></div>',
+      '    <div class="cw-wf-item"><div class="cw-wf-icon">' + icon('save', 18) + '</div><div class="cw-wf-copy"><div class="cw-wf-title">一键写入酒馆</div><div class="cw-wf-desc">世界书、变量、正则、脚本自动装配进当前角色卡</div></div></div>',
       '  </div>',
+      '  <button class="cw-start-btn" type="button" data-focus-input>开始创作</button>',
+      '  <div class="cw-welcome-templates">',
+      '    <span class="cw-wt-label">或者从模板开始</span>',
+      '    <button class="cw-wt-chip cw-example" type="button" data-example="帮我写一个都市异能角色卡：主角在普通写字楼上班，夜里会觉醒一种代价高昂的能力，每次使用都会失去一段记忆。">都市异能</button>',
+      '    <button class="cw-wt-chip cw-example" type="button" data-example="帮我写一个雾港守夜人的角色卡：一座被雾包围的港城，守夜人负责在夜里点灯，让城市记得自己。">雾港守夜人</button>',
+      '    <button class="cw-wt-chip cw-example" type="button" data-example="帮我写一个校园日常角色卡：毕业前最后一个学期，四个朋友决定把没做过的事列成清单，一件件完成。">校园日常</button>',
+      '    <button class="cw-wt-chip cw-example" type="button" data-example="按 MVU 八件套建一张带变量系统的卡：固定层用按钮铺，你写变量结构、初始变量、更新规则和状态栏 HTML">MVU 八件套</button>',
+      '  </div>',
+      '  <div class="cw-welcome-actions">',
+      '    <button class="cw-wbtn" type="button" data-act="import">' + icon('download', 15) + ' 导入现有卡</button>',
+      '    <button class="cw-wbtn" type="button" data-act="slots">' + icon('folderOpen', 15) + ' 查看存档</button>',
+      '  </div>',
+      '  <p class="cw-welcome-foot">内容保存在本地，随时可以在「更多 → 写入酒馆角色卡」装配使用。</p>',
       '</div>',
     ].join('') + renderTrace(trace);
     return;

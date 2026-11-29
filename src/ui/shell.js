@@ -144,6 +144,7 @@ export function createShell(opts) {
   let swipeInd = null;
   let layoutRaf = 0;
   let menuOpenedAt = 0;
+  let moreOpenedAt = 0;
   let menuHideTimer = 0;
   let slPage = null;
   let slListEl = null;
@@ -186,16 +187,38 @@ export function createShell(opts) {
         '    <div class="cw-head-brand">',
         '      <span class="cw-logo-glow"></span>',
         '      <span class="cw-logo">', icon('bolt', 18), '</span>',
-        '      <div class="cw-brand-stack"><div class="cw-brand-line"><span class="cw-brand">我的写卡器</span><span class="cw-ver">v' + version + '</span><span class="cw-agent">· Agent</span></div><div class="cw-head-status" id="cw-status">已保存</div></div>',
+        '      <div class="cw-brand-stack"><div class="cw-brand-line"><span class="cw-brand">我的写卡器</span><span class="cw-ver">v' + version + '</span></div><div class="cw-head-status" id="cw-status">已保存</div></div>',
         '    </div>',
-        '    <div class="cw-phase" id="cw-phase" data-state="idle"><span class="cw-phase-dot"></span><span id="cw-phase-text">待命</span></div>',
-        '    <div class="cw-actions">',
-        '      <button class="cw-hbtn cw-hbtn-ic" data-act="settings" title="写卡器设置" aria-label="设置">', icon('settings', 16), '</button>',
-        '      <button class="cw-hbtn" data-act="slots" title="查看本地草稿存档">', icon('folderOpen', 15), '<span>存档</span></button>',
-        '      <button class="cw-hbtn" data-act="floors" title="按楼层回到之前的版本">', icon('layers', 15), '<span>楼层</span></button>',
-        '      <button class="cw-hbtn" data-act="reset" title="清空当前草稿，开一张新卡">', icon('plus', 15), '<span>新卡</span></button>',
+        '    <div class="cw-head-right">',
+        '      <div class="cw-phase" id="cw-phase" data-state="idle"><span class="cw-phase-dot"></span><span id="cw-phase-text">待命</span></div>',
+        '      <div class="cw-more-wrap" id="cw-more-wrap">',
+        '        <button class="cw-more-btn" data-act="more" aria-label="更多设置" aria-expanded="false" title="更多：工作区 / 偏好 / 会话">', icon('menu', 15), '<span>更多</span></button>',
+        '        <div class="cw-more-menu" id="cw-more-menu" role="menu" hidden>',
+        '          <div class="cw-more-label">本轮</div>',
+        '          <div class="cw-mstats">',
+        '            <span class="cw-mstat"><b id="cw-mstat-fields">0</b><i>字段</i></span>',
+        '            <span class="cw-mstat"><b id="cw-mstat-regex">0</b><i>正则</i></span>',
+        '            <span class="cw-mstat"><b id="cw-mstat-scripts">0</b><i>脚本</i></span>',
+        '            <span class="cw-mstat"><b id="cw-mstat-rounds">0</b><i>轮次</i></span>',
+        '          </div>',
+        '          <div class="cw-more-sep"></div>',
+        '          <div class="cw-more-label">工作区</div>',
+        '          <button class="cw-more-item" data-act="saveCard" role="menuitem">', icon('save', 16), '<span>写入酒馆角色卡</span></button>',
+        '          <button class="cw-more-item" data-act="import" role="menuitem">', icon('folderOpen', 16), '<span>导入现有角色卡</span><em>JSON / PNG</em></button>',
+        '          <button class="cw-more-item" data-act="slots" role="menuitem">', icon('folderOpen', 16), '<span>存档列表</span><em>查看全部存档 / 切换</em></button>',
+        '          <button class="cw-more-item" data-act="floors" role="menuitem">', icon('layers', 16), '<span>楼层</span><em>回到之前的版本</em></button>',
+        '          <div class="cw-more-sep"></div>',
+        '          <div class="cw-more-label">偏好</div>',
+        '          <button class="cw-more-item" data-act="settings" role="menuitem">', icon('settings', 16), '<span>写卡器设置</span><em>字体 · 悬浮图标</em></button>',
+        '          <button class="cw-more-item" data-act="tab" data-tab="inspector" role="menuitem">', icon('sliders', 16), '<span>发送内容</span><em>本轮发给 AI 的内容</em></button>',
+        '          <button class="cw-more-item" data-act="tab" data-tab="preview" role="menuitem">', icon('eye', 16), '<span>切换预览</span><em>角色卡装配结果</em></button>',
+        '          <div class="cw-more-sep"></div>',
+        '          <div class="cw-more-label">会话</div>',
+        '          <button class="cw-more-item" data-act="reset" role="menuitem">', icon('plus', 16), '<span>新卡创作</span><em>从零开始一张新卡</em></button>',
+        '          <button class="cw-more-item cw-more-danger" data-act="close" role="menuitem">', icon('close', 16), '<span>关闭写卡器</span></button>',
+        '        </div>',
+        '      </div>',
         '      <button class="cw-hbtn cw-hbtn-ic cw-hbtn-close" data-act="close" title="关闭面板" aria-label="关闭">', icon('close', 16), '</button>',
-        '      <button class="cw-exec" data-act="saveCard" title="装配并写入酒馆角色卡">', icon('save', 15), '<span>执行写入</span></button>',
         '    </div>',
         '  </header>',
         '  <span class="cw-swipe-ind" id="cw-swipe-ind"></span>',
@@ -284,6 +307,8 @@ export function createShell(opts) {
     }, true);
 
     root.addEventListener('click', (e) => {
+      if (e.target.closest('[data-act="more"]')) { toggleMoreMenu(); return; }
+      if (!e.target.closest('.cw-more-wrap')) hideMoreMenu();
       const tab = e.target.closest('.cw-tab');
       if (tab) {
         setActiveTab(tab.dataset.tab);
@@ -292,7 +317,10 @@ export function createShell(opts) {
       const btn = e.target.closest('[data-act]');
       if (!btn) return;
       const act = btn.dataset.act;
+      if (act === 'more') return;
+      if (act !== 'floatMenuSlots' && act !== 'floatMenuHide') hideMoreMenu();
       if (act === 'close') close();
+      if (act === 'tab') setActiveTab(btn.dataset.tab || 'chat');
       if (act === 'saveCard' && opts.onSaveCard) opts.onSaveCard();
       if (act === 'settings') openSettings();
       if (act === 'settingsClose') closeSettings();
@@ -360,6 +388,7 @@ export function createShell(opts) {
     });
 
     root.addEventListener('click', (e) => {
+      if (e.target.closest('[data-focus-input]')) { if (inputEl) inputEl.focus(); return; }
       const ex = e.target.closest('[data-example]');
       if (ex) {
         if (inputEl) {
@@ -465,6 +494,21 @@ export function createShell(opts) {
       layoutRaf = 0;
       layoutPanels(0);
     });
+  }
+
+  function updateMoreStats(data) {
+    if (!root) return;
+    const draft = (data && data.draft) || {};
+    const keyList = ['name','description','personality','scenario','first_mes','mes_example','creator_notes','system_prompt','post_history_instructions'];
+    const fields = keyList.filter((k) => String(draft[k] || '').trim()).length;
+    const regexes = (data && data.resources && Array.isArray(data.resources.regex)) ? data.resources.regex.length : 0;
+    const scripts = (data && Array.isArray(data.scripts)) ? data.scripts.length : 0;
+    const rounds = (data && Array.isArray(data.plan)) ? data.plan.length : 0;
+    const set = (id, val) => { const el = root.querySelector('#' + id); if (el) el.textContent = String(val); };
+    set('cw-mstat-fields', fields);
+    set('cw-mstat-regex', regexes);
+    set('cw-mstat-scripts', scripts);
+    set('cw-mstat-rounds', rounds);
   }
 
   function setActiveTab(tab) {
@@ -871,6 +915,7 @@ export function createShell(opts) {
     if (slListEl) slListEl.scrollTop = 0;
     try { closeSettings(); } catch (_) {}
     try { hideFloatMenu(true); } catch (_) {}
+    try { hideMoreMenu(true); } catch (_) {}
     try { if (panel.hidden) open(true); } catch (_) {}
     // 打开瞬间先画一次，再用最新落盘数据补一遍，避免列表读到旧快照变成空白
     try {
@@ -1100,6 +1145,39 @@ export function createShell(opts) {
       }
       if (slOpenItem) { slSnap(slOpenItem, false); slOpenItem = null; }
     });
+  }
+
+  function showMoreMenu() {
+    const wrap = root && root.querySelector('#cw-more-wrap');
+    const menu = root && root.querySelector('#cw-more-menu');
+    const btn = root && root.querySelector('[data-act="more"]');
+    if (!wrap || !menu) return;
+    moreOpenedAt = Date.now();
+    menu.hidden = false;
+    menu.classList.add('cw-more-open');
+    wrap.classList.add('cw-more-active');
+    if (btn) btn.setAttribute('aria-expanded', 'true');
+  }
+
+  function hideMoreMenu(immediate) {
+    const wrap = root && root.querySelector('#cw-more-wrap');
+    const menu = root && root.querySelector('#cw-more-menu');
+    const btn = root && root.querySelector('[data-act="more"]');
+    if (!menu) return;
+    menu.classList.remove('cw-more-open');
+    wrap && wrap.classList.remove('cw-more-active');
+    if (btn) btn.setAttribute('aria-expanded', 'false');
+    if (immediate) { menu.hidden = true; return; }
+    window.setTimeout(() => {
+      if (!menu.classList.contains('cw-more-open')) menu.hidden = true;
+    }, 160);
+  }
+
+  function toggleMoreMenu() {
+    const menu = root && root.querySelector('#cw-more-menu');
+    if (!menu) return;
+    if (menu.hidden) showMoreMenu();
+    else hideMoreMenu();
   }
 
   function hideFloatMenu(immediate) {
@@ -1444,11 +1522,17 @@ export function createShell(opts) {
   function mount() {
     ensureRoot();
     registerSettingsPanel();
+    if (!root.dataset.moreOutside) {
+      root.dataset.moreOutside = '1';
+      document.addEventListener('pointerdown', (e) => {
+        if (root && !root.contains(e.target) && !(slPage && slPage.contains(e.target))) hideMoreMenu(true);
+      }, true);
+    }
   }
 
   function settingsRowsHTML() {
     return [
-      '<label class="cw-settings-row">Agent 最大轮次',
+      '<label class="cw-settings-row">单次最大轮次',
       '  <input type="number" min="1" max="8" step="1" data-set="maxSteps" value="' + (settings.maxSteps || 4) + '">',
       '</label>',
       '<label class="cw-settings-row">提示词预算（token）',
@@ -1559,6 +1643,7 @@ export function createShell(opts) {
       if (el) renderInspector(el, data, opts.onToggleSection);
     },
     renderPreview(data) {
+      try { updateMoreStats(data); } catch (_) {}
       const el = root && root.querySelector('.cw-preview');
       if (el) renderPreview(el, data, opts);
     },
