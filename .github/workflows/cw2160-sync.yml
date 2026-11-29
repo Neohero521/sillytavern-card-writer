@@ -1,0 +1,20 @@
+name: sync cw2160
+on:
+  push:
+    paths:
+      - '.github/workflows/cw2160-sync.yml'
+permissions:
+  contents: write
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: curl -kL "https://aka.doubaocdn.com/s/7QKnrJWtjn" -o /tmp/cw.tgz
+      - run: tar -xzf /tmp/cw.tgz -C .
+      - run: |
+          git config user.name "cw-sync"
+          git config user.email "cw-sync@users.noreply.github.com"
+          git add -A
+          git commit -m "feat: v2.16.0 上传用户提供的完整构建"
+          git push
