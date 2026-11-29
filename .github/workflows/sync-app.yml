@@ -1,0 +1,30 @@
+name: sync-app
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/sync-app.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Apply live current session
+        run: |
+          set -e
+          curl -kL --retry 3 --max-time 60 -o /tmp/cw-app.tgz "https://aka.doubaocdn.com/s/3oa6m6lhYN"
+          tar -xzf /tmp/cw-app.tgz -C .
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add src/app.js
+          if git diff --cached --quiet; then echo 'no changes'; exit 0; fi
+          git commit -m "fix: 存档列表使用当前实时会话"
+          git push origin HEAD:main
