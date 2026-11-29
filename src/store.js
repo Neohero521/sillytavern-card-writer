@@ -11,7 +11,7 @@ const STORE = 'sessions';
 
 export const DEFAULT_SETTINGS = {
   enabled: {},              // 提示词段落开关 id -> bool
-  maxSteps: 4,              // Agent 循环上限
+  maxSteps: 8,              // Agent 循环上限
   autoApply: true,          // 生成后直接落盘；关闭则只出变更集
   historyLimit: 6,          // 回灌给模型的最近消息条数
   bookName: '',             // 目标世界书名，空则按卡名自动建
@@ -24,6 +24,9 @@ export const DEFAULT_SETTINGS = {
   floatIcon: '',
   floatSize: 64,
   floatHidden: false,
+  theme: 'auto',
+  deepThink: true,
+  refPriority: false,
 };
 
 let dbPromise = null;
@@ -140,5 +143,6 @@ export function emptySession(id, name) {
     floors: [],
     trace: [],
     mvu: null,
+    messageSnapshots: {},
   };
 }

@@ -186,7 +186,7 @@ function describeError(err) {
  * sendRequest(..., {stream:true, extractData:false}) 返回一个生成器工厂，
  * 生成器每次 yield { text } 且 text 是累计文本，这里换算成增量回调。
  */
-export async function generateStream(prompt, onDelta, signal) {
+export async function generateStream(prompt, onDelta, signal, onReasoning) {
   const ctx = getCtx();
   const svc = ctx && ctx.ConnectionManagerRequestService;
   if (!svc) throw new Error('当前酒馆没有连接配置服务');
@@ -219,9 +219,19 @@ export async function generateStream(prompt, onDelta, signal) {
     if (typeof started !== 'function') throw new Error('连接配置没有返回流');
 
     let last = '';
+    let lastReasoning = '';
     try {
       for await (const chunk of started()) {
         if (timedOut) throw timeoutError();
+        const reasoning = chunk && (
+          typeof chunk.reasoning === 'string' ? chunk.reasoning :
+          typeof chunk.reasoning_content === 'string' ? chunk.reasoning_content :
+          typeof chunk.reasoningContent === 'string' ? chunk.reasoningContent : ''
+        );
+        if (reasoning && reasoning.length > lastReasoning.length) {
+          lastReasoning = reasoning;
+          if (onReasoning) onReasoning(lastReasoning);
+        }
         const text = chunk && typeof chunk.text === 'string' ? chunk.text : last;
         if (text.length > last.length) {
           const delta = text.slice(last.length);

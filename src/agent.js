@@ -63,7 +63,9 @@ export async function executeOps(ops, { state, changes, onEvent }) {
   for (const op of ops) {
     const label = op.action + ' ' + op.kind + (op.name ? ':' + op.name : '');
     const isWrite = op.action !== 'read' && op.action !== 'search';
-    const sig = [op.action, op.kind, op.name || '', String((op.fields && (op.fields.content || op.fields._lines)) || '').slice(0, 120)].join('|');
+    let fieldSig = '';
+    try { fieldSig = JSON.stringify(op.fields || {}); } catch (_) { fieldSig = String((op.fields && op.fields.content) || ''); }
+    const sig = [op.action, op.kind, op.name || '', fieldSig].join('|');
     if (isWrite && writtenThisTurn.has(sig)) {
       const skipped = '- ↺ ' + label + ' → 本轮已经写过同样的内容，跳过重复写入（要改内容就换 content）';
       lines.push(skipped);
@@ -112,8 +114,14 @@ export async function executeOps(ops, { state, changes, onEvent }) {
 
 /** 组装回灌文本：让下一轮知道自己上一轮做了什么 */
 export function buildObservation(ops, resultLines) {
-  const head = '【执行结果】第 ' + ops.length + ' 个操作块的处理情况';
-  return head + '\n' + resultLines.join('\n') + '\n\n按这个结果继续：失败的先修，成功的不要重复写。全部达成时输出「### 完成」。';
+  const lines = Array.isArray(resultLines) ? resultLines : [];
+  const failed = lines.filter((line) => /失败|未执行|版本冲突|语法没过|找不到/.test(line)).length;
+  const written = lines.filter((line) => /✅\s*已写入/.test(line)).length;
+  const read = lines.filter((line) => /成功：读取|成功：关键词/.test(line)).length;
+  const head = '【执行结果】第 ' + ops.length + ' 个操作块 · 写入 ' + written + ' · 读取 ' + read + (failed ? ' · 失败 ' + failed : '');
+  return head + '\n' + lines.join('\n') + '\n\n' +
+    '按这个结果执行下一轮：①失败项先按报错修；②改过已有脚本/正则/长世界书条目时，必要时用 read 回读刚改的区间确认落盘；' +
+    '③成功项不要重复写；④检查用户要求是否全部覆盖。仍有缺口就继续交操作块，全部达成后才单独输出「### 完成」。';
 }
 
 /** 判断模型是否宣告收工 */

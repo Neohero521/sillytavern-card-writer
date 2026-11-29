@@ -151,6 +151,66 @@ export async function boot({ base, version }) {
     return /MVU|变量系统|八件套|变量结构|初始变量|变量更新|状态栏/i.test(s);
   }
 
+  const SNAPSHOT_KEYS = ['draft', 'scripts', 'regexes', 'vars', 'versions', 'avatar', 'mvu', 'goal', 'plan', 'todos'];
+
+  function captureCardSnapshot() {
+    const out = {};
+    SNAPSHOT_KEYS.forEach((key) => {
+      out[key] = JSON.parse(JSON.stringify(app.session[key] == null ? (key === 'draft' ? {} : null) : app.session[key]));
+    });
+    return out;
+  }
+
+  function recordMessageSnapshot(index) {
+    if (!Number.isFinite(index) || index < 0) return;
+    app.session.messageSnapshots = app.session.messageSnapshots || {};
+    app.session.messageSnapshots[String(index)] = {
+      at: Date.now(),
+      state: captureCardSnapshot(),
+    };
+    const keys = Object.keys(app.session.messageSnapshots).map(Number).sort((a, b) => b - a);
+    keys.slice(36).forEach((key) => delete app.session.messageSnapshots[String(key)]);
+  }
+
+  function restoreMessageSnapshot(index, historyOverride) {
+    const snap = app.session.messageSnapshots && app.session.messageSnapshots[String(index)];
+    if (snap && snap.state) {
+      SNAPSHOT_KEYS.forEach((key) => {
+        if (Object.prototype.hasOwnProperty.call(snap.state, key)) {
+          app.session[key] = JSON.parse(JSON.stringify(snap.state[key]));
+        }
+      });
+    }
+    app.session.history = Array.isArray(historyOverride)
+      ? historyOverride
+      : (app.session.history || []).slice(0, Math.max(0, index));
+    app.session.trace = [];
+    app.session.pendingAsk = null;
+    app.changes = null;
+  }
+
+  function attachmentsDemand(text, attachments) {
+    const list = Array.isArray(attachments) ? attachments : [];
+    if (!list.length) {
+      return String(text || '') + (app.settings.refPriority
+        ? '\n\n资料优先：先读取现有角色卡、世界书、脚本与正则，再决定写入；不要凭记忆猜已有资产。'
+        : '');
+    }
+    const parts = [String(text || '').trim() || '请阅读本轮附件，并按附件内容继续写卡。'];
+    parts.push('\n\n【本轮用户附件】');
+    list.forEach((a, i) => {
+      if (a.kind === 'text' && a.text) {
+        parts.push('\n--- 附件 ' + (i + 1) + '：' + a.name + ' ---\n' + String(a.text).slice(0, 120000));
+      } else if (a.kind === 'image') {
+        parts.push('\n--- 图片附件 ' + (i + 1) + '：' + a.name + ' ---\n（已在写卡器中选择；若当前连接支持视觉，模型会收到图片输入；否则只按文件名和上下文处理。）');
+      } else {
+        parts.push('\n--- 附件 ' + (i + 1) + '：' + a.name + ' ---\n（二进制文件未直接解码，只能作为素材名参考。）');
+      }
+    });
+    if (app.settings.refPriority) parts.push('\n资料优先：先读取并引用附件与现有世界书/脚本，再决定要写什么；没有的事实不要编造。');
+    return parts.join('\n');
+  }
+
   // 用户一提 MVU，先把确定性固定层补齐；Agent 再只改内容，不再从“读不到资产”开始打转。
   async function preflightMvu(demand) {
     if (!demandNeedsMvu(demand)) return;
@@ -163,15 +223,28 @@ export async function boot({ base, version }) {
     refresh();
   }
 
-  async function runLoop(demand) {
+  async function runLoop(inputDemand, attachments, options) {
     if (app.running) return;
+    const runOptions = options || {};
+    const demand = attachmentsDemand(inputDemand, attachments);
     app.running = true;
     app.stopRequested = false;
     app.abort = new AbortController();
     app.changes = new ChangeSet();
     app.ui.setBusy(true);
 
-    app.session.history.push({ role: 'user', content: demand });
+    if (runOptions.appendUser !== false) {
+      const userIndex = app.session.history.length;
+      recordMessageSnapshot(userIndex);
+      app.session.history.push({
+        role: 'user',
+        content: demand,
+        time: Date.now(),
+        attachments: (attachments || []).map((a) => ({
+          name: a.name, size: a.size, type: a.type, kind: a.kind,
+        })),
+      });
+    }
     const ctx = getCtx();
     const current = (ctx && ctx.characters && ctx.characters[ctx.characterId]) || null;
     const draftName = String((app.session.draft && app.session.draft.name) || '').trim();
@@ -192,12 +265,15 @@ export async function boot({ base, version }) {
     app.ui.setPhase('规划中', 'think');
     refresh();
 
-    const maxSteps = Math.max(1, Math.min(8, app.settings.maxSteps || 4));
+    const maxSteps = Math.max(1, Math.min(12, app.settings.maxSteps || 8));
     let emptyStreak = 0;
     let wroteAny = false;
+    let completed = false;
+    let lastLoopStep = -1;
 
     try {
       for (let step = 0; step < maxSteps; step += 1) {
+        lastLoopStep = step;
         if (app.stopRequested) { app.ui.setStatus('已停止'); app.ui.setPhase('已停止', 'stop'); break; }
         app.ui.setStatus('生成中 · 第 ' + (step + 1) + '/' + maxSteps + ' 轮');
         app.ui.setPhase('思考中 · 第 ' + (step + 1) + ' 轮', 'think');
@@ -214,19 +290,26 @@ export async function boot({ base, version }) {
           resources,
         });
 
+        const aiMessageIndex = app.session.history.length;
+        recordMessageSnapshot(aiMessageIndex);
         let reply = '';
         const useStream = app.settings.stream !== false && streamSupported();
 
         if (useStream) {
           let paintAt = 0;
-          app.session.history.push({ role: 'assistant', content: '', streaming: true });
+          app.session.history.push({ role: 'assistant', content: '', streaming: true, time: Date.now() });
           try {
             reply = await generateStream(prompt, (delta, full) => {
               const msg = app.session.history[app.session.history.length - 1];
               if (msg && msg.streaming) msg.content = full;
               const now = Date.now();
               if (now - paintAt > 140) { paintAt = now; app.ui.renderChat(app.session.history, app.session.trace); }
-            }, app.abort ? app.abort.signal : null);
+            }, app.abort ? app.abort.signal : null, (reasoning) => {
+              const msg = app.session.history[app.session.history.length - 1];
+              if (msg && msg.streaming) msg.reasoning = reasoning;
+              const now = Date.now();
+              if (now - paintAt > 140) { paintAt = now; app.ui.renderChat(app.session.history, app.session.trace); }
+            });
           } catch (err) {
             const liveIdx = app.session.history.findIndex((m) => m.streaming);
             if (liveIdx >= 0) app.session.history.splice(liveIdx, 1);
@@ -245,7 +328,7 @@ export async function boot({ base, version }) {
               refresh();
               break;
             }
-            app.session.history.push({ role: 'assistant', content: reply });
+            app.session.history.push({ role: 'assistant', content: reply, time: Date.now() });
           }
           const tail = app.session.history[app.session.history.length - 1];
           if (tail && tail.streaming) { tail.streaming = false; tail.content = reply; }
@@ -267,7 +350,7 @@ export async function boot({ base, version }) {
             refresh();
             break;
           }
-          app.session.history.push({ role: 'assistant', content: reply });
+          app.session.history.push({ role: 'assistant', content: reply, time: Date.now() });
         }
 
         if (!reply || !String(reply).trim()) {
@@ -283,6 +366,7 @@ export async function boot({ base, version }) {
           stepTrace.phase = isFinished(reply) ? 'done' : 'empty';
           stepTrace.endedAt = Date.now();
           if (isFinished(reply)) {
+            completed = true;
             app.ui.setPhase('已完成', 'done');
             if (wroteAny) {
               app.ui.setStatus('已写入，切到预览');
@@ -347,7 +431,7 @@ export async function boot({ base, version }) {
         }
         app.session.history.push({ role: 'system', content: buildObservation(ops, lines) });
         if (ask) {
-          app.session.history.push({ role: 'ask', content: ask.question, ask });
+          app.session.history.push({ role: 'ask', content: ask.question, ask, time: Date.now() });
           stepTrace.phase = 'waiting';
           app.ui.setStatus('等你回答');
           app.ui.setPhase('等你回答', 'wait');
@@ -357,6 +441,7 @@ export async function boot({ base, version }) {
         refresh();
 
         if (isFinished(reply)) {
+          completed = true;
           app.ui.setPhase('已完成', 'done');
           if (wroteAny) {
             app.ui.setStatus('已写入，切到预览');
@@ -368,6 +453,16 @@ export async function boot({ base, version }) {
           }
           break;
         }
+      }
+      const tail = app.session.history[app.session.history.length - 1];
+      if (!completed && !app.stopRequested && !app.session.pendingAsk &&
+          lastLoopStep >= maxSteps - 1 && tail && tail.role === 'system' && /【执行结果】/.test(tail.content || '')) {
+        app.session.history.push({
+          role: 'system',
+          content: '已达到单次 Agent 的 ' + maxSteps + ' 步上限，当前资产已写入并保存。回复“继续”即可从执行结果接着做，不会丢失已完成内容。',
+        });
+        app.ui.setPhase('待继续', 'wait');
+        app.ui.setStatus('已达到单次 Agent 步数上限');
       }
     } finally {
       app.running = false;
@@ -384,7 +479,7 @@ export async function boot({ base, version }) {
   const ui = createShell({
     version,
     settings,
-    onSend: (text) => runLoop(text),
+    onSend: (text, attachments) => runLoop(text, attachments),
     onStop: () => {
       app.stopRequested = true;
       try { if (app.abort) app.abort.abort(); } catch (_) { /* ignore */ }
@@ -396,6 +491,90 @@ export async function boot({ base, version }) {
       runLoop(text);
     },
     onLoadFloor: (id) => restoreFloor(id),
+    onMessageAction: async (index, role, action) => {
+      if (app.running) {
+        toast('warning', 'Agent 还在执行，等这一步完成再撤回或重试');
+        return;
+      }
+      const history = app.session.history || [];
+      const msg = history[index];
+      if (!msg) {
+        toast('warning', '这条消息已经不在当前会话里');
+        return;
+      }
+      if (action === 'revoke') {
+        restoreMessageSnapshot(index);
+        await persist();
+        refresh();
+        await refreshSlots();
+        toast('success', '已撤回这条及其后的对话，并恢复对应的卡片状态');
+        return;
+      }
+      if (action === 'regen') {
+        let userIndex = role === 'user' ? index : -1;
+        if (userIndex < 0) {
+          for (let i = index - 1; i >= 0; i -= 1) {
+            if (history[i] && history[i].role === 'user') { userIndex = i; break; }
+          }
+        }
+        if (userIndex < 0) {
+          toast('warning', '找不到这条回复对应的用户需求，无法重试');
+          return;
+        }
+        const demand = history[userIndex].content || '';
+        const keepHistory = role === 'user'
+          ? history.slice(0, userIndex + 1)
+          : history.slice(0, index);
+        restoreMessageSnapshot(role === 'user' ? userIndex : index, keepHistory);
+        app.session.messageSnapshots = app.session.messageSnapshots || {};
+        await persist();
+        refresh();
+        toast('info', '已回到生成前状态，Agent 正在重试');
+        runLoop(demand, [], { appendUser: false });
+      }
+    },
+    onEditMessage: async (index, role, value) => {
+      const msg = app.session.history && app.session.history[index];
+      if (!msg || !['user', 'assistant'].includes(msg.role)) return;
+      msg.content = String(value || '');
+      msg.editedAt = Date.now();
+      await persist();
+      refresh();
+      toast('success', '消息已修改');
+    },
+    onEditDraft: async (key, value) => {
+      const draft = app.session.draft || (app.session.draft = {});
+      if (key === 'tags') {
+        draft.tags = String(value || '').split(/[,，、\n]/).map((x) => x.trim()).filter(Boolean);
+      } else if (key === 'alternate_greetings') {
+        draft.alternate_greetings = String(value || '').split(/\n\s*---\s*\n/).map((x) => x.trim()).filter(Boolean);
+      } else {
+        draft[key] = String(value || '');
+      }
+      await persist();
+      refresh();
+      toast('success', '角色卡字段已保存');
+    },
+    onExportChat: async () => {
+      const payload = {
+        exportedAt: new Date().toISOString(),
+        extension: '我的写卡器',
+        version,
+        session: app.session,
+        uiState: { theme: app.settings.theme, maxSteps: app.settings.maxSteps },
+      };
+      try {
+        const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = 'card-writer-chat-' + new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-') + '.json';
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+        toast('success', '聊天记录已导出');
+      } catch (err) {
+        toast('error', '导出失败：' + (err.message || err));
+      }
+    },
     onReset: async () => {
       await persist();
       app.session = emptySession();
@@ -478,6 +657,7 @@ export async function boot({ base, version }) {
         if (out.kind === 'json') {
           app.session.draft = out.draft;
           app.session.history = [];
+          app.session.messageSnapshots = {};
           app.changes = null;
           await persist();
           refresh();
@@ -486,6 +666,7 @@ export async function boot({ base, version }) {
         } else if (out.draft) {
           app.session.draft = out.draft;
           app.session.history = [];
+          app.session.messageSnapshots = {};
           app.changes = null;
           await persist();
           refresh();
@@ -505,6 +686,7 @@ export async function boot({ base, version }) {
       const next = await getSession(id);
       if (!next) { toast('error', '存档读不出来'); return; }
       app.session = Object.assign(emptySession(next.id, next.name), next);
+      app.session.messageSnapshots = app.session.messageSnapshots || {};
       app.changes = null;
       refresh();
       await refreshSlots();

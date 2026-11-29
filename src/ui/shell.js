@@ -158,6 +158,175 @@ export function createShell(opts) {
   let slEntering = false;
   let slLastSwipe = 0;
   let slSuppressClickUntil = 0;
+  let pendingAttachments = [];
+  let inputHistory = [];
+  let inputHistoryIndex = -1;
+  let inputHistoryDraft = '';
+  let helpEl = null;
+  let editorEl = null;
+
+  function applyTheme(theme) {
+    if (!root) return;
+    const preference = theme === 'light' || theme === 'dark' || theme === 'auto' ? theme : 'auto';
+    let resolved = preference;
+    if (preference === 'auto') {
+      try { resolved = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'; }
+      catch (_) { resolved = 'dark'; }
+    }
+    settings.theme = preference;
+    root.dataset.cwTheme = resolved;
+    const btn = root.querySelector('#cw-more-menu [data-act="theme"]');
+    if (btn) {
+      const ico = btn.querySelector('.cw-ic');
+      const title = btn.querySelector('span');
+      const desc = btn.querySelector('em');
+      if (ico) ico.outerHTML = icon(resolved === 'dark' ? 'sun' : 'moon', 16);
+      if (title) title.textContent = resolved === 'dark' ? '切换浅色主题' : '切换深色主题';
+      if (desc) desc.textContent = '当前：' + (preference === 'auto' ? '跟随系统 · ' : '') + (resolved === 'dark' ? '深色' : '浅色');
+    }
+  }
+
+  function toggleTheme() {
+    const next = root && root.dataset.cwTheme === 'light' ? 'dark' : 'light';
+    applyTheme(next);
+    opts.onSettingsChange({ theme: next });
+  }
+
+  function syncComposerToggles() {
+    if (!root) return;
+    const think = root.querySelector('[data-act="deepThink"]');
+    const ref = root.querySelector('[data-act="refPriority"]');
+    if (think) {
+      const on = settings.deepThink !== false;
+      think.classList.toggle('cw-pill-on', on);
+      think.setAttribute('aria-pressed', on ? 'true' : 'false');
+    }
+    if (ref) {
+      const on = !!settings.refPriority;
+      ref.classList.toggle('cw-pill-on', on);
+      ref.setAttribute('aria-pressed', on ? 'true' : 'false');
+    }
+  }
+
+  function growInput() {
+    if (!inputEl) return;
+    inputEl.style.height = 'auto';
+    inputEl.style.height = Math.min(inputEl.scrollHeight, 168) + 'px';
+  }
+
+  function readAttachment(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      const isImage = /^image\//.test(file.type || '') || /\.(png|jpe?g|gif|webp|bmp)$/i.test(file.name || '');
+      const isText = /^text\//.test(file.type || '') || /\.(txt|md|markdown|json|jsonl|ya?ml|csv|tsv|js|mjs|cjs|ts|tsx|jsx|css|html?|xml|py|rb|php|java|go|rs|c|cpp|h|hpp|lua|sql|sh|ps1|toml|ini)$/i.test(file.name || '');
+      reader.onerror = () => reject(reader.error || new Error('读取失败'));
+      reader.onload = () => {
+        const raw = String(reader.result || '');
+        const item = {
+          name: file.name || '附件',
+          size: file.size || 0,
+          type: file.type || '',
+          kind: isImage ? 'image' : (isText ? 'text' : 'binary'),
+        };
+        if (isImage) item.dataUrl = raw.slice(0, 2400000);
+        else if (isText) item.text = raw.slice(0, 160000);
+        resolve(item);
+      };
+      if (isImage) reader.readAsDataURL(file);
+      else reader.readAsText(file);
+    });
+  }
+
+  function renderPendingAttachments() {
+    if (!root) return;
+    const box = root.querySelector('#cw-attach-preview');
+    if (!box) return;
+    box.hidden = !pendingAttachments.length;
+    box.innerHTML = pendingAttachments.map((a, i) => {
+      const label = escapeHtml(a.name);
+      return '<span class="cw-pending-file" data-kind="' + escapeHtml(a.kind) + '" title="' + label + '">' +
+        icon(a.kind === 'image' ? 'image' : 'document', 12) +
+        '<span>' + label + '</span><em>' + Math.max(1, Math.round((a.size || 0) / 1024)) + ' KB</em>' +
+        '<button type="button" data-remove-attachment="' + i + '" aria-label="移除附件">×</button></span>';
+    }).join('');
+  }
+
+  function rippleAt(el, event) {
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const x = event && Number.isFinite(event.clientX) ? event.clientX - rect.left : rect.width / 2;
+    const y = event && Number.isFinite(event.clientY) ? event.clientY - rect.top : rect.height / 2;
+    const size = Math.max(60, Math.max(rect.width, rect.height) * 1.2);
+    const dot = document.createElement('span');
+    dot.className = 'cw-tap-ripple';
+    dot.style.width = size + 'px';
+    dot.style.height = size + 'px';
+    dot.style.left = x + 'px';
+    dot.style.top = y + 'px';
+    el.appendChild(dot);
+    el.classList.remove('cw-bubble-tap');
+    void el.offsetWidth;
+    el.classList.add('cw-bubble-tap');
+    setTimeout(() => {
+      dot.remove();
+      el.classList.remove('cw-bubble-tap');
+    }, 620);
+  }
+
+  function openEditorDialog({ title, value, multiline, onSave }) {
+    if (!root) return;
+    closeEditorDialog();
+    editorEl = document.createElement('div');
+    editorEl.className = 'cw-edit-mask';
+    editorEl.innerHTML =
+      '<form class="cw-edit-card">' +
+      '<div class="cw-edit-head"><b>' + escapeHtml(title || '编辑') + '</b><button type="button" data-edit-close aria-label="关闭">×</button></div>' +
+      '<textarea spellcheck="false"' + (multiline ? '' : ' rows="3"') + '>' + escapeHtml(value || '') + '</textarea>' +
+      '<div class="cw-edit-foot"><span>↑/↓ 可翻输入历史；Esc 取消</span><button type="button" class="cw-btn" data-edit-close>取消</button><button type="submit" class="cw-btn cw-primary">保存</button></div>' +
+      '</form>';
+    root.appendChild(editorEl);
+    const ta = editorEl.querySelector('textarea');
+    editorEl.querySelectorAll('[data-edit-close]').forEach((b) => b.addEventListener('click', closeEditorDialog));
+    editorEl.addEventListener('pointerdown', (e) => { if (e.target === editorEl) closeEditorDialog(); });
+    editorEl.querySelector('form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const next = ta.value;
+      closeEditorDialog();
+      if (typeof onSave === 'function') onSave(next);
+    });
+    requestAnimationFrame(() => {
+      ta.focus();
+      ta.setSelectionRange(ta.value.length, ta.value.length);
+      ta.style.height = Math.min(Math.max(110, ta.scrollHeight), Math.min(420, window.innerHeight * .55)) + 'px';
+    });
+  }
+
+  function closeEditorDialog() {
+    if (editorEl) editorEl.remove();
+    editorEl = null;
+  }
+
+  function showHelp() {
+    if (!root) return;
+    if (helpEl) helpEl.remove();
+    helpEl = document.createElement('div');
+    helpEl.className = 'cw-edit-mask';
+    helpEl.innerHTML =
+      '<div class="cw-edit-card cw-help-card">' +
+      '<div class="cw-edit-head"><b>' + icon('key', 15) + ' 键盘快捷键</b><button type="button" aria-label="关闭">×</button></div>' +
+      '<div class="cw-help-grid">' +
+      '<span>Ctrl / ⌘ + Enter</span><b>发送消息</b>' +
+      '<span>Enter</span><b>换行（移动端同样）</b>' +
+      '<span>↑ / ↓</span><b>翻输入历史</b>' +
+      '<span>Ctrl / ⌘ + S</span><b>写入酒馆角色卡</b>' +
+      '<span>?</span><b>打开快捷键</b>' +
+      '<span>Esc</span><b>关闭菜单 / 编辑框</b>' +
+      '</div></div>';
+    root.appendChild(helpEl);
+    const closeHelp = () => { if (helpEl) helpEl.remove(); helpEl = null; };
+    helpEl.querySelector('button').addEventListener('click', closeHelp);
+    helpEl.addEventListener('pointerdown', (e) => { if (e.target === helpEl) closeHelp(); });
+  }
 
   function ensureRoot() {
     if (root && document.body.contains(root)) return root;
@@ -182,12 +351,13 @@ export function createShell(opts) {
       '  </div>',
       '</div>',
       '<input id="cw-float-icon-file" type="file" accept="image/*" hidden>',
+      '<input id="cw-files" type="file" multiple hidden>',
       '<div class="cw-panel" id="cw-panel" hidden>',
         '  <header class="cw-head">',
         '    <div class="cw-head-brand">',
         '      <span class="cw-logo-glow"></span>',
         '      <span class="cw-logo">', icon('bolt', 18), '</span>',
-        '      <div class="cw-brand-stack"><div class="cw-brand-line"><span class="cw-brand">我的写卡器</span><span class="cw-ver">v' + version + '</span></div><div class="cw-head-status" id="cw-status">已保存</div></div>',
+        '      <div class="cw-brand-stack"><div class="cw-brand-line"><span class="cw-brand">我的写卡器</span><span class="cw-ver">v' + version + '</span><span class="cw-agent">· Agent</span></div><div class="cw-head-status" id="cw-status">已保存</div></div>',
         '    </div>',
         '    <div class="cw-head-right">',
         '      <div class="cw-phase" id="cw-phase" data-state="idle"><span class="cw-phase-dot"></span><span id="cw-phase-text">待命</span></div>',
@@ -209,9 +379,12 @@ export function createShell(opts) {
         '          <button class="cw-more-item" data-act="floors" role="menuitem">', icon('layers', 16), '<span>楼层</span><em>回到之前的版本</em></button>',
         '          <div class="cw-more-sep"></div>',
         '          <div class="cw-more-label">偏好</div>',
-        '          <button class="cw-more-item" data-act="settings" role="menuitem">', icon('settings', 16), '<span>写卡器设置</span><em>字体 · 悬浮图标</em></button>',
+        '          <button class="cw-more-item" data-act="settings" role="menuitem">', icon('settings', 16), '<span>写卡器设置</span><em>Agent · 资产 · 悬浮图标</em></button>',
+        '          <button class="cw-more-item" data-act="theme" role="menuitem">', icon('moon', 16), '<span>切换主题</span><em>深色 / 浅色</em></button>',
         '          <button class="cw-more-item" data-act="tab" data-tab="inspector" role="menuitem">', icon('sliders', 16), '<span>发送内容</span><em>本轮发给 AI 的内容</em></button>',
         '          <button class="cw-more-item" data-act="tab" data-tab="preview" role="menuitem">', icon('eye', 16), '<span>切换预览</span><em>角色卡装配结果</em></button>',
+        '          <button class="cw-more-item" data-act="exportChat" role="menuitem">', icon('fileExport', 16), '<span>导出聊天记录</span><em>JSON 备份</em></button>',
+        '          <button class="cw-more-item" data-act="help" role="menuitem">', icon('key', 16), '<span>键盘快捷键</span><em>?</em></button>',
         '          <div class="cw-more-sep"></div>',
         '          <div class="cw-more-label">会话</div>',
         '          <button class="cw-more-item" data-act="reset" role="menuitem">', icon('plus', 16), '<span>新卡创作</span><em>从零开始一张新卡</em></button>',
@@ -221,17 +394,33 @@ export function createShell(opts) {
         '      <button class="cw-hbtn cw-hbtn-ic cw-hbtn-close" data-act="close" title="关闭面板" aria-label="关闭">', icon('close', 16), '</button>',
         '    </div>',
         '  </header>',
+        '  <div class="cw-tabs" id="cw-tabs" role="tablist" aria-label="写卡器面板">',
+        '    <span class="cw-tab-ind" id="cw-tab-ind"></span>',
+        '    <button class="cw-tab" data-tab="inspector" role="tab">', icon('sliders', 13), '<span>发送内容</span></button>',
+        '    <button class="cw-tab cw-tab-on" data-tab="chat" role="tab">', icon('chat', 13), '<span>对话</span></button>',
+        '    <button class="cw-tab" data-tab="preview" role="tab">', icon('eye', 13), '<span>预览</span></button>',
+        '  </div>',
         '  <span class="cw-swipe-ind" id="cw-swipe-ind"></span>',
         '  <div class="cw-body" data-tab="chat">',
-        '    <aside class="cw-col cw-inspector"></aside>',
+        '    <aside class="cw-col cw-inspector" role="tabpanel"></aside>',
         '    <main class="cw-col cw-main">',
+        '      <div class="cw-quickbar" aria-label="Agent 快捷指令">',
+        '        <button type="button" data-example="检查当前卡，先读取已有字段和资产，列出缺口，然后补到可以直接开聊。">检查成品</button>',
+        '        <button type="button" data-example="围绕当前卡补全世界观世界书条目；先读取已有条目，避免重复，再写入缺口。">补世界书</button>',
+        '        <button type="button" data-example="给当前卡补齐 MVU 变量结构、初始变量、更新规则和状态栏；固定层由面板铺，你只写内容。">补 MVU</button>',
+        '        <button type="button" data-example="检查当前正则和脚本，先 read 原文，再只修有问题的部分，不要整段重写。">查资产</button>',
+        '      </div>',
         '      <div class="cw-log" id="cw-log"></div>',
+        '      <button type="button" class="cw-jump" data-act="jumpLatest" hidden>', icon('arrowDown', 13), '<span>新消息</span></button>',
         '      <div class="cw-compose">',
         '        <div class="cw-compose-box">',
-        '          <textarea id="cw-input" rows="1" placeholder="发消息，或拖入文件…（Ctrl+Enter 发送）"></textarea>',
+        '          <div class="cw-attach-preview" id="cw-attach-preview" hidden></div>',
+        '          <textarea id="cw-input" rows="1" placeholder="说出角色、世界或要改的资产…"></textarea>',
         '          <div class="cw-compose-bar">',
         '            <div class="cw-compose-left">',
-        '              <button class="cw-tool-btn" data-act="import" title="导入现有角色卡">', icon('paperclip', 15), '</button>',
+        '              <button class="cw-tool-btn" data-act="attach" title="添加文件附件">', icon('plus', 16), '</button>',
+        '              <button class="cw-pill" data-act="deepThink" title="思考实时展开">', icon('sparkle', 12), '深度思考</button>',
+        '              <button class="cw-pill" data-act="refPriority" title="优先读取附件与现有资产">', icon('book', 12), '资料优先</button>',
         '              <span class="cw-compose-hint">Ctrl+Enter 发送</span>',
         '            </div>',
         '            <div class="cw-compose-right">',
@@ -242,7 +431,7 @@ export function createShell(opts) {
         '        </div>',
         '      </div>',
         '    </main>',
-        '    <aside class="cw-col cw-preview"></aside>',
+        '    <aside class="cw-col cw-preview" role="tabpanel"></aside>',
         '  </div>',
         '  <div class="cw-slots" id="cw-slots" hidden></div>',
         '  <div class="cw-slots" id="cw-floors" hidden></div>',
@@ -290,6 +479,23 @@ export function createShell(opts) {
         iconFile.value = '';
       });
     }
+    const attachFile = root.querySelector('#cw-files');
+    if (attachFile) {
+      attachFile.addEventListener('change', async () => {
+        const files = Array.from(attachFile.files || []).slice(0, 12);
+        attachFile.value = '';
+        if (!files.length) return;
+        await Promise.all(files.map(async (file) => {
+          try {
+            const item = await readAttachment(file);
+            pendingAttachments.push(item);
+          } catch (err) {
+            if (window.toastr) window.toastr.error('读取附件失败：' + (err.message || err), '写卡器');
+          }
+        }));
+        renderPendingAttachments();
+      });
+    }
     document.addEventListener('pointerdown', (e) => {
       const menu = root.querySelector('#cw-float-menu');
       if (!menu || menu.hidden) return;
@@ -323,6 +529,13 @@ export function createShell(opts) {
       if (act === 'tab') setActiveTab(btn.dataset.tab || 'chat');
       if (act === 'saveCard' && opts.onSaveCard) opts.onSaveCard();
       if (act === 'settings') openSettings();
+      if (act === 'theme') toggleTheme();
+      if (act === 'exportChat' && opts.onExportChat) opts.onExportChat();
+      if (act === 'help') showHelp();
+      if (act === 'jumpLatest') {
+        if (logEl) logEl.scrollTo({ top: logEl.scrollHeight, behavior: 'smooth' });
+        if (logEl) logEl.classList.remove('cw-can-scroll-up');
+      }
       if (act === 'settingsClose') closeSettings();
       if (act === 'slots') openSlPage();
       if (act === 'floors') {
@@ -332,6 +545,20 @@ export function createShell(opts) {
       if (act === 'import') {
         const inp = root.querySelector('#cw-file');
         if (inp) inp.click();
+      }
+      if (act === 'attach') {
+        const inp = root.querySelector('#cw-files');
+        if (inp) inp.click();
+      }
+      if (act === 'deepThink') {
+        settings.deepThink = settings.deepThink === false;
+        syncComposerToggles();
+        opts.onSettingsChange({ deepThink: settings.deepThink });
+      }
+      if (act === 'refPriority') {
+        settings.refPriority = !settings.refPriority;
+        syncComposerToggles();
+        opts.onSettingsChange({ refPriority: settings.refPriority });
       }
       if (act === 'avatar') {
         const inp = root.querySelector('#cw-avatar');
@@ -387,6 +614,81 @@ export function createShell(opts) {
       if (act === 'stop') opts.onStop();
     });
 
+    root.addEventListener('click', async (e) => {
+      const codeBtn = e.target.closest('.cw-code-copy');
+      if (codeBtn) {
+        e.preventDefault();
+        e.stopPropagation();
+        const txt = codeBtn.closest('pre')?.querySelector('code')?.textContent || '';
+        try {
+          await navigator.clipboard.writeText(txt);
+          codeBtn.classList.add('cw-copied');
+          setTimeout(() => codeBtn.classList.remove('cw-copied'), 1000);
+        } catch (_) { /* ignore */ }
+        return;
+      }
+
+      const removeAtt = e.target.closest('[data-remove-attachment]');
+      if (removeAtt) {
+        pendingAttachments.splice(Number(removeAtt.dataset.removeAttachment), 1);
+        renderPendingAttachments();
+        return;
+      }
+
+      const msgAct = e.target.closest('[data-msg-act]');
+      if (msgAct) {
+        e.preventDefault();
+        e.stopPropagation();
+        const messageEl = msgAct.closest('.cw-msg');
+        const index = Number(messageEl?.dataset.msgIndex);
+        const role = messageEl?.dataset.msgRole || 'assistant';
+        const act = msgAct.dataset.msgAct;
+        const bubble = messageEl?.querySelector('.cw-bubble');
+        const text = messageEl?.dataset.rawText || bubble?.dataset.rawText || bubble?.textContent || '';
+        messageEl?.classList.remove('cw-actions-open');
+        if (act === 'copy') {
+          try {
+            await navigator.clipboard.writeText(text);
+            if (window.toastr) window.toastr.success('已复制消息原文', '写卡器');
+          } catch (_) {
+            if (window.toastr) window.toastr.warning('浏览器拦截了剪贴板，请手动选择文本', '写卡器');
+          }
+          return;
+        }
+        if (act === 'edit') {
+          openEditorDialog({
+            title: '修改消息',
+            value: text,
+            multiline: true,
+            onSave: (value) => opts.onEditMessage && opts.onEditMessage(index, role, value),
+          });
+          return;
+        }
+        if (opts.onMessageAction) opts.onMessageAction(index, role, act);
+        return;
+      }
+
+      const bubble = e.target.closest('.cw-bubble');
+      if (bubble && logEl && logEl.contains(bubble)) {
+        if (e.target.closest('button,a,input,textarea,select,pre,.cw-thought > summary')) return;
+        try {
+          if (String(window.getSelection() || '').trim()) return;
+        } catch (_) { /* ignore */ }
+        const message = bubble.closest('.cw-msg');
+        if (!message) return;
+        const wasOpen = message.classList.contains('cw-actions-open');
+        logEl.querySelectorAll('.cw-msg.cw-actions-open').forEach((el) => el.classList.remove('cw-actions-open'));
+        if (!wasOpen) {
+          message.classList.add('cw-actions-open');
+          rippleAt(bubble, e);
+        }
+        return;
+      }
+      if (e.target === logEl || (logEl && !e.target.closest('.cw-msg'))) {
+        logEl?.querySelectorAll('.cw-msg.cw-actions-open').forEach((el) => el.classList.remove('cw-actions-open'));
+      }
+    });
+
     root.addEventListener('click', (e) => {
       if (e.target.closest('[data-focus-input]')) { if (inputEl) inputEl.focus(); return; }
       const ex = e.target.closest('[data-example]');
@@ -408,11 +710,37 @@ export function createShell(opts) {
     });
 
     inputEl.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); doSend(); }
+      if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.isComposing) {
+        e.preventDefault();
+        doSend();
+        return;
+      }
+      if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && !e.isComposing && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        if (!inputHistory.length) return;
+        e.preventDefault();
+        if (e.key === 'ArrowUp') {
+          if (inputHistoryIndex === -1) {
+            inputHistoryDraft = inputEl.value;
+            inputHistoryIndex = inputHistory.length - 1;
+          } else if (inputHistoryIndex > 0) {
+            inputHistoryIndex -= 1;
+          }
+          inputEl.value = inputHistory[inputHistoryIndex] || '';
+        } else if (inputHistoryIndex !== -1) {
+          inputHistoryIndex += 1;
+          if (inputHistoryIndex >= inputHistory.length) {
+            inputHistoryIndex = -1;
+            inputEl.value = inputHistoryDraft;
+          } else {
+            inputEl.value = inputHistory[inputHistoryIndex] || '';
+          }
+        }
+        growInput();
+      }
     });
     inputEl.addEventListener('input', () => {
-      inputEl.style.height = 'auto';
-      inputEl.style.height = Math.min(inputEl.scrollHeight, 132) + 'px';
+      inputHistoryIndex = -1;
+      growInput();
     });
 
     // 预览区每次重渲染都会换掉 input，事件必须走委托
@@ -429,7 +757,22 @@ export function createShell(opts) {
     });
 
     document.addEventListener('keydown', (e) => {
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && String(e.key).toLowerCase() === 's') {
+        if (panel && !panel.hidden) {
+          e.preventDefault();
+          if (opts.onSaveCard) opts.onSaveCard();
+        }
+      }
+      if (e.key === '?' && panel && !panel.hidden) {
+        const t = e.target;
+        if (!(t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable))) {
+          e.preventDefault();
+          showHelp();
+        }
+      }
       if (e.key !== 'Escape') return;
+      if (editorEl) { closeEditorDialog(); return; }
+      if (helpEl) { helpEl.remove(); helpEl = null; return; }
       const menu = root.querySelector('#cw-float-menu');
       if (menu && !menu.hidden) { hideFloatMenu(true); return; }
       if (slPage && !slPage.hidden) { closeSlPage(true); return; }
@@ -437,6 +780,16 @@ export function createShell(opts) {
     });
 
     applyRect();
+    applyTheme(settings.theme || 'dark');
+    syncComposerToggles();
+    renderPendingAttachments();
+    if (logEl) {
+      logEl.addEventListener('scroll', () => {
+        const nearBottom = logEl.scrollHeight - logEl.scrollTop - logEl.clientHeight < 90;
+        const jump = root.querySelector('.cw-jump');
+        if (jump) jump.hidden = nearBottom;
+      }, { passive: true });
+    }
     requestAnimationFrame(positionTabInd);
     requestAnimationFrame(() => layoutPanels(0));
     window.addEventListener('resize', () => {
@@ -675,9 +1028,17 @@ export function createShell(opts) {
 
   function doSend() {
     const text = String(inputEl.value || '').trim();
-    if (!text || busy) return;
+    if ((!text && !pendingAttachments.length) || busy) return;
+    if (text) {
+      inputHistory = inputHistory.filter((x) => x !== text).concat(text).slice(-40);
+      inputHistoryIndex = -1;
+    }
+    const attachments = pendingAttachments.map((a) => Object.assign({}, a));
     inputEl.value = '';
-    opts.onSend(text);
+    growInput();
+    pendingAttachments = [];
+    renderPendingAttachments();
+    opts.onSend(text, attachments);
   }
 
   function floatSize(el) {
@@ -1530,7 +1891,7 @@ export function createShell(opts) {
   function settingsRowsHTML() {
     return [
       '<label class="cw-settings-row">单次最大轮次',
-      '  <input type="number" min="1" max="8" step="1" data-set="maxSteps" value="' + (settings.maxSteps || 4) + '">',
+      '  <input type="number" min="1" max="12" step="1" data-set="maxSteps" value="' + (settings.maxSteps || 8) + '">',
       '</label>',
       '<label class="cw-settings-row">提示词预算（token）',
       '  <input type="number" min="1500" max="20000" step="500" data-set="budget" value="' + (settings.budget || 6000) + '">',
@@ -1573,7 +1934,7 @@ export function createShell(opts) {
 
   function syncSettingsDrawer() {
     if (!root) return;
-    const defaults = { maxSteps: 4, budget: 6000, readBudget: 2000, stream: true, scriptScope: 'character', regexScope: 'character', bookName: '' };
+    const defaults = { maxSteps: 8, budget: 6000, readBudget: 2000, stream: true, scriptScope: 'character', regexScope: 'character', bookName: '' };
     root.querySelectorAll('#cw-settings-drawer [data-set]').forEach((el) => {
       const key = el.dataset.set;
       if (!key) return;
@@ -1620,6 +1981,10 @@ export function createShell(opts) {
       root.classList.toggle('cw-busy', busy);
       if (sendBtn) sendBtn.disabled = false;
       if (stopBtn) stopBtn.hidden = true;
+      if (sendBtn) {
+        sendBtn.title = busy ? '停止生成' : '发送（Ctrl+Enter）';
+        sendBtn.setAttribute('aria-label', busy ? '停止生成' : '发送');
+      }
       const ta = root.querySelector('#cw-input');
       if (ta) ta.setAttribute('aria-busy', busy ? 'true' : 'false');
     },
@@ -1633,7 +1998,14 @@ export function createShell(opts) {
       if (label) label.textContent = text || '待命';
     },
     renderChat(messages, trace) {
-      if (logEl) renderChat(logEl, messages, trace);
+      if (logEl) {
+        renderChat(logEl, messages, trace);
+        if (settings.deepThink === false) {
+          logEl.querySelectorAll('.cw-thought[open]').forEach((d) => { d.open = false; });
+        }
+      }
+      const jump = root && root.querySelector('.cw-jump');
+      if (jump && logEl) jump.hidden = logEl.scrollHeight - logEl.scrollTop - logEl.clientHeight < 90;
     },
     renderInspector(data) {
       const el = root && root.querySelector('.cw-inspector');
@@ -1642,7 +2014,25 @@ export function createShell(opts) {
     renderPreview(data) {
       try { updateMoreStats(data); } catch (_) {}
       const el = root && root.querySelector('.cw-preview');
-      if (el) renderPreview(el, data, opts);
+      if (el) {
+        renderPreview(el, data, Object.assign({}, opts, {
+          onEditDraft: (key, label) => {
+            if (!opts.onEditDraft) return;
+            const draft = (data && data.draft) || {};
+            const current = key === 'tags'
+              ? (draft.tags || []).join('、')
+              : key === 'alternate_greetings'
+                ? (draft.alternate_greetings || []).join('\n\n---\n\n')
+                : (draft[key] || '');
+            openEditorDialog({
+              title: '编辑 · ' + label,
+              value: current,
+              multiline: true,
+              onSave: (value) => opts.onEditDraft(key, value),
+            });
+          },
+        }));
+      }
     },
     renderSessions(data) {
       slData = data || { sessions: [], currentId: '', current: null };

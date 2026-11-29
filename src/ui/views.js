@@ -11,6 +11,48 @@ function fmtTokens(n) {
   return String(n);
 }
 
+/**
+ * 原版对话的 Markdown 阅读层。先转义再加受控标签，模型输出不能直接注入 HTML。
+ * 支持标题、粗体、行内代码、代码块、列表、引用和分隔线，足够覆盖写卡对话。
+ */
+function renderMarkdown(text, compact) {
+  let html = escapeHtml(String(text == null ? '' : text));
+  const blocks = [];
+  html = html.replace(/```([^\n]*)\n([\s\S]*?)```/g, (_, lang, code) => {
+    const token = '\u0000CWCODE' + blocks.length + '\u0000';
+    blocks.push('<pre class="cw-code-block"><code data-lang="' + escapeHtml(String(lang || '').trim()) + '">' + code.trimEnd() + '</code><button type="button" class="cw-code-copy" title="复制代码">' + icon('copy', 12) + '</button></pre>');
+    return token;
+  });
+  html = html
+    .replace(/^###\s+(.+)$/gm, '<h4>$1</h4>')
+    .replace(/^##\s+(.+)$/gm, '<h3>$1</h3>')
+    .replace(/^#\s+(.+)$/gm, '<h2>$1</h2>')
+    .replace(/^&gt;\s?(.+)$/gm, '<blockquote>$1</blockquote>')
+    .replace(/^\s*[-*]\s+(.+)$/gm, '<span class="cw-md-li">• $1</span>')
+    .replace(/^\s*(\d+)[.)]\s+(.+)$/gm, '<span class="cw-md-li"><b>$1.</b> $2</span>')
+    .replace(/^---+$/gm, '<hr>')
+    .replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>')
+    .replace(/__([^_\n]+)__/g, '<strong>$1</strong>')
+    .replace(/`([^`\n]+)`/g, '<code>$1</code>');
+  html = html.replace(/\u0000CWCODE(\d+)\u0000/g, (_, i) => blocks[Number(i)] || '');
+  if (!compact) html = html.replace(/\n/g, '<br>');
+  return html;
+}
+
+function renderAttachments(msg) {
+  const list = Array.isArray(msg.attachments) ? msg.attachments : [];
+  if (!list.length) return '';
+  return '<div class="cw-attachments">' + list.map((a) => {
+    const name = escapeHtml(a.name || '附件');
+    const kind = /^image\//.test(a.type || '') ? 'image' : 'document';
+    return '<span class="cw-att-chip" data-kind="' + kind + '" title="' + name + '">' +
+      icon(kind === 'image' ? 'image' : 'document', 12) +
+      '<span>' + name + '</span>' +
+      (a.size ? '<em>' + Math.max(1, Math.round(Number(a.size) / 1024)) + ' KB</em>' : '') +
+      '</span>';
+  }).join('') + '</div>';
+}
+
 /* ------------------------------ 发送内容 ------------------------------ */
 export function renderInspector(container, data, onToggle) {
   const { sections = [], promptText = '', budget = 6000 } = data || {};
@@ -61,26 +103,72 @@ export function renderInspector(container, data, onToggle) {
 }
 
 /* -------------------------------- 对话 -------------------------------- */
-function renderMessage(msg) {
+function renderMessageActions(msg, index) {
+  if (!['user', 'assistant'].includes(msg.role)) return '';
+  return [
+    '<div class="cw-msg-actions" role="toolbar" aria-label="消息操作">',
+    '  <button type="button" data-msg-act="edit" title="修改这条消息">' + icon('edit', 12) + '<span>修改</span></button>',
+    '  <button type="button" data-msg-act="copy" title="复制原文">' + icon('copy', 12) + '<span>复制</span></button>',
+    '  <button type="button" data-msg-act="revoke" class="cw-danger" title="撤回这条及其后的消息">' + icon('undo', 12) + '<span>撤回</span></button>',
+    '  <button type="button" data-msg-act="regen" title="从这条重新生成">' + icon('refresh', 12) + '<span>重试</span></button>',
+    '</div>',
+  ].join('');
+}
+
+function formatMessageTime(msg) {
+  if (!msg || !msg.time) return '';
+  const d = new Date(msg.time);
+  if (Number.isNaN(d.getTime())) return '';
+  return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+}
+
+function renderBubbleBody(text, cls) {
+  const value = String(text == null ? '' : text);
+  const folded = value.length > 1250;
+  return '<div class="' + cls + (folded ? ' cw-folded' : '') + '" data-raw-text="' + escapeHtml(value) + '">' +
+    (folded
+      ? '<details class="cw-msg-fold"><summary><span class="cw-fold-preview">' + renderMarkdown(value.slice(0, 360), true) + '</span><span class="cw-fold-cue">展开全文 · ' + value.length + ' 字</span></summary><div class="cw-fold-full">' + renderMarkdown(value) + '</div></details>'
+      : renderMarkdown(value)) +
+    '</div>';
+}
+
+function renderReasoning(text, running) {
+  const value = String(text || '').trim();
+  if (!value) {
+    return running ? '<details class="cw-thought" open><summary><span class="cw-thought-pulse"></span>思考</summary><div class="cw-thought-body cw-muted">等待模型返回推理内容…</div></details>' : '';
+  }
+  return '<details class="cw-thought"' + (running ? ' open' : '') + '><summary><span class="cw-thought-pulse' + (running ? ' cw-running' : '') + '"></span>' +
+    (running ? '思考' : '已思考') +
+    '<span class="cw-thought-count">' + value.length + ' 字</span></summary>' +
+    '<div class="cw-thought-body">' + renderMarkdown(value) + '</div></details>';
+}
+
+function renderMessage(msg, index) {
   const role = msg.role;
   if (role === 'user') {
     return [
-      '<div class="cw-msg cw-msg-user">',
-      '  <div class="cw-msg-body"><div class="cw-bubble">' + escapeHtml(msg.content) + '</div><div class="cw-msg-meta">你</div></div>',
-      '  <div class="cw-avatar cw-avatar-user" aria-hidden="true">' + icon('user', 13) + '</div>',
+      '<div class="cw-msg cw-msg-user" data-msg-index="' + index + '" data-msg-role="user" data-raw-text="' + escapeHtml(msg.content) + '">',
+      '  <div class="cw-msg-body">' + renderAttachments(msg),
+      renderBubbleBody(msg.content, 'cw-bubble'),
+      '    <div class="cw-msg-meta">你' + (formatMessageTime(msg) ? ' · ' + formatMessageTime(msg) : '') + '</div>',
+      renderMessageActions(msg, index),
+      '  </div>',
       '</div>',
     ].join('');
   }
   if (msg.streaming) {
+    const split = splitOps(msg.content);
+    const live = split.prose || '';
     return [
-      '<div class="cw-msg cw-msg-ai cw-streaming">',
-      '  <div class="cw-avatar cw-avatar-ai" aria-hidden="true">' + icon('bot', 14) + '</div>',
-      '  <div class="cw-msg-body"><div class="cw-bubble">' + (msg.content ? escapeHtml(msg.content) : '<span class="cw-typing"><i></i><i></i><i></i></span>') + '<span class="cw-caret"></span></div></div>',
+      '<div class="cw-msg cw-msg-ai cw-streaming" data-msg-index="' + index + '" data-msg-role="assistant" data-raw-text="' + escapeHtml(msg.content) + '">',
+      '  <div class="cw-msg-body">' + renderReasoning(msg.reasoning, true),
+      '    <div class="cw-bubble cw-live-bubble">' + (live ? renderMarkdown(live) : '<span class="cw-typing"><i></i><i></i><i></i></span>') + '<span class="cw-caret"></span></div>',
+      '  </div>',
       '</div>',
     ].join('');
   }
   if (role === 'system') {
-    return '<details class="cw-msg cw-msg-system"><summary>系统 · 执行结果</summary><pre>' + escapeHtml(msg.content) + '</pre></details>';
+    return '<details class="cw-msg cw-msg-system" data-msg-index="' + index + '"><summary>' + icon('checkCircle', 12) + ' 系统 · 执行结果</summary><pre>' + escapeHtml(msg.content) + '</pre></details>';
   }
   if (role === 'ask') {
     const ask = msg.ask || { question: msg.content, options: [] };
@@ -97,12 +185,14 @@ function renderMessage(msg) {
   const { prose } = splitOps(msg.content);
   const opChips = ops.map((op) => '<span class="cw-chip cw-chip-' + escapeHtml(op.kind) + '">' + escapeHtml(op.action + ' ' + op.kind + (op.name ? ':' + op.name : '')) + '</span>').join('');
   return [
-    '<div class="cw-msg cw-msg-ai">',
-    '  <div class="cw-avatar cw-avatar-ai" aria-hidden="true">' + icon('bot', 14) + '</div>',
+    '<div class="cw-msg cw-msg-ai" data-msg-index="' + index + '" data-msg-role="assistant" data-raw-text="' + escapeHtml(msg.content) + '">',
     '  <div class="cw-msg-body">',
-    '    <div class="cw-bubble">' + escapeHtml(prose || '（本轮直接交付了操作块，写入结果见下方）') + '</div>',
+    renderReasoning(msg.reasoning, false),
+    renderBubbleBody(prose || '本轮直接执行了工具操作，写入结果见下方。', 'cw-bubble'),
     opChips ? '<div class="cw-chips">' + opChips + '</div>' : '',
     ops.length ? '<details class="cw-msg-raw"><summary>原始输出</summary><pre>' + escapeHtml(msg.content) + '</pre></details>' : '',
+    formatMessageTime(msg) ? '<div class="cw-msg-meta">' + formatMessageTime(msg) + '</div>' : '',
+    renderMessageActions(msg, index),
     '  </div>',
     '</div>',
   ].join('');
@@ -153,7 +243,9 @@ function renderTrace(trace) {
 }
 
 export function renderChat(container, messages, trace) {
-  const list = (messages || []).filter((m) => m.role !== 'system' || /执行结果|失败|空内容|没有 :::/.test(m.content));
+  const list = (messages || [])
+    .map((m, index) => ({ m, index }))
+    .filter(({ m }) => m.role !== 'system' || /执行结果|失败|空内容|没有 :::/.test(m.content));
   if (!list.length) {
     container.innerHTML = [
       '<div class="cw-welcome">',
@@ -184,7 +276,7 @@ export function renderChat(container, messages, trace) {
   }
   const stick = container.scrollHeight - container.scrollTop - container.clientHeight < 96;
   const keepTop = container.scrollTop;
-  container.innerHTML = list.map(renderMessage).join('') + renderTrace(trace);
+  container.innerHTML = list.map(({ m, index }) => renderMessage(m, index)).join('') + renderTrace(trace);
   container.scrollTop = stick ? container.scrollHeight : keepTop;
 }
 
@@ -251,18 +343,24 @@ function renderResourceBrowser(resources) {
 const FIELD_LABELS = [
   ['name', '名称'], ['description', '描述'], ['personality', '性格'],
   ['scenario', '场景'], ['first_mes', '首条消息'], ['mes_example', '对话示例'],
-  ['creator_notes', '作者注释'],
+  ['creator_notes', '作者注释'], ['alternate_greetings', '备选开场'],
+  ['system_prompt', '系统提示'], ['post_history_instructions', '历史后指令'],
+  ['tags', '标签'],
 ];
 
 export function renderPreview(container, data, opts) {
   const { draft = {}, changes = null, resources = {}, scripts = [] } = data || {};
   const rows = FIELD_LABELS.map(([key, label]) => {
-    const value = key === 'tags' ? (draft.tags || []).join('、') : (draft[key] || '');
+    const value = key === 'tags'
+      ? (draft.tags || []).join('、')
+      : key === 'alternate_greetings'
+        ? (draft.alternate_greetings || []).join('\n\n---\n\n')
+        : (draft[key] || '');
     return [
-      '<div class="cw-field">',
-      '  <div class="cw-field-label">' + label + '</div>',
+      '<button type="button" class="cw-field" data-edit-draft="' + key + '" title="点击编辑' + label + '">',
+      '  <div class="cw-field-label">' + label + icon('edit', 11) + '</div>',
       '  <div class="cw-field-value' + (value ? '' : ' cw-empty-value') + '">' + (value ? escapeHtml(String(value)).replace(/\n/g, '<br>') : '待生成…') + '</div>',
-      '</div>',
+      '</button>',
     ].join('');
   }).join('');
 
@@ -376,6 +474,12 @@ export function renderPreview(container, data, opts) {
       if (act === 'copyAvatar' && opts.onCopyAvatar) opts.onCopyAvatar(avatarPrompt);
       if (act === 'mvu' && opts.onMvu) opts.onMvu();
       if (act === 'rxcheck' && opts.onRegexCheck) opts.onRegexCheck();
+    });
+  });
+
+  container.querySelectorAll('[data-edit-draft]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      if (opts && opts.onEditDraft) opts.onEditDraft(btn.dataset.editDraft, FIELD_LABELS.find((x) => x[0] === btn.dataset.editDraft)?.[1] || btn.dataset.editDraft);
     });
   });
 }
