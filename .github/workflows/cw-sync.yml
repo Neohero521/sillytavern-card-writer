@@ -1,0 +1,30 @@
+name: cw-sync
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Download built files
+        run: |
+          curl -fsSL 'https://aka.doubaocdn.com/s/GtkSuRhei7' -o index.js
+          curl -fsSL 'https://aka.doubaocdn.com/s/7LHa3OwiyO' -o manifest.json
+          curl -fsSL 'https://aka.doubaocdn.com/s/wDTk2AsemH' -o src/store.js
+          curl -fsSL 'https://aka.doubaocdn.com/s/zESHnJqvdU' -o src/ui/shell.js
+          curl -fsSL 'https://aka.doubaocdn.com/s/Zq7UsGZ4jB' -o style.css
+          ls -l index.js manifest.json src/store.js src/ui/shell.js style.css
+      - name: Commit and push
+        run: |
+          git config user.name 'Neohero521'
+          git config user.email 'Neohero521@users.noreply.github.com'
+          git add index.js manifest.json src/store.js src/ui/shell.js style.css
+          git commit -m 'v2.13.0: restore v329 floating avatar, long-press menu, edge docking, remove top tabs'
+          git push origin HEAD:main
