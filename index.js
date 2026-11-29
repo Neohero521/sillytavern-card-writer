@@ -5,7 +5,7 @@
 (function () {
   'use strict';
 
-  const VERSION = '2.15.0';
+  const VERSION = '2.15.1';
   const TAG = '[写卡器]';
 
   function resolveScriptUrl() {
