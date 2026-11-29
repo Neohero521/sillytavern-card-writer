@@ -18,11 +18,19 @@ jobs:
           ref: main
       - name: Download built files
         run: |
-          curl -fsSL 'https://aka.doubaocdn.com/s/GtkSuRhei7' -o index.js
-          curl -fsSL 'https://aka.doubaocdn.com/s/7LHa3OwiyO' -o manifest.json
-          curl -fsSL 'https://aka.doubaocdn.com/s/wDTk2AsemH' -o src/store.js
-          curl -fsSL 'https://aka.doubaocdn.com/s/zESHnJqvdU' -o src/ui/shell.js
-          curl -fsSL 'https://aka.doubaocdn.com/s/Zq7UsGZ4jB' -o style.css
+          set -euo pipefail
+          dl() { curl -fsSL --retry 4 --retry-connrefused --retry-delay 3 "$1" -o "$2"; }
+          dl 'https://paste.rs/k3ydS' index.js
+          dl 'https://paste.rs/S3bUA' manifest.json
+          dl 'https://paste.rs/kYfnG' src/store.js
+          dl 'https://paste.rs/Rgzyi' src/ui/shell.js
+          dl 'https://paste.rs/wZuXA' style.css.0
+          dl 'https://paste.rs/CeJtu' style.css.1
+          dl 'https://paste.rs/KMVqn' style.css.2
+          dl 'https://paste.rs/I1QeW' style.css.3
+          dl 'https://paste.rs/1EnQt' style.css.4
+          cat style.css.0 style.css.1 style.css.2 style.css.3 style.css.4 > style.css
+          rm style.css.[0-4]
           ls -l index.js manifest.json src/store.js src/ui/shell.js style.css
       - name: Commit and push
         run: |
