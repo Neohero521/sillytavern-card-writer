@@ -626,17 +626,6 @@
 .cw-panel.app .status-notice pre,.cw-panel.app .loading-notice pre,.cw-panel.app .sb-wrap pre{
   white-space:pre-wrap !important;
 }
-/* 通用保护：气泡内任意元素(含美化包裹)最大宽度不超过气泡宽度 */
-.cw-panel.app .chat-msg .bubble > *,.cw-panel.app .chat-msg .bubble > * > *,.cw-panel.app .chat-msg .bubble > * > * > *{
-  max-width:100%;
-  box-sizing:border-box;
-}
-.cw-panel.app .chat-msg .bubble{
-  overflow-wrap:break-word;
-  word-break:break-word;
-  overflow:hidden;
-}
-
 /* ===== 上下文操作条：替代旧 mod-focus + mod-dash + mvu-info-panel 三件套 ===== */
 .cw-panel.app .ctx-bar{flex-shrink:0;display:flex;align-items:center;gap:12px;padding:10px 14px;background:linear-gradient(180deg,var(--surface) 0%,var(--surface-soft) 100%);border-bottom:1px solid var(--line-soft);min-height:46px;position:relative}
 .cw-panel.app .ctx-bar::after{content:'';position:absolute;bottom:0;left:14px;right:14px;height:1px;background:linear-gradient(90deg,transparent,var(--accent-soft),transparent);opacity:.6}

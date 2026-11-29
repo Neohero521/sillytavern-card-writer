@@ -83,6 +83,15 @@ if (input.value) throw new Error('发送后输入框没有清空');
 shell.setPhase('思考中 · 第 4 轮', 'think');
 if (!document.querySelector('#cw-phase').textContent.includes('%')) throw new Error('阶段没有按 329.59 显示百分比');
 
+const order = ['世界名称','世界观描述','性格总结','场景','世界书条目状态','开场白','对话示例','身份定位（自动提取）','多开局机制（开场白1/2/3以此类推）','创作者备注','MVU变量系统','前端界面'];
+const pvText = document.querySelector('#cw-preview').textContent;
+let cursor = -1;
+for (const t of order) {
+  const idx = pvText.indexOf(t);
+  if (idx < 0 || idx < cursor) throw new Error('预览区块顺序未对齐 329.59: ' + t);
+  cursor = idx;
+}
+if (document.querySelector('#cw-preview .pv-hero')) throw new Error('预览仍在渲染原版没有的 pv-hero');
 if (!document.querySelector('.topbar h1').textContent.includes('v329.59')) throw new Error('顶栏版本没有对齐 329.59');
 if (!document.querySelector('#cw-preview .pv-section h3 svg')) throw new Error('预览字段图标没有渲染成 SVG');
 if (/globe|scroll|sparkle|target|film|chat|edit/.test(document.querySelector('#cw-preview .pv-section h3').textContent)) throw new Error('预览图标回落成了字面文字');
