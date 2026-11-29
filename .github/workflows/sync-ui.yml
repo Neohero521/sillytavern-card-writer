@@ -2,6 +2,10 @@ name: sync-ui
 
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/sync-ui.yml
 
 permissions:
   contents: write
