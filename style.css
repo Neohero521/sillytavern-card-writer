@@ -1169,7 +1169,7 @@
 }
 
 /* =====================================================================
-   v2.11.0 · 原版 v329 工作台外观（固定主题，不读取酒馆主题）
+   v2.11.0 外观 + v2.12.0 移动端三页滑动 · 原版 v329 工作台（固定主题）
    - 设计令牌、顶栏、三栏、对话、composer、预览卡、菜单全部按原版暗色
    - 所有颜色/字体/圆角为本地常量，酒馆换主题不会影响写卡器
    ===================================================================== */
@@ -1569,3 +1569,66 @@
 @media (prefers-reduced-motion: reduce) {
   .cw-float-halo, .cw-float-tap { animation: none !important; }
 }
+
+/* ===== v2.12.0 · 原版 v329 移动端三页横向滑动 ===== */
+.cw-swipe-ind {
+  display: none;
+  position: absolute;
+  top: 0;
+  left: 0;
+  height: 3px;
+  width: 0;
+  opacity: 0;
+  z-index: 60;
+  pointer-events: none;
+  border-radius: 0 2px 2px 0;
+  background: linear-gradient(90deg, var(--cw-accent), var(--cw-sage));
+  transition: opacity .15s ease, width .15s ease, background .15s ease;
+}
+.cw-swipe-ind.cw-on { opacity: 1; }
+
+@media (max-width: 900px) {
+  .cw-swipe-ind { display: block; }
+  .cw-body {
+    display: flex !important;
+    flex-direction: row;
+    align-items: stretch;
+    grid-template-columns: none;
+    overflow: hidden;
+    position: relative;
+    touch-action: pan-y;
+    overscroll-behavior-x: contain;
+  }
+  .cw-body > .cw-inspector,
+  .cw-body > .cw-main,
+  .cw-body > .cw-preview {
+    display: flex !important;
+    flex-direction: column;
+    flex: 0 0 100%;
+    width: 100%;
+    min-width: 100%;
+    max-width: 100%;
+    height: 100%;
+    min-height: 0;
+    box-sizing: border-box;
+    transform: translate3d(-100%, 0, 0);
+    transition: transform .28s cubic-bezier(.22, .61, .36, 1);
+    will-change: transform;
+  }
+  .cw-body > .cw-inspector { order: 0; overflow-y: auto; border: 0; }
+  .cw-body > .cw-main { order: 1; overflow: hidden; }
+  .cw-body > .cw-preview { order: 2; overflow-y: auto; border: 0; }
+  .cw-body.cw-swiping { touch-action: none; }
+  .cw-body.cw-swiping > .cw-inspector,
+  .cw-body.cw-swiping > .cw-main,
+  .cw-body.cw-swiping > .cw-preview {
+    transition: none !important;
+    touch-action: none;
+  }
+}
+@media (max-width: 900px) and (prefers-reduced-motion: reduce) {
+  .cw-body > .cw-inspector,
+  .cw-body > .cw-main,
+  .cw-body > .cw-preview { transition: none !important; }
+}
+

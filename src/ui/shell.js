@@ -19,6 +19,8 @@ export function createShell(opts) {
   let stopBtn = null;
   let busy = false;
   let phaseEl = null;
+  let swipeInd = null;
+  let layoutRaf = 0;
 
   function ensureRoot() {
     if (root && document.body.contains(root)) return root;
@@ -51,6 +53,7 @@ export function createShell(opts) {
         '      <button class="cw-exec" data-act="saveCard" title="装配并写入酒馆角色卡">', icon('save', 15), '<span>执行写入</span></button>',
         '    </div>',
         '  </header>',
+        '  <span class="cw-swipe-ind" id="cw-swipe-ind"></span>',
         '  <div class="cw-tabs" id="cw-tabs">',
         '    <span class="cw-tab-ind" id="cw-tab-ind"></span>',
         '    <button class="cw-tab cw-tab-on" data-tab="chat">', icon('chat', 14), '<span>对话</span></button>',
@@ -100,10 +103,12 @@ export function createShell(opts) {
     floorsEl = root.querySelector('#cw-floors');
     sendBtn = root.querySelector('[data-act="send"]');
     stopBtn = root.querySelector('[data-act="stop"]');
+    swipeInd = root.querySelector('#cw-swipe-ind');
 
     bindFloat(root.querySelector('#cw-float'));
     bindPanel(root.querySelector('.cw-head'));
     bindResize(root.querySelector('.cw-resize'));
+    bindSwipe();
     const drawer = root.querySelector('#cw-settings-drawer');
     if (drawer) drawer.addEventListener('change', applySettingChange);
     const iconFile = root.querySelector('#cw-float-icon-file');
@@ -126,10 +131,7 @@ export function createShell(opts) {
     root.addEventListener('click', (e) => {
       const tab = e.target.closest('.cw-tab');
       if (tab) {
-        const body = root.querySelector('.cw-body');
-        if (body) body.dataset.tab = tab.dataset.tab;
-        root.querySelectorAll('.cw-tab').forEach((b) => b.classList.toggle('cw-tab-on', b === tab));
-        positionTabInd();
+        setActiveTab(tab.dataset.tab);
         return;
       }
       const btn = e.target.closest('[data-act]');
@@ -232,8 +234,74 @@ export function createShell(opts) {
 
     applyRect();
     requestAnimationFrame(positionTabInd);
-    window.addEventListener('resize', positionTabInd);
+    requestAnimationFrame(() => layoutPanels(0));
+    window.addEventListener('resize', () => {
+      positionTabInd();
+      schedulePanelLayout();
+    });
+    try {
+      if (typeof ResizeObserver === 'function') {
+        new ResizeObserver(() => schedulePanelLayout()).observe(root.querySelector('.cw-body'));
+      }
+    } catch (_) {}
     return root;
+  }
+
+  function panelParts() {
+    if (!root) return null;
+    const body = root.querySelector('.cw-body');
+    if (!body) return null;
+    const send = root.querySelector('.cw-inspector');
+    const chat = root.querySelector('.cw-main');
+    const preview = root.querySelector('.cw-preview');
+    if (!send || !chat || !preview) return null;
+    return { body, send, chat, preview, panels: [send, chat, preview] };
+  }
+
+  function isMobileLayout() {
+    try { return window.matchMedia('(max-width: 900px)').matches; } catch (_) { return false; }
+  }
+
+  function activeIndex(parts) {
+    const tab = parts.body.dataset.tab || 'chat';
+    return tab === 'inspector' ? 0 : (tab === 'preview' ? 2 : 1);
+  }
+
+  /** 三页横向排列：发送内容(0) / 对话(1) / 预览(2)，用像素 transform 跟手 */
+  function layoutPanels(dx) {
+    const parts = panelParts();
+    if (!parts) return;
+    if (!isMobileLayout()) {
+      parts.body.classList.remove('cw-swiping');
+      parts.panels.forEach((el) => { el.style.transform = ''; });
+      return;
+    }
+    const w = parts.body.clientWidth;
+    if (!w) return;
+    const offset = -activeIndex(parts) * w + (Number(dx) || 0);
+    parts.panels.forEach((el) => {
+      el.style.transform = 'translate3d(' + offset + 'px,0,0)';
+    });
+  }
+
+  function schedulePanelLayout() {
+    if (layoutRaf) cancelAnimationFrame(layoutRaf);
+    layoutRaf = requestAnimationFrame(() => {
+      layoutRaf = 0;
+      layoutPanels(0);
+    });
+  }
+
+  function setActiveTab(tab) {
+    const parts = panelParts();
+    if (!parts) return;
+    const next = tab === 'inspector' || tab === 'preview' ? tab : 'chat';
+    parts.body.dataset.tab = next;
+    root.querySelectorAll('.cw-tab').forEach((btn) => {
+      btn.classList.toggle('cw-tab-on', btn.dataset.tab === next);
+    });
+    positionTabInd();
+    layoutPanels(0);
   }
 
   function positionTabInd() {
@@ -242,6 +310,148 @@ export function createShell(opts) {
     if (!ind || !on) return;
     ind.style.left = on.offsetLeft + 'px';
     ind.style.width = on.offsetWidth + 'px';
+  }
+
+  function showGestureHint() {
+    if (!isMobileLayout()) return;
+    try {
+      if (localStorage.getItem('cw_swipe_hint_v1') === '1') return;
+      localStorage.setItem('cw_swipe_hint_v1', '1');
+      window.setTimeout(() => {
+        if (window.toastr && window.toastr.info) {
+          window.toastr.info('聊天区右滑进入发送内容，左滑进入预览；发送内容左滑、预览右滑回到聊天', '写卡器', { timeOut: 6500 });
+        }
+      }, 700);
+    } catch (_) {}
+  }
+
+  function bindSwipe() {
+    const parts = panelParts();
+    if (!parts) return;
+    const mainEl = parts.body;
+    const SWIPE_THRESHOLD = 55;
+    const EDGE_RATIO = 0.28;
+    const BACK_EDGE_GUARD = 24;
+    let startX = 0;
+    let startY = 0;
+    let lock = null;
+    let dx = 0;
+    let lockDx = 0;
+    let fromTab = 'chat';
+
+    function inHScroller(node) {
+      let el = node;
+      while (el && el !== mainEl && el.nodeType === 1) {
+        const ox = window.getComputedStyle(el).overflowX;
+        if ((ox === 'auto' || ox === 'scroll') && el.scrollWidth - el.clientWidth > 4) return true;
+        el = el.parentNode;
+      }
+      return false;
+    }
+
+    function setIndicator(pct, active) {
+      if (!swipeInd) return;
+      swipeInd.style.width = Math.max(0, Math.min(100, pct)) + '%';
+      swipeInd.classList.toggle('cw-on', !!active);
+    }
+
+    function resetIndicator() {
+      if (!swipeInd) return;
+      swipeInd.classList.remove('cw-on');
+      swipeInd.style.width = '0';
+      swipeInd.style.background = '';
+    }
+
+    function finishSwipe() {
+      if (lock !== 'horizontal') {
+        lock = null;
+        resetIndicator();
+        return;
+      }
+      mainEl.classList.remove('cw-swiping');
+      let nextTab = fromTab;
+      if (dx < -SWIPE_THRESHOLD) {
+        if (fromTab === 'inspector') nextTab = 'chat';
+        else if (fromTab === 'chat') nextTab = 'preview';
+      } else if (dx > SWIPE_THRESHOLD) {
+        if (fromTab === 'preview') nextTab = 'chat';
+        else if (fromTab === 'chat') nextTab = 'inspector';
+      }
+      const moved = nextTab !== fromTab;
+      setActiveTab(nextTab);
+      if (moved) {
+        try {
+          const log = root.querySelector('#cw-log');
+          const pv = root.querySelector('.cw-preview');
+          const snd = root.querySelector('.cw-inspector');
+          if (nextTab === 'chat' && log) log.scrollTop = log.scrollHeight;
+          if (nextTab === 'preview' && pv) pv.scrollTop = 0;
+          if (nextTab === 'inspector' && snd) snd.scrollTop = 0;
+        } catch (_) {}
+      }
+      if (swipeInd) {
+        swipeInd.classList.remove('cw-on');
+        swipeInd.style.background = moved ? 'var(--cw-sage)' : 'var(--cw-accent)';
+        swipeInd.style.width = '100%';
+        window.setTimeout(() => {
+          if (swipeInd) {
+            swipeInd.style.width = '0';
+            swipeInd.style.background = '';
+          }
+        }, 170);
+      }
+      if (moved) {
+        try { if (navigator && navigator.vibrate) navigator.vibrate(8); } catch (_) {}
+      }
+      lock = null;
+      dx = 0;
+      lockDx = 0;
+    }
+
+    mainEl.addEventListener('touchstart', (e) => {
+      if (!isMobileLayout() || !panel || panel.hidden) { lock = 'skip'; return; }
+      const t = e.touches && e.touches[0];
+      if (!t) { lock = 'skip'; return; }
+      startX = t.clientX;
+      startY = t.clientY;
+      lock = null;
+      dx = 0;
+      lockDx = 0;
+      resetIndicator();
+      if (inHScroller(e.target)) { lock = 'skip'; return; }
+      if (e.target.closest && e.target.closest('input,textarea,select,[contenteditable="true"]')) {
+        lock = 'skip';
+        return;
+      }
+      fromTab = activeIndex(parts) === 0 ? 'inspector' : (activeIndex(parts) === 2 ? 'preview' : 'chat');
+    }, { passive: true });
+
+    mainEl.addEventListener('touchmove', (e) => {
+      if (lock === 'skip' || lock === 'vertical') return;
+      const t = e.touches && e.touches[0];
+      if (!t) return;
+      const rawDx = t.clientX - startX;
+      const rawDy = t.clientY - startY;
+      if (lock !== 'horizontal') {
+        if (Math.abs(rawDx) < 10 || Math.abs(rawDx) <= Math.abs(rawDy) * 1.5) return;
+        if (rawDx > 0 && startX < BACK_EDGE_GUARD) {
+          lock = 'skip';
+          return;
+        }
+        lock = 'horizontal';
+        lockDx = rawDx;
+        mainEl.classList.add('cw-swiping');
+      }
+      dx = rawDx - lockDx;
+      if (fromTab === 'inspector' && dx > 0) dx *= EDGE_RATIO;
+      if (fromTab === 'preview' && dx < 0) dx *= EDGE_RATIO;
+      layoutPanels(dx);
+      setIndicator((Math.abs(dx) / SWIPE_THRESHOLD) * 100, Math.abs(dx) > 0);
+      if (e.cancelable) e.preventDefault();
+    }, { passive: false });
+
+    mainEl.addEventListener('touchend', finishSwipe, { passive: true });
+    mainEl.addEventListener('touchcancel', finishSwipe, { passive: true });
   }
 
   function doSend() {
@@ -445,6 +655,7 @@ export function createShell(opts) {
       const h = Math.max(420, Math.min(window.innerHeight - 24, e.clientY - r.top));
       panel.style.width = w + 'px';
       panel.style.height = h + 'px';
+      schedulePanelLayout();
     });
     handle.addEventListener('pointerup', () => {
       if (!resizing) return;
@@ -473,8 +684,12 @@ export function createShell(opts) {
     ensureRoot();
     panel.hidden = false;
     root.classList.add('cw-open');
-    requestAnimationFrame(positionTabInd);
+    requestAnimationFrame(() => {
+      positionTabInd();
+      layoutPanels(0);
+    });
     requestAnimationFrame(() => inputEl && inputEl.focus());
+    showGestureHint();
   }
 
   function close() {
