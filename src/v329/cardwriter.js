@@ -3577,6 +3577,14 @@ svg.ic{display:inline-block;vertical-align:-.18em;flex-shrink:0;transition:color
 .pv-f-batch{padding:5px 12px;font-size:.76em;border:1px solid var(--line);border-radius:999px;background:var(--surface);color:var(--ink-soft);cursor:pointer;transition:all .18s;flex-shrink:0}
 .pv-f-batch:hover{border-color:var(--accent-border);color:var(--accent-deep)}
 .pv-f-batch.on{background:var(--accent);color:#fff;border-color:var(--accent)}
+.pv-pager{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;padding:6px 2px;font-size:.76em;color:var(--ink-soft)}
+.pv-pager-info b{color:var(--ink)}
+.pv-pager-size,.pv-pager-goto{display:inline-flex;align-items:center;gap:4px}
+.pv-pager select,.pv-pager input{padding:4px 6px;font-size:1em;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink)}
+.pv-pager input{width:56px}
+.pv-pager button{padding:4px 10px;border:1px solid var(--line);border-radius:999px;background:var(--surface);color:var(--ink-soft);cursor:pointer;transition:all .18s}
+.pv-pager button:hover:not(:disabled){border-color:var(--accent-border);color:var(--accent-deep)}
+.pv-pager button:disabled{opacity:.4;cursor:default}
 .pv-batch-bar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:6px 8px;margin:0 0 8px;background:var(--accent-soft);border:1px solid var(--accent-border);border-radius:var(--radius-sm);font-size:.76em}
 .pv-batch-bar button{padding:4px 10px;border:1px solid var(--line);border-radius:7px;background:var(--surface);color:var(--ink-soft);cursor:pointer;font-size:1em;transition:all .15s}
 .pv-batch-bar button:hover{border-color:var(--accent-border);color:var(--accent-deep)}
@@ -7944,6 +7952,39 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
     '</body>\n' +
     '</html>';
   const MVU_STATUS_BAR_HTML = MVU_STATUS_BAR_TEMPLATE;
+  // ★3.0.14：注入提示词的状态栏骨架（与上方兜底模板不同：init 里不写 waitUntil，对齐提示词红线）。
+  //   用户实测多张卡首次生成的状态栏都像"角色卡管理器/后台看板"（侧栏+导航+表格+按钮组），
+  //   根因是提示词只给了 init 写法、没给结构骨架和视觉定位。骨架固定 script 结构，只让 AI 填样式与 DOM。
+  const MVU_STATUS_BAR_SKELETON = [
+    '<!doctype html>',
+    '<html lang="zh-CN">',
+    '<head>',
+    '  <meta charset="UTF-8">',
+    '  <style>/* 按角色世界观设计配色；紧凑、单屏可见；禁止后台管理布局 */</style>',
+    '</head>',
+    '<body>',
+    '  <!-- 只放"当前剧情状态"：心态/关系/危险度/进度等，每个数值一个唯一 id -->',
+    '  <div id="status-root" class="sb-wrap">',
+    '    <div class="sb-row"><span class="sb-label">标签</span><span class="sb-value" id="v-key1">N/A</span></div>',
+    '    <div class="sb-row"><span class="sb-label">进度</span><span class="sb-bar"><i id="v-key2"></i></span></div>',
+    '  </div>',
+    '  <script type="module">',
+    '    function populateCharacterData(vars) {',
+    '      const all_variables = vars || getAllVariables();',
+    "      $('#v-key1').text(_.get(all_variables, 'stat_data.组名.字段', 'N/A'));",
+    "      $('#v-key2').text(_.get(all_variables, 'stat_data.组名.数值', 0));",
+    '      // 数组：items.map(i => `<li>${i}</li>`).join("") 后 .html()；对象：Object.entries 遍历',
+    '    }',
+    '    async function init() {',
+    "      await waitGlobalInitialized('Mvu');",
+    '      populateCharacterData();',
+    '      eventOn(Mvu.events.VARIABLE_UPDATE_ENDED, (variables) => populateCharacterData(variables));',
+    '    }',
+    '    $(errorCatched(init));',
+    '  </script>',
+    '</body>',
+    '</html>'
+  ].join('\n');
 
   const ENTRY_TEMPLATES = {
     '世界元数据': {
@@ -17488,6 +17529,10 @@ function buildPrompt(cardData, cardGenerated, messages, agentDirective) {
       '  · 脚本一律 `::: upsert script:脚本名`（**严禁 ```javascript/typescript/js 代码块包裹脚本**，散装代码块只是兜底识别）；修改脚本重发 upsert / 行级编辑，删除：`::: delete script:脚本名`。\n' +
       '  · 除变量结构脚本外，可自由生成任意功能脚本与正则（工具脚本/数据清洗/界面增强等）：正则用 `::: upsert regex:正则名` + 配置字段（findRegex/placement/markdownOnly/promptOnly 等，`:` 或 `=` 均可；字段后**必须用 ```html 围栏包裹 HTML**，写卡器自动作为 replaceString（禁止裸 HTML；不要写 replaceString、不要加 `|-`）），删除 `::: delete regex:正则名`。\n\n' +
       '【第8条状态栏】首次创建输出完整 ```html 文档（写卡器自动提取为正则6）；修改一律对 [美化]MVU状态栏 的 replaceString 做行级编辑（_action: replace/insert），禁止整份重输。\n' +
+      '🧭【状态栏视觉定位 · 首次就必须做对】它是聊天楼层里的"角色当前状态条"（沉浸式 HUD）：紧凑、单屏可见、与角色世界观同风格的配色与纹理；' +
+      '  ✗ 禁止做成后台管理系统/角色卡管理器/数据看板：不要侧边栏、顶部导航栏、表格列表、按钮组、卡片网格 dashboard、标题栏+菜单。' +
+      '  ✓ 只呈现当前剧情状态（心态/关系/危险度/进度/随身物品等），用_.get逐项填充。首次生成必须以下面骨架为基础（保留 script 结构与函数名，只替换样式与 DOM）：\n' +
+      '```html\n' + MVU_STATUS_BAR_SKELETON + '\n```\n' +
       '⚠️状态栏 init 固定写法（写错会导致状态栏读不到变量）：await waitGlobalInitialized(\'Mvu\'); populateCharacterData(); eventOn(Mvu.events.VARIABLE_UPDATE_ENDED, (variables) => populateCharacterData(variables)); —— 不要写 waitUntil（iframe 无此全局）；回调签名是 (variables, variables_before_update)，variables 就是 MvuData（含 stat_data），禁止写 data?.new_variables（恒 undefined）。\n' +
       '· populateCharacterData()：getAllVariables() → _.get(all_variables,"stat_data.路径",默认值) → $(\'#id\').text(值)；数组 items.map(i=>...).join() 后 .html()；对象 Object.entries 遍历；getAllVariables() 仅用于本函数读取显示。\n' +
       '· init：await waitGlobalInitialized(\'Mvu\') → populateCharacterData() → eventOn(Mvu.events.VARIABLE_UPDATE_ENDED, (variables) => populateCharacterData(variables)) → $(errorCatched(init))；（iframe 里没有 waitUntil，别写）回调签名 (variables, variables_before_update)，variables 是 MvuData（含 stat_data），禁止写 data.new_variables；populateCharacterData 需接受可选参数：function populateCharacterData(vars){ const all_variables = vars || getAllVariables(); ... }；\n' +
@@ -35804,8 +35849,13 @@ async function clearSnapshotsAfter(msgIndex) {
           //   names 断言又把字段名当条目名去找 → 3 连败自动跳过。与开场白/mes_example 同款豁免：
           //   desc 含顶层字段名（反引号或裸写 + 分隔符）且不含"条目" → 字段步骤，不做条目变化/count/names 断言
           //   （field 断言照常校验）。
-          const isTopFieldStep = !/条目/.test(desc) &&
-            /`?(?:name|description|personality|scenario|creator_notes|creatorcomment|system_prompt|first_mes|mes_example|alternate_greetings)`?[ \t]*(?:[、,，)）]|$)/i.test(desc);
+          // ★3.0.14（第二次真实会话实证）：计划步骤用中文标签"为角色卡配置顶层基础属性（名称、世界观描述、性格、场景、对话范例）"
+          //   → 英文字段名表没命中 → 仍按条目步骤判 → 3 连败 + AI 被迫新建 5 条垃圾条目（<设定>名称 等）。
+          //   补：中文标签（写卡器 UI 字段名）+ "顶层/基础属性/基础信息/基础档案" 结构词。
+          const _TOP_FIELD_LABELS = 'name|description|personality|scenario|creator_notes|creatorcomment|system_prompt|first_mes|mes_example|alternate_greetings|名称|世界观描述|角色描述|性格|场景|对话范例|对话示例|开场白|备用开场白|创作者备注|系统提示词';
+          const isTopFieldStep = !/条目/.test(desc) && (
+            /顶层|基础属性|基础信息|基础档案|基础字段|顶层字段/.test(desc) ||
+            new RegExp('`?(?:' + _TOP_FIELD_LABELS + ')`?[ \\t]*(?:[、,，)）]|$)', 'i').test(desc));
           const isEntryStep = !isTopFieldStep && /条目|角色|NPC|设定|人物|地点|势力|事件|世界书|世界观/.test(desc) && !/开场白|first_mes|greeting/i.test(desc);
           const isGreetingStep = /开场白|first_mes|greeting|问候/i.test(desc);
           // ★v215 修复（聊天记录实证）：mes_example 顶层字段步骤豁免——
@@ -35910,7 +35960,7 @@ async function clearSnapshotsAfter(msgIndex) {
                 }
                 return false;
               };
-              const _TOP_FIELD_NAME_RE = /^(?:name|description|personality|scenario|creator_notes|creatorcomment|system_prompt|first_mes|mes_example|alternate_greetings)$/i;
+              const _TOP_FIELD_NAME_RE = /^(?:name|description|personality|scenario|creator_notes|creatorcomment|system_prompt|first_mes|mes_example|alternate_greetings|名称|世界观描述|角色描述|性格|性格总结|场景|对话范例|对话示例|开场白|备用开场白)$/i;
               const _lost = a.list.filter(function(n) {
                 // ★3.0.13：期望词本身是顶层字段名（name/scenario…）→ 不是条目名，不参与条目名单校验
                 if (_TOP_FIELD_NAME_RE.test(String(n).trim())) return false;
@@ -38971,7 +39021,9 @@ async function clearSnapshotsAfter(msgIndex) {
         group: '',
         batch: false,
         selected: {},
-        sort: 'priority'
+        sort: 'priority',
+        page: 1,       // ★3.0.14 预览世界书分页（几百/几千条时不再无限下滑）
+        size: 50
       };
       // ★v194.4 ST对齐排序：复刻 SillyTavern world-info.js 的 sortWorldInfoEntries——
       //   主排序按模式分派，次排序恒为 order 降序，末排序恒为创建序升序（稳定，对应 ST 的 uid）。
@@ -39006,6 +39058,8 @@ async function clearSnapshotsAfter(msgIndex) {
       // 迭代1·M1：预览面板世界书条目展开态（按 comment 键控，重建后仍生效）
       const _pvExpanded = {};
       let _pvSearchHadFocus = false;
+      let _pvSearchTimer = 0;   // ★3.0.14 搜索防抖（每敲一个字整块重渲染会丢滚动位置、打断输入法）
+      const _PV_PAGE_SIZES = [10, 25, 50, 100, 500, 1000];
       function _snapshotEntries() {
         const arr = (cardData.character_book && cardData.character_book.entries) || [];
         try {
@@ -39068,6 +39122,15 @@ async function clearSnapshotsAfter(msgIndex) {
         try { healHtmlFencesInCardData(); } catch (_hfPv) {}
         const body = doc.getElementById('previewBody');
         if (!body) return;
+        // ★3.0.14 重建前记录：滚动位置（防搜索/翻页后跳动）+ 焦点是否在搜索框（防重渲染后丢焦点、也防乱抢焦点）
+        const _pvKeepScrollTop = body.scrollTop;
+        // 挂在 body 上供 bindPreviewInteractions 读取（跨函数）
+        body.__pvKeepScrollTop = _pvKeepScrollTop;
+        body.__pvSearchFocusedBefore = !!(doc.activeElement && doc.activeElement.classList && doc.activeElement.classList.contains('pv-f-search'));
+        const _pvRestoreScroll = function() {
+          body.__cwRenderTs = Date.now();   // 重建时间戳：toggle 自动滚动据此忽略"重建补发的 toggle"
+          try { body.scrollTop = _pvKeepScrollTop; } catch (_e) {}
+        };
         updateProgress();
         // ========== Tab 隔离：角色卡Tab 过滤 MVU 内容，MVU Tab 只显示 MVU 相关 ==========
         const __tab = (typeof window !== 'undefined' && typeof window.__getActiveTab === 'function') ? window.__getActiveTab() : (typeof activeTab !== 'undefined' ? activeTab : 'card');
@@ -39253,6 +39316,8 @@ async function clearSnapshotsAfter(msgIndex) {
           h += '<div class="pv-section"><h3><span class="sec-left"><span class="dot ' + (cardData.name ? 'full' : 'empty') + '"></span>' + svgIcon('mask', 14) + ' 关联角色卡</span><span class="pv-toggle"></span></h3><div class="pv-content">' + escHtml(cardData.name || '(未命名)') + (cardData.description ? ' · 描述' + cardData.description.length + '字' : '') + '</div></div>';
 
           body.innerHTML = h;
+        _pvRestoreScroll();
+          _pvRestoreScroll();
           bindPreviewInteractions();
           return;
         }
@@ -39325,6 +39390,8 @@ async function clearSnapshotsAfter(msgIndex) {
           // ⑤ 关联角色卡信息（只读，紧凑）
           h += '<div class="pv-section"><h3><span class="sec-left"><span class="dot ' + (cardData.name ? 'full' : 'empty') + '"></span>' + svgIcon('mask', 14) + ' 关联角色卡</span><span class="pv-toggle"></span></h3><div class="pv-content">' + escHtml(cardData.name || '(未命名)') + (cardData.description ? ' · 描述' + cardData.description.length + '字' : '') + '</div></div>';
           body.innerHTML = h;
+        _pvRestoreScroll();
+          _pvRestoreScroll();
           bindPreviewInteractions();
           return;
         }
@@ -39465,13 +39532,36 @@ async function clearSnapshotsAfter(msgIndex) {
           });
           // ★v194.4 ST对齐排序：过滤结果按当前排序模式排列（默认 ST Priority；见 _stSortEntries）
           const shownSorted = _stSortEntries(shown, _pvFilter.sort);
-          let eH = barH + '<div class="pv-entry-list">';
+          // ★3.0.14 分页：每页 10/25/50/100/500/1000 条可选，顶部+底部各一条分页器
+          const _pgTotal = shownSorted.length;
+          const _pgSize = _PV_PAGE_SIZES.indexOf(Number(_pvFilter.size)) >= 0 ? Number(_pvFilter.size) : 50;
+          const _pgPages = Math.max(1, Math.ceil(_pgTotal / _pgSize));
+          if (!(_pvFilter.page >= 1 && _pvFilter.page <= _pgPages)) _pvFilter.page = 1;
+          const _pgStart = (_pvFilter.page - 1) * _pgSize;
+          const pageItems = shownSorted.slice(_pgStart, _pgStart + _pgSize);
+          const _pgShowPager = entries.length > 10;
+          const pagerH = function() {
+            if (!_pgShowPager) return '';
+            let s = '<div class="pv-pager">';
+            s += '<span class="pv-pager-info">第 <b>' + _pvFilter.page + '</b>/' + _pgPages + ' 页 · 共 ' + _pgTotal + ' 条</span>';
+            s += '<label class="pv-pager-size">每页 <select data-pv-page-size aria-label="每页显示条数">';
+            _PV_PAGE_SIZES.forEach(function(n) {
+              s += '<option value="' + n + '"' + (n === _pgSize ? ' selected' : '') + '>' + n + '</option>';
+            });
+            s += '</select> 条</label>';
+            s += '<button type="button" data-pv-page-prev' + (_pvFilter.page <= 1 ? ' disabled' : '') + '>‹ 上一页</button>';
+            s += '<button type="button" data-pv-page-next' + (_pvFilter.page >= _pgPages ? ' disabled' : '') + '>下一页 ›</button>';
+            s += '<label class="pv-pager-goto">跳至 <input type="number" inputmode="numeric" min="1" max="' + _pgPages + '" value="' + _pvFilter.page + '" data-pv-page-goto aria-label="跳转页码"> 页</label>';
+            s += '</div>';
+            return s;
+          };
+          let eH = barH + pagerH() + '<div class="pv-entry-list">';
           if (!shownSorted.length) {
             eH += '<div class="pv-empty">没有匹配的条目</div>';
           }
-          for (let i = 0; i < shownSorted.length; i++) {
-            const e = shownSorted[i];
-            const label = e.comment || ('条目' + (i + 1));
+          for (let i = 0; i < pageItems.length; i++) {
+            const e = pageItems[i];
+            const label = e.comment || ('条目' + (_pgStart + i + 1));
             // ★用户反馈"导出的角色卡和聊天气泡里的不一样"：MVU 条目统一规范化显示（与导出一致）
             const _nv = normalizeMvuEntryContentForView(e.comment || '', e.content || '');
             const _dispContent = _nv.content != null ? _nv.content : (e.content || '');
@@ -39499,7 +39589,7 @@ async function clearSnapshotsAfter(msgIndex) {
               '</summary>' +
               '<div class="pv-entry-body"><div class="pv-entry-content pv-editable" data-edit-type="entry" data-edit-index="' + allEntries.indexOf(e) + '">' + escHtml(_dispContent) + (_isEmptyMvu ? '<div class="pv-empty">（内容为空，导出角色卡时会自动生成默认内容）</div>' : '') + '</div></div></details>';
           }
-          eH += '</div>';
+          eH += '</div>' + pagerH();
           const countTxt = shown.length === entries.length ?
             (entries.length + '条 · ~' + bookTokCount + 'T') :
             ('匹配 ' + shown.length + '/' + entries.length + '条 · ~' + bookTokCount + 'T');
@@ -39642,6 +39732,7 @@ async function clearSnapshotsAfter(msgIndex) {
         } catch (_pebErr) { logWarn('pvEmptyBanner', _pebErr); }
 
         body.innerHTML = h;
+        _pvRestoreScroll();
         // 绑定折叠/按钮事件（每次重渲染后重新绑定）
         bindPreviewInteractions();
         // 合并 diff 闪光（DOM 重建后消费本次变更记录）
@@ -39800,6 +39891,10 @@ async function clearSnapshotsAfter(msgIndex) {
           body.addEventListener('toggle', function(e) {
             const det = e.target && e.target.closest ? e.target.closest('details.pv-entry') : null;
             if (!det || !det.open) return;
+            // ★3.0.14 用户反馈根因：预览重渲染（搜索每敲一个字）会重建所有 <details open>，浏览器对它们补发 toggle 事件
+            //   → 这里把每个展开条目依次 smooth 滚进视口 → 最后一个（最靠下）胜出 = "每输一个字都划到底部"。
+            //   重渲染后 400ms 内的 toggle 一律视为非用户操作，不滚动。
+            if (Date.now() - (body.__cwRenderTs || 0) < 400) return;
             try {
               requestAnimationFrame(function() {
                 const br = body.getBoundingClientRect();
@@ -39991,23 +40086,80 @@ async function clearSnapshotsAfter(msgIndex) {
           fSearch.addEventListener('blur', function() {
             _pvSearchHadFocus = false;
           });
-          fSearch.addEventListener('input', function() {
-            _pvFilter.q = this.value;
+          // ★3.0.14 用户反馈："搜索每输入一个字都会划到底部，要重新划回去"+"写卡器会抢输入法"。
+          //   根因：input 事件里同步整块重渲染（滚动位置丢失、输入框被重建）+ 组合(拼音)期间 focus/setSelectionRange 打断输入法。
+          //   修复：组合中不渲染（compositionend 后再渲），非组合输入 180ms 防抖，_renderPreviewImpl 保留 scrollTop。
+          const _applySearchNow = function() {
+            _pvFilter.q = fSearch.value;
+            _pvFilter.page = 1;
             renderPreview();
-            _pvSearchHadFocus = true; // 重建后恢复焦点
+          };
+          fSearch.addEventListener('compositionstart', function() { fSearch.__cwComposing = true; });
+          fSearch.addEventListener('compositionend', function() {
+            fSearch.__cwComposing = false;
+            _applySearchNow();
           });
-          if (_pvSearchHadFocus) {
+          fSearch.addEventListener('input', function(ev) {
+            if (fSearch.__cwComposing || (ev && ev.isComposing)) return;
+            _pvSearchHadFocus = true;
+            clearTimeout(_pvSearchTimer);
+            _pvSearchTimer = setTimeout(_applySearchNow, 180);
+          });
+          const _pvSearchFocusedBefore = !!body.__pvSearchFocusedBefore;
+          if (_pvSearchFocusedBefore || _pvSearchHadFocus) {
             try {
-              fSearch.focus();
-              const vlen = fSearch.value.length;
-              fSearch.setSelectionRange(vlen, vlen);
+              // ★3.0.14 只有"重建前焦点就在搜索框 / 焦点因重建掉到 body"才恢复；用户已在聊天框或别的控件上时不抢焦点
+              //   （旧逻辑：_pvSearchHadFocus 一旦为 true 就每次重渲染都 focus 搜索框 → 手机键盘反复弹出、打断输入法）
+              //   focus 必须 preventScroll：普通 focus() 会让浏览器把搜索框滚进视口 → 实测整个预览跳到底部（用户反馈"每输一个字划到底部"）
+              const _ae = doc.activeElement;
+              const _fellToBody = !_ae || _ae === doc.body;
+              if (_pvSearchFocusedBefore || _fellToBody) {
+                try { fSearch.focus({ preventScroll: true }); } catch (_) { fSearch.focus(); }
+                if (!fSearch.__cwComposing) {
+                  const vlen = fSearch.value.length;
+                  fSearch.setSelectionRange(vlen, vlen);
+                }
+                try { if (typeof body.__pvKeepScrollTop === 'number') body.scrollTop = body.__pvKeepScrollTop; } catch (_) {}
+              } else {
+                _pvSearchHadFocus = false;
+              }
             } catch (_) {}
           }
+        }
+        // ★3.0.14 分页器（顶部+底部各一组）
+        const _pvGoPage = function(p) {
+          const pg = parseInt(p, 10);
+          if (isNaN(pg)) return;
+          _pvFilter.page = Math.max(1, pg);
+          renderPreview();
+        };
+        const _pgBtns = body.querySelectorAll('[data-pv-page-prev]');
+        for (let _pi = 0; _pi < _pgBtns.length; _pi++) {
+          _pgBtns[_pi].addEventListener('click', function() { _pvGoPage(_pvFilter.page - 1); });
+        }
+        const _pgBtnsN = body.querySelectorAll('[data-pv-page-next]');
+        for (let _pi = 0; _pi < _pgBtnsN.length; _pi++) {
+          _pgBtnsN[_pi].addEventListener('click', function() { _pvGoPage(_pvFilter.page + 1); });
+        }
+        const _pgSizes = body.querySelectorAll('[data-pv-page-size]');
+        for (let _pi = 0; _pi < _pgSizes.length; _pi++) {
+          _pgSizes[_pi].addEventListener('change', function() {
+            const n = Number(this.value);
+            if (_PV_PAGE_SIZES.indexOf(n) < 0) return;
+            _pvFilter.size = n;
+            _pvFilter.page = 1;
+            renderPreview();
+          });
+        }
+        const _pgGotos = body.querySelectorAll('[data-pv-page-goto]');
+        for (let _pi = 0; _pi < _pgGotos.length; _pi++) {
+          _pgGotos[_pi].addEventListener('change', function() { _pvGoPage(this.value); });
         }
         const fKind = body.querySelector('.pv-f-kind');
         if (fKind) {
           fKind.addEventListener('change', function() {
             _pvFilter.kind = this.value;
+            _pvFilter.page = 1;
             renderPreview();
           });
         }
@@ -40015,6 +40167,7 @@ async function clearSnapshotsAfter(msgIndex) {
         if (fGroup) {
           fGroup.addEventListener('change', function() {
             _pvFilter.group = this.value;
+            _pvFilter.page = 1;
             renderPreview();
           });
         }
@@ -40023,6 +40176,7 @@ async function clearSnapshotsAfter(msgIndex) {
         if (fSort) {
           fSort.addEventListener('change', function() {
             _pvFilter.sort = this.value;
+            _pvFilter.page = 1;
             renderPreview();
           });
         }

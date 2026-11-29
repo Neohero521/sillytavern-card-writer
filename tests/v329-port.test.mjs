@@ -109,15 +109,36 @@ assert.match(v329, /const isEntryStep = !isTopFieldStep && \/条目\|角色\|NPC
 assert.match(v329, /if \(\(a\.type === 'count' \|\| a\.type === 'names'\) && isTopFieldStep\) return false;/, '字段步骤应豁免 count/names 断言');
 assert.match(v329, /_TOP_FIELD_NAME_RE\.test\(String\(n\)\.trim\(\)\)\) return false;/, '字段名应跳过条目名单校验');
 {
-  const m = v329.match(/const isTopFieldStep = !\/条目\/\.test\(desc\) &&\n\s+(\/`\?\(\?:name\|[\s\S]*?\$\)\/i)\.test\(desc\);/);
-  assert.ok(m, '应能取出 isTopFieldStep 正则');
-  const re = eval(m[1]);
-  const isTop = (d) => !/条目/.test(d) && re.test(d);   // 源码 = !/条目/.test(desc) && re.test(desc)
+  const mL = v329.match(/const _TOP_FIELD_LABELS = '([^']+)';/);
+  assert.ok(mL, '应能取出顶层字段标签表');
+  const labels = mL[1];
+  const re = new RegExp('`?(?:' + labels + ')`?[ \\t]*(?:[、,，)）]|$)', 'i');
+  const structRe = /顶层|基础属性|基础信息|基础档案|基础字段|顶层字段/;
+  const isTop = (d) => !/条目/.test(d) && (structRe.test(d) || re.test(d));   // 源码 = !/条目/ && (结构词 || 标签正则)
   assert.ok(isTop('写入角色基础档案（`name`、`description`、`personality`、`scenario`）'), '步骤1 应判为字段步骤');
   assert.ok(!isTop('新增配套世界书条目（地理、以太契约法、关键鉴定道具）'), '条目步骤不应判为字段步骤');
   assert.ok(!isTop('输出 MVU 状态栏（HTML 文档）'), '状态栏步骤不应判为字段步骤');
   assert.ok(!isTop('新增条目：name 含义说明（name、description 字段）'), '含"条目"的步骤一律不豁免');
   assert.ok(!isTop('写人物档案（外貌/性格/口头禅）'), '人物条目步骤不应判为字段步骤');
+  // ★3.0.14：计划步骤用中文标签（第二次真实会话：步骤1 三连败 + 被迫新建 5 条 <设定>名称 等垃圾条目）
+  assert.ok(isTop('为角色卡配置顶层基础属性（名称、世界观描述、性格、场景、对话范例）'), '中文标签的顶层字段步骤应判为字段步骤');
+  assert.ok(isTop('写入角色基础档案（顶层字段 name/scenario）'), '含"顶层"结构词应判为字段步骤');
+  assert.ok(!isTop('新增世界书条目：闺蜜骗局与伪装机制'), '普通条目步骤不应判为字段步骤');
+  assert.match(v329, /const _TOP_FIELD_NAME_RE = \/\^\(\?:name\|[\s\S]*?\|名称\|世界观描述\|[\s\S]*?\|对话范例\|对话示例\|开场白\|备用开场白\)\$\/i;/, '条目名单校验应跳过中文顶层字段标签');
+  // ★3.0.14 预览世界书分页 + 搜索不打断输入法
+  assert.match(v329, /const _PV_PAGE_SIZES = \[10, 25, 50, 100, 500, 1000\];/, '预览世界书应支持每页 10/25/50/100/500/1000 条');
+  assert.match(v329, /data-pv-page-size/, '分页器应有每页条数选择');
+  assert.match(v329, /fSearch\.addEventListener\('compositionend'/, '搜索框应处理输入法组合结束');
+  assert.match(v329, /if \(fSearch\.__cwComposing \|\| \(ev && ev\.isComposing\)\) return;/, '输入法组合中不应重渲染');
+  assert.match(v329, /const _pvKeepScrollTop = body\.scrollTop;/, '预览重渲染应保留滚动位置');
+  // ★3.0.14 根因修复：重渲染重建 <details open> 补发 toggle → 自动滚动把预览划到底部
+  assert.match(v329, /body\.__cwRenderTs = Date\.now\(\);/, '重渲染后应记录时间戳');
+  assert.match(v329, /if \(Date\.now\(\) - \(body\.__cwRenderTs \|\| 0\) < 400\) return;/, '重渲染后 400ms 内的 toggle 不应触发自动滚动');
+  assert.match(v329, /focus\(\{ preventScroll: true \}\)/, '搜索框焦点恢复不应引发滚动');
+  // ★3.0.14 状态栏骨架注入提示词（治"首次总生成角色卡管理器式状态栏"）
+  assert.match(v329, /const MVU_STATUS_BAR_SKELETON = \[/, '应有注入提示词的状态栏骨架');
+  assert.match(v329, /'```html\\n' \+ MVU_STATUS_BAR_SKELETON \+ '\\n```\\n' \+/, 'MVU 规范块应包含状态栏骨架');
+  assert.match(v329, /禁止做成后台管理系统\/角色卡管理器\/数据看板/, '状态栏视觉定位应明确禁止管理器布局');
 }
 assert.match(v329, /禁止新建重复条目——用 ::: rename 原条目名 → 期望名/, '名单不匹配的打回指令应要求改名而非新建');
 

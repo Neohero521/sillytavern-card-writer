@@ -6,6 +6,19 @@
 >
 > 3.0.11 修复世界书开关落盘：兼容层在原生 `TavernHelper` 可用时改为优先走原生世界书 API，`[InitVar]初始变量` 等条目按 `disabled` 正确落盘；并恢复“世界书名”显式输入（留空跟随角色卡名），不再被旧卡名粘住。仓库内旧 v2 模块与失效测试已删除。
 
+## v3.0.14：门禁误判 / 状态栏像管理器 / 预览分页 / 搜索划到底部
+
+- **步骤门禁误判**：步骤描述用中文字段标签（“名称、世界观描述、性格、场景、对话范例”）时不再被当成“条目步骤”，AI 不会再被打回后被迫新建 `<设定>名称` 这类垃圾条目；`_TOP_FIELD_NAME_RE` 同步识别中文标签。
+- **状态栏首次总像“角色卡管理器”**：MVU 规范块第 8 条后注入状态栏视觉定位 + HTML 骨架（禁止侧栏/导航/表格/按钮组/卡片网格的后台管理布局），减少 AI 自行发挥成管理器。
+- **预览世界书分页**：条目列表顶部/底部各一个分页器，每页 10 / 25 / 50 / 100 / 500 / 1000 条可选，支持上一页/下一页/跳页；切换筛选、分组、排序后回到第 1 页。
+- **搜索框不打断输入法、不再划到底部**：根因是每次重渲染重建所有 `<details open>`，浏览器补发 `toggle` 事件，“展开条目自动滚入视口”的逻辑把最靠下的展开条目依次滚进来，表现为“每输一个字都划到底部”。现在重渲染后 400ms 内的 `toggle` 一律忽略；同时搜索输入 180ms 防抖、输入法组合期间不重渲染、重渲染后用 `focus({preventScroll:true})` 恢复焦点并回设滚动位置。
+
+## v3.0.13：导出正则格式 / mes_example / HTML 提取器 / 状态栏 MVU 校验 / 步骤门禁
+
+- 导出卡 `data.extensions.regex_scripts` 改为酒馆原生 camelCase `RegexScript`（无名正则不再导出），`_convertRegexScript`（snake_case）只用于写入酒馆路径；`mes_example` 补齐到导出卡。
+- 状态栏 / 前端正则的 HTML 提取器先剥离 `::: upsert script:/regex:` 操作块，正文美化提取器只接受含 `getMessageData / extractContent / renderPage` 的块；状态栏正则完整 HTML 缺 MVU 特征（`getAllVariables / getVariables / stat_data / populateCharacterData / Mvu.events / waitGlobalInitialized`）记 🚨。
+- 步骤门禁：顶层字段步骤与条目步骤分开判定，名单缺失打回时提示用 `::: rename` 改名而非新建重复条目。
+
 ## v3.0.11：世界书开关 + 世界书名 + 历史清理
 
 - 世界书写入改为原生优先：`getWorldbook / createWorldbook / updateWorldbookWith / createWorldbookEntries / deleteWorldbookEntries` 在宿主提供时全部走原生，不再被反向守卫跳过。
