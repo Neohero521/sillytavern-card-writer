@@ -80,7 +80,11 @@ if (sent !== 1) throw new Error('发送回调没有触发');
 if (input.value) throw new Error('发送后输入框没有清空');
 
 // 移动端三页切换类
-shell.setPhase('生成中', 'think');
-if (!document.querySelector('#cw-phase-text').textContent.includes('生成中')) throw new Error('阶段没有更新');
+shell.setPhase('思考中 · 第 4 轮', 'think');
+if (!document.querySelector('#cw-phase').textContent.includes('%')) throw new Error('阶段没有按 329.59 显示百分比');
+
+if (!document.querySelector('.topbar h1').textContent.includes('v329.59')) throw new Error('顶栏版本没有对齐 329.59');
+if (!document.querySelector('#cw-preview .pv-section h3 svg')) throw new Error('预览字段图标没有渲染成 SVG');
+if (/globe|scroll|sparkle|target|film|chat|edit/.test(document.querySelector('#cw-preview .pv-section h3').textContent)) throw new Error('预览图标回落成了字面文字');
 
 console.log('UI 烟测通过：329 顶栏 / 三栏 / composer / 存档页 / 消息 / 预览 / 发送面板 / 发送');

@@ -101,14 +101,14 @@ function shellHtml(version) {
   return [
     '<div class="topbar topbar--main">',
     '  <div class="topbar-left">',
-    '    <h1 data-act="slots" title="我的存档">' + icon('bolt', 18, 'topbar-ic') + ' 我的写卡器',
-    '      <span class="cw-ver">v' + escapeHtml(version) + '</span>',
-    '      <span class="cw-agent"> · Agent</span>',
+    '    <h1>' + icon('bolt', 18, 'topbar-ic') + ' 我的写卡器',
+    '      <span style="font-weight:700;font-size:.75em;color:var(--accent,#2a6fd1);margin-left:8px">v329.59</span>',
+    '      <span style="font-weight:400;font-size:.8em;color:var(--ink-soft)"> · Agent</span>',
     '    </h1>',
     '    <div class="topbar-status"><span class="save-state" id="cw-status" aria-live="polite"></span></div>',
     '  </div>',
     '  <div class="topbar-right">',
-    '    <span class="phase" id="cw-phase" data-state="idle"><span id="cw-phase-text">0%</span></span>',
+    '    <span class="phase" id="cw-phase">0%</span>',
     '    <div class="more-wrap" id="cw-more-wrap">',
     '      <button class="icon-btn" id="cw-more-btn" data-act="more" aria-label="更多设置" aria-expanded="false" title="更多：工作区 / 权限 / 风格 / 流式 / 压缩 / 回溯 / 主题">' + icon('menu', 15) + ' 更多</button>',
     '      <div class="more-menu" id="cw-more-menu" role="menu">',
@@ -252,6 +252,7 @@ export function createShell(opts) {
   let slListEl = null;
   let slData = { sessions: [], currentId: '', current: null };
   let busy = false;
+  let phasePercent = 0;
   let pendingAttachments = [];
   let inputHistory = [];
   let inputHistoryIndex = -1;
@@ -1293,7 +1294,7 @@ export function createShell(opts) {
         defs.map((def) => {
           const on = defOn(data, def);
           const tok = defTokens(data, def);
-          return '<div class="cw-send-card ' + (on ? 'on' : 'off') + (def.danger ? ' danger' : '') + '" data-send-key="' + def.k + '">' +
+          return '<div class="cw-send-card ' + (on ? 'on' : '') + (def.danger ? ' danger' : '') + (on ? '' : ' off') + '" data-send-key="' + def.k + '">' +
             '<div class="cw-send-card-main"><div class="cw-send-title">' + escapeHtml(def.title) + '</div>' +
             '<div class="cw-send-desc">' + escapeHtml(def.desc) + '</div>' +
             (def.danger ? '<div class="cw-send-warn">关掉后 AI 可能不按格式输出，修改可能存不进卡片</div>' : '') +
@@ -1356,32 +1357,83 @@ export function createShell(opts) {
     };
   }
 
-  function pvSection(title, value, ico, emptyText) {
-    const has = String(value == null ? '' : value).trim().length > 0;
-    const content = has ? '<div class="pv-content">' + md(value) + '</div>' : '<div class="pv-empty">' + escapeHtml(emptyText || '待生成...') + '</div>';
-    return '<div class="pv-section"><h3><span class="sec-left"><span class="dot ' + (has ? 'full' : 'empty') + '"></span>' + (ico || icon('doc', 14)) + ' ' + escapeHtml(title) + '</span><span class="sec-right">' + (has ? String(value).length + ' 字' : '空') + '<span class="pv-toggle" title="展开/收起"></span></span></h3>' + content + '</div>';
+  function pvSection(ico, title, content, rightInfo) {
+    const has = String(content == null ? '' : content).trim().length > 0;
+    const inner = has
+      ? '<div class="pv-content">' + escapeHtml(String(content)) + '</div>'
+      : '<div class="pv-empty">待生成...</div>';
+    const right = rightInfo ? '<span class="sec-right">' + escapeHtml(String(rightInfo)) + '</span>' : '';
+    const iconHtml = (/^[a-zA-Z]+$/.test(String(ico || ''))) ? icon(ico, 14) : (ico || icon('doc', 14));
+    return '<div class="pv-section"><h3><span class="sec-left"><span class="dot ' + (has ? 'full' : 'empty') + '"></span>' + iconHtml + ' ' + escapeHtml(title) + '</span>' + right + '<span class="pv-toggle" title="折叠/展开"></span></h3>' + inner + '</div>';
+  }
+
+  function pvRaw(ico, title, rightInfo, body, dot) {
+    const iconHtml = (/^[a-zA-Z]+$/.test(String(ico || ''))) ? icon(ico, 14) : (ico || icon('doc', 14));
+    return '<div class="pv-section"><h3><span class="sec-left"><span class="dot ' + (dot || 'empty') + '"></span>' + iconHtml + ' ' + escapeHtml(title) + '</span>' +
+      (rightInfo ? '<span class="sec-right">' + rightInfo + '</span>' : '') + '<span class="pv-toggle" title="折叠/展开"></span></h3>' + body + '</div>';
   }
 
   function renderPreview(data) {
     if (!previewEl) return;
     const draft = (data && data.draft) || {};
     const resources = (data && data.resources) || {};
-    let h = '';
-    h += '<div class="pv-hero"><div class="pv-hero-avatar">' + (draft.name ? escapeHtml(String(draft.name).slice(0, 1)) : '?') + '</div><div><div class="pv-hero-name">' + escapeHtml(draft.name || '未命名角色') + '</div><div class="pv-hero-meta">' + ((draft.tags || []).slice(0, 4).join(' · ') || '角色卡草稿') + '</div></div></div>';
-    h += pvSection('名称', draft.name, icon('user', 14));
-    h += pvSection('描述', draft.description, icon('doc', 14));
-    h += pvSection('性格', draft.personality, icon('sparkle', 14));
-    h += pvSection('场景', draft.scenario, icon('map', 14));
-    h += pvSection('开场白', draft.first_mes, icon('chat', 14));
-    h += pvSection('示例对话', draft.mes_example, icon('layers', 14));
-    h += pvSection('作者注', draft.creator_notes, icon('info', 14));
-    if (resources && Array.isArray(resources.world) && resources.world.length) {
-      h += '<div class="pv-section"><h3><span class="sec-left"><span class="dot full"></span>' + icon('book', 14) + ' 世界书</span><span class="sec-right">' + resources.world.length + ' 条</span></h3><div class="pv-entry-list">' + resources.world.map((w) => '<div class="pv-entry"><div class="pv-entry-content"><b>' + escapeHtml(w.comment || w.name || '条目') + '</b><br>' + escapeHtml(String(w.content || '').slice(0, 500)) + '</div></div>').join('') + '</div></div>';
-    }
+    const world = (resources && Array.isArray(resources.world)) ? resources.world : [];
     const scripts = (data && Array.isArray(data.scripts)) ? data.scripts : [];
-    if (scripts.length) {
-      h += '<div class="pv-section"><h3><span class="sec-left"><span class="dot full"></span>' + icon('code', 14) + ' 脚本</span><span class="sec-right">' + scripts.length + ' 个</span></h3><div class="pv-entry-list">' + scripts.map((s) => '<div class="pv-entry"><summary><span>' + escapeHtml(s.name || '脚本') + '</span></summary></div>').join('') + '</div></div>';
+    const hasBody = !!(String(draft.name || '').trim() || String(draft.description || '').trim() || world.length || scripts.length);
+    let h = '';
+
+    if (!hasBody) {
+      h += '<div class="pv-empty-banner"><div class="peb-icon">' + icon('sparkle', 22) + '</div>' +
+        '<strong>卡片还是空的</strong>' +
+        '<span>在聊天里描述你的想法：世界观 / 角色设定 / 世界书条目 / 开场白，<br>或 MVU 变量系统、状态栏、前端界面——Agent 会帮你从零搭起。</span>' +
+        '<button class="peb-btn" data-peb="card">' + icon('book', 14) + ' 开始写角色卡</button></div>';
     }
+
+    h += pvSection('globe', '世界名称', draft.name, '');
+    h += pvSection('scroll', '世界观描述', draft.description, draft.description ? String(draft.description).length + '字' : '');
+    h += pvSection('sparkle', '性格总结', draft.personality, draft.personality ? String(draft.personality).length + '字' : '');
+    h += pvSection('target', '场景', draft.scenario, draft.scenario ? String(draft.scenario).length + '字' : '');
+
+    const mods = [
+      ['book', '条目'], ['lock', '常驻'], ['bolt', '触发'],
+      ['layers', '分组'], ['key', '触发词'], ['document', '内容'],
+    ];
+    const modH = mods.map(([ic, txt]) => '<div class="module-item todo" title="' + txt + '">' + icon(ic, 11) + ' ' + txt + '</div>').join('');
+    h += pvRaw('layers', '世界书条目状态', '0/6 达标', '<div class="module-progress">' + modH + '</div>', 'empty');
+
+    const bookName = draft.name ? String(draft.name) + ' · 世界设定集' : '世界设定集';
+    if (world.length) {
+      const list = world.map((w) => '<details class="pv-entry"><summary><span>' + escapeHtml(w.comment || w.name || '条目') + '</span><span class="sec-right">~' + String(w.content || '').length + '字</span></summary><div class="pv-entry-body"><div class="pv-entry-content">' + escapeHtml(String(w.content || '')) + '</div></div></details>').join('');
+      h += pvRaw('book', bookName, world.length + '条', '<div class="pv-entry-list">' + list + '</div>', 'full');
+    } else {
+      h += pvRaw('book', bookName, '', '<div class="pv-empty">待生成...</div>', 'empty');
+    }
+
+    h += pvSection('film', '开场白', draft.first_mes, draft.first_mes ? String(draft.first_mes).length + '字' : '');
+    h += pvSection('chat', '对话示例', draft.mes_example, draft.mes_example ? String(draft.mes_example).length + '字' : '');
+
+    let autoId = '';
+    if (draft.personality || draft.description) {
+      const raw = (draft.personality ? String(draft.personality) + ' ' : '') + String(draft.description || '');
+      autoId = raw.substring(0, 50) + (raw.length > 50 ? '...' : '');
+    }
+    h += pvSection('bolt', '身份定位（自动提取）', autoId, autoId ? '~' + autoId.length + '字 · 自动提取' : '');
+
+    const alt = Array.isArray(draft.alternate_greetings) ? draft.alternate_greetings.filter((g) => typeof g === 'string' && g.trim()) : [];
+    const hasFirst = !!(draft.first_mes && String(draft.first_mes).trim());
+    const multi = hasFirst && alt.length ? ('已配置多开局：开场白1(first_mes): ✅ | 备选开场白(alternate_greetings): ' + alt.length + ' 条') : '尚未配置多开局。开场白1用 first_mes，开场白2/3以此类推用 alternate_greetings（::: set alternate_greetings，多条用---分割）。';
+    h += pvSection('refreshCycle', '多开局机制（开场白1/2/3以此类推）', multi, (hasFirst && alt.length ? '✅ ' : '⚠️ ') + (hasFirst ? '1开场' : '0') + '+' + alt.length + '备选');
+
+    h += pvSection('edit', '创作者备注', draft.creator_notes, '');
+
+    h += pvRaw('sliders', 'MVU变量系统', '0/8', '<div class="pv-empty">尚未配置——在对话中提出变量/状态栏需求即可生成</div>', 'empty');
+    h += pvRaw('layers', '前端界面', '未生成', '<div class="pv-sub"></div>', 'empty');
+
+    if (scripts.length) {
+      const list = scripts.map((sc, i) => '<details class="pv-entry"><summary><span>' + (i + 1) + '. ' + escapeHtml(sc.name || '脚本') + '</span></summary><div class="pv-entry-body"><div class="pv-entry-content">' + escapeHtml(String(sc.content || '')) + '</div></div></details>').join('');
+      h += pvRaw('code', '脚本', scripts.length + '条', '<div class="pv-sub">' + list + '</div>', 'full');
+    }
+
     previewEl.innerHTML = h;
     $$(previewEl, '.pv-section h3').forEach((h3) => {
       h3.addEventListener('click', () => {
@@ -1389,6 +1441,8 @@ export function createShell(opts) {
         if (sec) sec.classList.toggle('collapsed');
       });
     });
+    const peb = $$(previewEl, '[data-peb="card"]')[0];
+    if (peb) peb.addEventListener('click', () => { if (inputEl) inputEl.focus(); });
   }
 
   function renderSessions(data) {
@@ -1420,9 +1474,17 @@ export function createShell(opts) {
     },
     setPhase(text, state) {
       if (!phaseEl) return;
-      phaseEl.dataset.state = state || 'idle';
-      const label = $('#cw-phase-text');
-      if (label) label.textContent = text || '待命';
+      let pct = phasePercent;
+      const step = String(text || '').match(/第\s*(\d+)\s*轮/);
+      if (step) pct = Math.min(92, Math.round(Number(step[1]) / Math.max(1, settings.maxSteps || 8) * 100));
+      else if (text === '已完成' || text === '步骤通过') pct = 100;
+      else if (text === '规划中') pct = Math.max(pct, 4);
+      else if (text === '执行写入') pct = Math.max(pct, 86);
+      else if (text === '收尾核对') pct = Math.max(pct, 96);
+      if (state === 'done') pct = 100;
+      phasePercent = pct;
+      phaseEl.textContent = pct + '%';
+      phaseEl.classList.toggle('is-done', pct >= 100);
     },
     renderChat,
     renderInspector,
