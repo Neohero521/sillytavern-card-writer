@@ -1,0 +1,13 @@
+name: cw-apply
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+permissions:
+  contents: write
+jobs:
+  noop:
+    if: hashFiles('.cw/v217.patch.gz.b64.00') != ''
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo ready
