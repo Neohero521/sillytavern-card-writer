@@ -33,7 +33,7 @@
   background: linear-gradient(140deg, var(--cw-accent), color-mix(in srgb, var(--cw-accent) 55%, #111));
   color: #fff;
   cursor: pointer;
-  z-index: 2147482000;
+  z-index: 2147483100;
   box-shadow: 0 8px 22px rgba(0, 0, 0, .28);
   transition: transform .16s ease, box-shadow .16s ease;
   touch-action: none;
@@ -1534,7 +1534,7 @@
 
 .cw-float-menu {
   position: fixed;
-  z-index: 2147483000;
+  z-index: 2147483200;
   width: 132px;
   display: flex;
   flex-direction: column;
@@ -1783,7 +1783,7 @@
 /* 长按快捷面板：原版淡紫圆角卡片 */
 .cw-float-menu {
   position: fixed;
-  z-index: 2147483000;
+  z-index: 2147483200;
   display: none;
   box-sizing: border-box;
   width: 232px;
@@ -2663,7 +2663,7 @@ button.cw-field {
 }
 @media (max-width: 760px) {
   .cw-panel { border-radius: 14px; }
-  .cw-root.cw-open .cw-float { display: none; }
+  .cw-root.cw-open .cw-float { display: grid; }
   .cw-head { min-height: 48px; }
   .cw-brand-line { gap: 4px; }
   .cw-tabs { margin: 6px 8px 2px; }
@@ -2744,3 +2744,49 @@ button.cw-field {
   .cw-bubble.cw-bubble-tap,
   .cw-thought-pulse.cw-running { transition: none !important; animation: none !important; }
 }
+
+/* ===== v2.17.1：存档列表回归面板一级页（照抄 v329.59 是同一层界面，不是浮层） ===== */
+.cw-root .cw-sl-page {
+  position: relative;
+  inset: auto;
+  z-index: 0;
+  display: none;
+  flex: 1 1 auto;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  grid-column: 1 / -1;
+  overflow: hidden;
+  background: var(--cw-bg);
+  border-radius: 0;
+}
+.cw-root .cw-sl-page.cw-sl-open { display: flex; }
+.cw-root .cw-sl-page[hidden] { display: none !important; }
+.cw-root .cw-body[data-tab="slots"] > .cw-inspector,
+.cw-root .cw-body[data-tab="slots"] > .cw-main,
+.cw-root .cw-body[data-tab="slots"] > .cw-preview { display: none !important; }
+.cw-root .cw-body[data-tab="slots"] > .cw-sl-page { display: flex !important; }
+.cw-root .cw-sl-wrap {
+  max-width: 620px;
+  height: 100%;
+  padding: 12px 14px 16px;
+}
+
+/* 悬浮图标永远压在面板与快捷菜单之下、页面之上：面板打开也能点 */
+.cw-root .cw-float, .cw-float {
+  z-index: 2147483100 !important;
+}
+.cw-root .cw-float-menu, .cw-float-menu {
+  z-index: 2147483200 !important;
+}
+
+/* 空对话：只留一句引导 + 三个示例，不再有“开始一张新的角色卡”首屏 */
+.cw-root .cw-empty-plain {
+  margin: auto;
+  padding: 16px 10px 24px;
+  max-width: 560px;
+  text-align: left;
+}
+.cw-root .cw-empty-plain .cw-empty-title { font-size: 14px; font-weight: 600; letter-spacing: .1px; color: var(--cw-fg); }
+.cw-root .cw-empty-plain .cw-empty-desc { margin-top: 6px; font-size: 12px; line-height: 1.7; color: var(--cw-fg-soft); }
+.cw-root .cw-empty-plain .cw-empty-examples { margin-top: 12px; justify-content: flex-start; }

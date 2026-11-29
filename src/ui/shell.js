@@ -370,9 +370,8 @@ export function createShell(opts) {
       '</div>',
       '<div class="cw-float-menu" id="cw-float-menu" role="menu" hidden>',
       '  <div class="cw-qm-items">',
-      quickMenuItem('floatMenuSlots', QM_ICONS.list, '存档列表', '查看全部存档 / 切换'),
+      quickMenuItem('floatMenuBack', QM_ICONS.list, '返回上次', '继续刚才那张卡'),
       quickMenuItem('floatMenuNew', QM_ICONS.new, '新卡创作', '从零开始一张新卡'),
-      quickMenuItem('floatMenuIcon', QM_ICONS.upload, '上传图标', '换成你自己的图（支持动图）'),
       '    <div class="cw-qm-divider"></div>',
       quickMenuItem('floatMenuHide', QM_ICONS.hide, '隐藏图标', '刷新页面后恢复', 'cw-qm-danger'),
       '  </div>',
@@ -419,7 +418,7 @@ export function createShell(opts) {
         '          <button class="cw-more-item cw-more-danger" data-act="close" role="menuitem">', icon('close', 16), '<span>关闭写卡器</span></button>',
         '        </div>',
         '      </div>',
-        '      <button class="cw-hbtn cw-hbtn-ic cw-hbtn-close" data-act="close" title="关闭面板" aria-label="关闭">', icon('close', 16), '</button>',
+        '      <button class="cw-hbtn cw-hbtn-ic cw-hbtn-slots" data-act="slots" title="存档列表" aria-label="存档列表">', icon('folderOpen', 16), '</button>',
         '    </div>',
         '  </header>',
         '  <div class="cw-tabs" id="cw-tabs" role="tablist" aria-label="写卡器面板">',
@@ -427,6 +426,7 @@ export function createShell(opts) {
         '    <button class="cw-tab" data-tab="inspector" role="tab">', icon('sliders', 13), '<span>发送内容</span></button>',
         '    <button class="cw-tab cw-tab-on" data-tab="chat" role="tab">', icon('chat', 13), '<span>对话</span></button>',
         '    <button class="cw-tab" data-tab="preview" role="tab">', icon('eye', 13), '<span>预览</span></button>',
+        '    <button class="cw-tab" data-tab="slots" role="tab">', icon('folderOpen', 13), '<span>存档</span></button>',
         '  </div>',
         '  <span class="cw-swipe-ind" id="cw-swipe-ind"></span>',
         '  <div class="cw-body" data-tab="chat">',
@@ -461,6 +461,9 @@ export function createShell(opts) {
         '      </div>',
         '    </main>',
         '    <aside class="cw-col cw-preview" role="tabpanel"></aside>',
+        '    <section class="cw-col cw-sl-page" id="cw-sl-page" role="tabpanel" aria-label="存档列表" hidden>',
+        '      <div class="cw-sl-wrap"><div class="cw-sl-list" id="cw-sl-list"></div></div>',
+        '    </section>',
         '  </div>',
         '  <div class="cw-slots" id="cw-slots" hidden></div>',
         '  <div class="cw-slots" id="cw-floors" hidden></div>',
@@ -470,9 +473,6 @@ export function createShell(opts) {
         '    <div class="cw-sd-body">' + settingsRowsHTML() + '</div>',
         '  </aside>',
         '  <div class="cw-resize" title="拖动调整大小"></div>',
-      '</div>',
-      '<div class="cw-sl-page" id="cw-sl-page" hidden>',
-      '  <div class="cw-sl-wrap"><div class="cw-sl-list" id="cw-sl-list"></div></div>',
       '</div>',
     ].join('\n');
     document.body.appendChild(root);
@@ -601,6 +601,12 @@ export function createShell(opts) {
         if (inp) inp.click();
       }
       if (act === 'floatMenuSlots') openSlPage();
+      if (act === 'floatMenuBack') {
+        hideFloatMenu(true);
+        closeSlPage(true);
+        if (panel.hidden) open(true);
+        else setActiveTab('chat');
+      }
       if (act === 'floatMenuNew') {
         hideFloatMenu(true);
         closeSlPage(true);
@@ -860,11 +866,11 @@ export function createShell(opts) {
     return tab === 'inspector' ? 0 : (tab === 'preview' ? 2 : 1);
   }
 
-  /** 三页横向排列：发送内容(0) / 对话(1) / 预览(2)，用像素 transform 跟手 */
+  /** 三页横向排列：发送内容(0) / 对话(1) / 预览(2)，用像素 transform 跟手；存档页是独立一级页，不参与横滑 */
   function layoutPanels(dx) {
     const parts = panelParts();
     if (!parts) return;
-    if (!isMobileLayout()) {
+    if (!isMobileLayout() || parts.body.dataset.tab === 'slots') {
       parts.body.classList.remove('cw-swiping');
       parts.panels.forEach((el) => { el.style.transform = ''; });
       return;
@@ -903,8 +909,19 @@ export function createShell(opts) {
   function setActiveTab(tab) {
     const parts = panelParts();
     if (!parts) return;
-    const next = tab === 'inspector' || tab === 'preview' ? tab : 'chat';
+    const next = tab === 'inspector' || tab === 'preview' || tab === 'slots' ? tab : 'chat';
     parts.body.dataset.tab = next;
+    if (next === 'slots') {
+      try { ensureSlPage(); } catch (_) {}
+      if (slPage) {
+        slPage.hidden = false;
+        slPage.classList.add('cw-sl-open');
+      }
+      try { renderSlPage(); } catch (_) {}
+    } else if (slPage) {
+      slPage.hidden = true;
+      slPage.classList.remove('cw-sl-open');
+    }
     root.querySelectorAll('.cw-tab').forEach((btn) => {
       btn.classList.toggle('cw-tab-on', btn.dataset.tab === next);
     });
@@ -1277,18 +1294,22 @@ export function createShell(opts) {
 
   function ensureSlPage() {
     if (!slPage) {
-      slPage = document.createElement('div');
-      slPage.className = 'cw-sl-page';
+      slPage = document.createElement('section');
+      slPage.className = 'cw-col cw-sl-page';
       slPage.id = 'cw-sl-page';
+      slPage.setAttribute('role', 'tabpanel');
+      slPage.setAttribute('aria-label', '存档列表');
       slPage.hidden = true;
       slPage.innerHTML = '<div class="cw-sl-wrap"><div class="cw-sl-list" id="cw-sl-list"></div></div>';
       bindSlPage();
+      const body = root && root.querySelector('.cw-body');
+      if (body) body.appendChild(slPage);
     }
-    // 原版 .szxq-sl-page 就在写卡器自己的 .app 里；这里同样放回写卡器面板，
-    // 不再挂到酒馆 body 上，避免看起来像另一个页面。
-    if (panel && slPage.parentNode !== panel) panel.appendChild(slPage);
-    // 面板本身是 fixed，列表 absolute 铺满面板即可；不依赖酒馆 html 的 transform 高度
-    slPage.style.cssText = 'position:absolute;left:0;top:0;right:0;bottom:0;width:100%;height:100%;z-index:90;background:#141518;display:none;flex-direction:column;pointer-events:auto;border-radius:inherit;';
+    // 存档列表是写卡器面板里的一级页，不再浮在整个面板之上；
+    // 由 .cw-body[data-tab="slots"] 控制显示，header 与页签保持原样。
+    const body = root && root.querySelector('.cw-body');
+    if (body && slPage.parentNode !== body) body.appendChild(slPage);
+    slPage.style.cssText = '';
     slListEl = slPage.querySelector('#cw-sl-list');
   }
 
@@ -1298,10 +1319,7 @@ export function createShell(opts) {
     // 先把列表页画出来，再做关设置/开面板这些可能失败的动作。
     // 以前先 open(true) 再显示列表，只要开面板那一步抛错，用户就完全看不到列表。
     try { if (panel && panel.hidden) open(true); } catch (_) {}
-    try { slPage.hidden = false; } catch (_) {}
-    try { slPage.style.display = 'flex'; } catch (_) {}
-    try { slPage.style.zIndex = '90'; } catch (_) {}
-    try { slPage.classList.add('cw-sl-open'); } catch (_) {}
+    try { setActiveTab('slots'); } catch (_) {}
     try {
       renderSlPage();
     } catch (err) {
@@ -1332,8 +1350,11 @@ export function createShell(opts) {
     slOpenItem = null;
     if (!slPage) return;
     slPage.classList.remove('cw-sl-open');
-    slPage.style.display = 'none';
-    if (immediate !== false) slPage.hidden = true;
+    slPage.hidden = true;
+    const parts = panelParts();
+    if (panel && !panel.hidden && parts && parts.body.dataset.tab === 'slots') {
+      setActiveTab('chat');
+    }
   }
 
   function cancelSlHold() {
@@ -1888,6 +1909,8 @@ export function createShell(opts) {
 
   function open(noFocus) {
     ensureRoot();
+    // v329.48：点悬浮图标重新打开时永远回到上次记录本体，不弹回存档列表
+    if (slPage && !slPage.hidden) closeSlPage(true);
     panel.hidden = false;
     root.classList.add('cw-open');
     requestAnimationFrame(() => {

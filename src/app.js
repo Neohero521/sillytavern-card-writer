@@ -14,6 +14,20 @@ import {
 } from './resources.js';
 import { createShell } from './ui/shell.js';
 
+function sessionHasBody(s) {
+  if (!s) return false;
+  if ((s.history || []).some((m) => m && m.role === 'user' && String(m.content || '').trim())) return true;
+  const d = s.draft || {};
+  const fields = ['name','description','personality','scenario','first_mes','mes_example','creator_notes','system_prompt','post_history_instructions'];
+  if (fields.some((k) => String(d[k] || '').trim())) return true;
+  if (Array.isArray(d.tags) && d.tags.length) return true;
+  if (Array.isArray(d.alternate_greetings) && d.alternate_greetings.length) return true;
+  if (Array.isArray(s.scripts) && s.scripts.length) return true;
+  if (Array.isArray(s.regexes) && s.regexes.length) return true;
+  if (s.mvu) return true;
+  return false;
+}
+
 export async function boot({ base, version }) {
   if (!getCtx()) {
     toast('warning', '还没连上酒馆，等页面初始化完成再刷新一次');
@@ -29,7 +43,9 @@ export async function boot({ base, version }) {
   let slots = [];
   try { slots = await listSessions(); } catch (err) { console.warn('[写卡器] 读存档列表失败', err); }
 
-  let session = slots[0] || null;
+  // v329.48：点图标重新打开直接进入上次记录；跳过空白欢迎页/只有问候没有内容的空卡
+  const resumeSlot = slots.find(sessionHasBody) || slots[0] || null;
+  let session = resumeSlot;
   if (!session) session = emptySession();
   else if (!session.draft) session = Object.assign(emptySession(session.id, session.name), session);
 

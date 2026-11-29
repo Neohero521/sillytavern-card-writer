@@ -34,6 +34,21 @@ if (!panel || panel.hidden) throw new Error('面板没有打开');
 const root = document.querySelector('.cw-root');
 if (root.style.getPropertyValue('--cw-fs').trim() !== '1.1') throw new Error('字号变量没生效');
 
+// v2.17.1：右上角不再有关闭按钮；存档列表是面板内一级页，不是浮层
+if (panel.querySelector('.cw-hbtn-close')) throw new Error('右上角关闭按钮还在');
+const slPage = document.querySelector('#cw-sl-page');
+if (!slPage || slPage.parentElement !== panel.querySelector('.cw-body')) throw new Error('存档页没有放进 panel body');
+document.querySelector('.cw-hbtn-slots').click();
+await new Promise((r) => setTimeout(r, 20));
+if (panel.querySelector('.cw-body').dataset.tab !== 'slots') throw new Error('存档页签没有切到 slots');
+if (slPage.hidden) throw new Error('存档页没有显示');
+// 空对话不再出现“开始一张新的角色卡”首屏
+document.querySelector('.cw-tabs .cw-tab[data-tab="chat"]').click();
+shell.renderChat([]);
+const logEmpty = document.querySelector('#cw-log');
+if (/开始一张新的角色卡/.test(logEmpty.textContent)) throw new Error('欢迎首屏还在');
+if (!logEmpty.querySelector('.cw-empty-plain')) throw new Error('空状态没渲染');
+
 // token 芯片
 shell.setTokens(12345, 6000);
 const chip = document.querySelector('#cw-ctx-chip');
@@ -73,4 +88,4 @@ ta.value = '写一张卡';
 document.querySelector('[data-act="send"]').click();
 if (sent !== 1) throw new Error('发送没有触发');
 
-console.log('UI 烟测通过：面板 / 字号 / token / 消息 / 门禁 / 宽读 / 设置 / 发送');
+console.log('UI 烟测通过：面板 / 字号 / 存档一级页 / 空状态 / token / 消息 / 门禁 / 宽读 / 设置 / 发送');
