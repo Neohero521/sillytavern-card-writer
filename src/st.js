@@ -106,7 +106,9 @@ export async function generate(prompt) {
   const ctx = getCtx();
   if (!ctx) throw new Error('拿不到酒馆上下文（SillyTavern.getContext 不可用）');
 
-  const systemPrompt = '你是「我的写卡器」Agent。严格按用户消息里的 ::: 操作块协议输出，不要寒暄，不要用 ``` 代码块包脚本。';
+  // 不在宿主层附加任何系统提示词：329.59 原脚本已经自带完整提示词，调用方传进来的 prompt 已包含它。
+  //   这里若再塞一段"写卡器 Agent"身份说明，会在极深兜底路径上双重注入、干扰原版生成。
+  const systemPrompt = '';
   let lastError = null;
 
   // 1) 连接配置非流式：和扩展的流式同一套连接，不依赖当前聊天/角色

@@ -32,6 +32,9 @@ assert.match(v329, /const bookName = _wbOverride \|\| cardName/, '世界书名�
 assert.match(v329, /world: bookName/, '导出 extensions.world 应使用最终世界书名');
 assert.doesNotMatch(compat, /direct && !native\._installedWI/, '原生助手存在时不应跳过原生世界书 API');
 assert.match(compat, /disable: !enabled/, 'REST 兜底必须把助手 enabled 转成酒馆 disable');
+const st = await read('src/st.js');
+assert.doesNotMatch(st, /systemPrompt\s*=\s*['"`][^'"`]*[\u4e00-\u9fa5]/, '宿主层不得附加自带中文系统提示词，提示词只能来自 329.59 原脚本');
+assert.doesNotMatch(compat, /systemPrompt\s*[:=]\s*['"`][^'"`]*[\u4e00-\u9fa5]/, '兼容层不得附加自带中文系统提示词');
 assert.doesNotMatch(compat, /from '\.\.\/resources\.js'/, '不应再依赖旧 v2 资源层');
 for (const legacy of ['agent.js','kernel.js','mvu.js','ops.js','prompt.js','resources.js','store.js']) {
   assert.ok(!(await read('src/' + legacy).catch(() => '')), '历史模块应已删除：' + legacy);
