@@ -1640,6 +1640,7 @@
   padding: 0 !important;
   border: 0 !important;
   border-radius: 16px !important;
+  z-index: 2147482600 !important;
   background: transparent !important;
   box-shadow: none !important;
   overflow: visible !important;
