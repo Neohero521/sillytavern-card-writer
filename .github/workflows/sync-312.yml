@@ -1,0 +1,30 @@
+name: sync-312
+on:
+  push:
+    branches: [main]
+    paths: ['.sync-312.txt']
+permissions:
+  contents: write
+jobs:
+  sync:
+    if: github.repository == 'Neohero521/sillytavern-card-writer'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Download source archive
+        run: curl -L --fail --retry 3 -o /tmp/cw-312.tar.gz 'https://aka.doubaocdn.com/s/QlhFHgKVKh'
+      - name: Apply source and commit
+        run: |
+          tar -xzf /tmp/cw-312.tar.gz -C .
+          git add -A
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'release: 3.0.12 remove host-level hardcoded system prompt'
+          git push
+      - name: Remove sync helper
+        run: |
+          git rm -f .github/workflows/sync-312.yml .sync-312.txt
+          git commit -m 'chore: remove 3.0.12 sync helper'
+          git push
