@@ -8881,7 +8881,6 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
   // SECTION 4  写卡预设 + 系统提示词（注入到每一次 AI 请求的 system prompt）
   // ============================================================================
   // ===== 【写卡预设】生成参数默认值（对齐写卡.json 数值） =====
-  // ★v310：max_tokens 不再是这里的一条死参数——见下方 _cwBuildGenParams。
   const TAVERN_GENERATION_PARAMS = {
     temperature: 1,
     top_p: 0.9,
@@ -8890,219 +8889,9 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
     min_p: 0,
     repetition_penalty: 1,
     frequency_penalty: 0,
-    presence_penalty: 0
+    presence_penalty: 0,
+    max_tokens: 64000
   };
-
-  // ============================================================================
-  // ★v310 单次输出上限（修「大卡输出被 4096 锁死」的真根因）
-  // ----------------------------------------------------------------------------
-  // 真根因（实测 + 源码取证，别改错地方）：
-  //   旧代码把 temperature/top_p/max_tokens…平铺进 generate()/generateRaw() 的参数对象，
-  //   但酒馆助手（JS-Slash-Runner）的 GenerateConfig **根本不接受这些顶层字段**，
-  //   它在 normalize 阶段只认 custom_api / overrides / tools / json_schema 等白名单字段，
-  //   其余一律丢弃。所以 max_tokens:64000 从未生效，实际用的是酒馆当前预设的
-  //   chatCompletionSettings.openai_max_tokens（很多人是 4096 甚至 300）。
-  //   → 大段脚本/正则/HTML 一次写不完 → 被截断 → 自动续写多轮（每轮都按 4096 再切一段）
-  //     → 调用次数暴增（浪费额度）、续写处语义漂移（幻觉、内容对不上）。
-  // 修法：把上限塞进 custom_api（酒馆助手 wG() 唯一会读 max_tokens 的地方，
-  //   且不写 apiurl/key 时「用当前 ST 源 + 只覆盖参数」，不影响用户 API 配置）。
-  // ============================================================================
-  const CW_OUTPUT_TOKENS_KEY = 'szxq_output_tokens';   // 'auto'(默认) | 'follow' | '8192' | '16384' | '32768' | '64000'
-  const CW_PLUGIN_BRIDGE_KEY = 'szxq_plugin_bridge';   // '1'(默认开) | '0'
-  const CW_GEN_ROUTE_KEY = 'szxq_gen_route';           // 'direct'(默认，写卡器自拼提示词) | 'native'(走 ST Generate 管线)
-  const CW_OUTPUT_AUTO_FLOOR = 8192;                   // auto 模式的最低输出上限
-  // 各家后端在 max_tokens 超模型能力时的报错特征（命中就自动退回「跟随酒馆预设」重试一次）
-  const CW_TOKEN_LIMIT_ERR_RE = /max_tokens|max_tokens.*(exceed|limit|invalid)|maximum\s*(context|output|completion)|max.?output.?tokens|too\s+many\s+tokens|context\s+length\s+exceed|输出上限|单次输出/i;
-
-  function _cwLsRead(key, dft) {
-    try {
-      const v = localStorage.getItem(key);
-      return v == null ? dft : v;
-    } catch (_lsErr) { return dft; }
-  }
-  function _cwLsWrite(key, val) {
-    try { localStorage.setItem(key, String(val)); } catch (_lsErr) {}
-  }
-  // 读酒馆当前上下文的生成设置（chatCompletionSettings 在主页面 ctx 上，iframe 里经桥接可写可读）
-  function _cwGenCtx() {
-    try {
-      const st = _tavern();
-      if (st && typeof st.getContext === 'function') {
-        const ctx = st.getContext();
-        if (ctx) return ctx;
-      }
-      if (typeof window !== 'undefined' && window.parent && typeof window.parent.getContext === 'function') {
-        return window.parent.getContext();
-      }
-    } catch (_gcErr) {}
-    return null;
-  }
-  // 酒馆当前预设的单次输出上限（用户真正在用的那个值）
-  function _cwPresetMaxTokens() {
-    try {
-      const ctx = _cwGenCtx();
-      const cs = ctx && ctx.chatCompletionSettings;
-      const n = cs && Number(cs.openai_max_tokens);
-      return (isFinite(n) && n > 0) ? n : 0;
-    } catch (_pmErr) { return 0; }
-  }
-  function _cwOutputTokenPref() {
-    const v = _cwLsRead(CW_OUTPUT_TOKENS_KEY, 'auto');
-    if (v === 'auto' || v === 'follow') return v;
-    const n = Number(v);
-    return (isFinite(n) && n > 0) ? String(n) : 'auto';
-  }
-  // 写卡器本次要请求的输出上限；0 = 不覆盖（跟随酒馆预设）
-  function _cwOutputTokenLimit() {
-    const pref = _cwOutputTokenPref();
-    if (pref === 'follow') return 0;
-    if (pref === 'auto') {
-      const preset = _cwPresetMaxTokens();
-      return Math.max(CW_OUTPUT_AUTO_FLOOR, preset || 0);
-    }
-    return Number(pref) || 0;
-  }
-  // 实际生效上限（用于 UI 提示 / 截断诊断）
-  function _cwEffectiveMaxTokens() {
-    const lim = _cwOutputTokenLimit();
-    if (lim > 0) return lim;
-    return _cwPresetMaxTokens() || 0;
-  }
-  // 生成参数唯一构造点：所有通道（callAI / callAIStream / 续写）共用，禁止再各自平铺一份
-  function _cwBuildGenParams(opts) {
-    opts = opts || {};
-    const p = TAVERN_GENERATION_PARAMS || {};
-    const gp = {
-      temperature: typeof p.temperature === 'number' ? p.temperature : 1,
-      top_p: typeof p.top_p === 'number' ? p.top_p : 0.9,
-      top_k: typeof p.top_k === 'number' ? p.top_k : 500,
-      top_a: typeof p.top_a === 'number' ? p.top_a : 0,
-      min_p: typeof p.min_p === 'number' ? p.min_p : 0,
-      repetition_penalty: typeof p.repetition_penalty === 'number' ? p.repetition_penalty : 1,
-      frequency_penalty: typeof p.frequency_penalty === 'number' ? p.frequency_penalty : 0,
-      presence_penalty: typeof p.presence_penalty === 'number' ? p.presence_penalty : 0
-    };
-    if (!opts.noCap) {
-      const lim = _cwOutputTokenLimit();
-      if (lim > 0) gp.custom_api = { max_tokens: lim };
-    }
-    return gp;
-  }
-  function _cwIsTokenLimitError(e) {
-    const msg = String((e && (e.message || e.error || e)) || '').slice(0, 400);
-    return CW_TOKEN_LIMIT_ERR_RE.test(msg);
-  }
-  function _cwGenCapDiag() {
-    return {
-      pref: _cwOutputTokenPref(),
-      requested: _cwOutputTokenLimit(),
-      preset: _cwPresetMaxTokens(),
-      effective: _cwEffectiveMaxTokens(),
-      lowPreset: (function() { const pr = _cwPresetMaxTokens(); return !!(pr && pr < CW_OUTPUT_AUTO_FLOOR); })()
-    };
-  }
-
-  // ============================================================================
-  // ★v310 插件注入桥（修「写卡器里用不了其他插件/工具」的真根因）
-  // ----------------------------------------------------------------------------
-  // 真根因：写卡器走的是「直连生成」——自己拼 prompt → generate()/generateRaw() →
-  //   /api/backends/chat-completions/generate。这条链路绕开了 ST 的 Generate 管线，
-  //   于是插件通过 setExtensionPrompt() 注入的内容（酒馆里叫 extensionPrompts）永远不会
-  //   进入写卡器的提示词。典型受害者：「卢克之光」这类把防路由/OOC 指令、防截断纪律
-  //   用 setExtensionPrompt(key, text, 1, depth) 注入的插件；它们的按钮、角色、世界书
-  //   在写卡器内完全"隐身"，模型自然当它们不存在（用户实况："卢克之光在写卡器里用不了"）。
-  // 修法：直连前把 ctx.extensionPrompts 里所有非写卡器自身的注入收进来，
-  //   显式拼到本轮 user 消息末尾（等价于 IN_CHAT(depth) 语义），并在 UI 里列出注入来源，
-  //   让用户能亲眼确认插件到底有没有接上。原生管线模式（见 callAI 回退链）不需要，
-  //   因为 ST 自己会合并 extensionPrompts，重复拼会加两遍。
-  // ============================================================================
-  const CW_PLUGIN_INJECT_MAX_CHARS = 24000;   // 插件注入总长上限（防其他插件塞超长文本挤爆上下文）
-  // 酒馆自身的内置注入键（聊天记忆/作者注释/向量检索），属于"当前聊天"的内容，
-  // 不是插件指令——写卡器不该把它们带进来（否则当前角色的作者注释会污染写卡提示词）
-  const CW_ST_BUILTIN_PROMPT_KEYS = ['1_memory', '2_floating_prompt', '3_vectors', '4_vectors_data_bank', 'PERSONA_DESCRIPTION', 'TEMP_USER_MESSAGE', 'QUIET_SYSTEM_PROMPT'];
-  function _cwPluginBridgeOn() {
-    const v = _cwLsRead(CW_PLUGIN_BRIDGE_KEY, '1');
-    return v !== '0';
-  }
-  function _cwGenRoute() {
-    const v = _cwLsRead(CW_GEN_ROUTE_KEY, 'direct');
-    return v === 'native' ? 'native' : 'direct';
-  }
-  // 只列"有哪些插件往酒馆注入了内容"（UI 用，不拼正文）
-  function _cwListExtensionPromptSources() {
-    const list = [];
-    try {
-      const ctx = _cwGenCtx();
-      const eps = ctx && ctx.extensionPrompts;
-      if (!eps || typeof eps !== 'object') return list;
-      Object.keys(eps).forEach(function(key) {
-        if (/^szxq_/i.test(String(key))) return;
-        if (CW_ST_BUILTIN_PROMPT_KEYS.indexOf(String(key)) >= 0) return;
-        const item = eps[key];
-        const raw = (typeof item === 'string') ? item : (item && item.value);
-        if (typeof raw !== 'string') return;
-        const s = raw.trim();
-        if (s.length < 2) return;
-        list.push({ key: String(key), chars: s.length, position: item && item.position, depth: item && item.depth });
-      });
-    } catch (_lpErr) {}
-    return list;
-  }
-  function _cwPluginInjections() {
-    const out = { text: '', sources: [], on: false, totalChars: 0 };
-    try { out.on = _cwPluginBridgeOn(); } catch (_pboErr) {}
-    if (!out.on) return out;
-    try {
-      const ctx = _cwGenCtx();
-      const eps = ctx && ctx.extensionPrompts;
-      if (!eps || typeof eps !== 'object') return out;
-      const parts = [];
-      let used = 0;
-      Object.keys(eps).forEach(function(key) {
-        if (/^szxq_/i.test(String(key))) return;            // 写卡器自己的键不回流
-        if (CW_ST_BUILTIN_PROMPT_KEYS.indexOf(String(key)) >= 0) return;  // 酒馆内置（记忆/作者注释/向量）不属于插件指令
-        const item = eps[key];
-        const raw = (typeof item === 'string') ? item : (item && item.value);
-        if (typeof raw !== 'string') return;
-        const s = raw.replace(/\r\n/g, '\n').trim();
-        if (s.length < 2) return;
-        if (used >= CW_PLUGIN_INJECT_MAX_CHARS) return;
-        let body = s;
-        const room = CW_PLUGIN_INJECT_MAX_CHARS - used;
-        if (body.length > room) body = body.slice(0, room) + '\n…（以下因长度上限被截断）';
-        used += body.length;
-        parts.push(body);
-        out.sources.push({
-          key: String(key),
-          chars: s.length,
-          position: item && typeof item === 'object' ? item.position : undefined,
-          depth: item && typeof item === 'object' ? item.depth : undefined
-        });
-      });
-      out.totalChars = used;
-      if (parts.length) {
-        out.text = '\n\n' +
-          '【酒馆扩展注入 · 由你所在酒馆的其它插件/扩展提供，必须遵守】\n' +
-          parts.map(function(s, i) { return '(' + (i + 1) + ') ' + s; }).join('\n\n') +
-          '\n【注入结束】以上注入不得改变你的交付格式：脚本/正则/条目仍然只能用 ' +
-          '::: upsert script: / ::: upsert regex: / ::: upsert entry: 等操作块输出，' +
-          '不得改用 ```json 代码块，也不得调用你无法执行的工具名来替代操作块。';
-      }
-    } catch (_piErr) { logWarn('pluginInject', _piErr); }
-    try { window.__cwLastPluginInject = { at: Date.now(), keys: out.sources.map(function(s) { return s.key; }), chars: out.totalChars, on: out.on }; } catch (_lpiErr) {}
-    return out;
-  }
-  // 诊断入口（控制台可用）：__cwGenDiag.cap() / .plugins() / .injects() / .route()
-  try {
-    if (typeof window !== 'undefined') {
-      window.__cwGenDiag = {
-        cap: function() { return _cwGenCapDiag(); },
-        plugins: function() { return _cwListExtensionPromptSources(); },
-        injects: function() { return _cwPluginInjections(); },
-        route: function() { return _cwGenRoute(); }
-      };
-    }
-  } catch (_gdErr) {}
 
   // ===== 系统提示词（世界书JSON自由生成规则 + MVU变量系统 + 写卡预设注入） =====
   // ★v193 门控内核：原 SYS_PROMPT 大块（~11K token）拆为五段——
@@ -11722,16 +11511,18 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
       return await _callImageAwareAI(prompt, _visionImage, _budgeted(CALLAI_TIMEOUT_MS));
     }
     // ===== 【写卡预设】AI生成参数（与写卡.json数值一致） =====
-    // ★v310：生成参数统一从 _cwBuildGenParams() 取（输出上限走 custom_api，见该函数注释）
-    let genParams = _cwBuildGenParams();
-    // ★v310 插件注入桥：把其它插件 setExtensionPrompt 的内容拼进本轮 user 消息
-    //   （generateRaw / TavernHelper.generate 这两条直连通道要靠它才能让插件"看得见"；
-    //    generateQuietPrompt 走 ST 原生管线，ST 自己会合并 extensionPrompts，不能重复拼）
-    let promptForGen = prompt;
-    if (!_opts || !_opts.noPlugins) {
-      const _plug = _cwPluginInjections();
-      if (_plug && _plug.text) promptForGen = String(prompt) + _plug.text;
-    }
+    const p = TAVERN_GENERATION_PARAMS || {};
+    const genParams = {
+      temperature: typeof p.temperature === 'number' ? p.temperature : 1,
+      top_p: typeof p.top_p === 'number' ? p.top_p : 0.9,
+      top_k: typeof p.top_k === 'number' ? p.top_k : 500,
+      top_a: typeof p.top_a === 'number' ? p.top_a : 0,
+      min_p: typeof p.min_p === 'number' ? p.min_p : 0,
+      repetition_penalty: typeof p.repetition_penalty === 'number' ? p.repetition_penalty : 1,
+      frequency_penalty: typeof p.frequency_penalty === 'number' ? p.frequency_penalty : 0,
+      presence_penalty: typeof p.presence_penalty === 'number' ? p.presence_penalty : 0,
+      max_tokens: typeof p.max_tokens === 'number' ? p.max_tokens : 64000
+    };
     // system prompt：身份约束 + 写作原则（原则仅适用于卡内容字段，不适用于对话回复）
     // ★v206 P0-1 修复：消除双轨漂移——回退路径与主链路（buildPrompt）共用权威常量
     //   SYS_IDENTITY_CORE（思维链协议+身份铁律+范围控制）+ SYS_OUTPUT_PROTOCOL（:::操作块协议）。
@@ -11754,58 +11545,17 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
     // 酒馆助手(JS-Slash-Runner)的 stopGenerationById 只认这个 ID；静默生成下这是唯一能真正中断请求的方式
     const _genId = 'szxq-writer-' + Date.now();
     try { window.__cwCurrentGenId = _genId; } catch (_gidErr) {}
-    // ★v310：ST 原生管线（Generate('quiet')）选项——会合并 extensionPrompts、触发
-    //   CHAT_COMPLETION_SETTINGS_READY / GENERATE_AFTER_DATA 等事件，插件改造请求体的钩子在这里生效；
-    //   代价是会把当前聊天的上下文一起带上（更适合"只装了插件、没有聊天洁癖"的用法），所以默认关。
-    const _quietOpts = function() {
-      const lim = _cwOutputTokenLimit();
-      return { quietPrompt: String(prompt), quietToLoud: false, skipWIAN: false, responseLength: lim > 0 ? lim : null };
-    };
-    const _nativeFirst = (function() {
-      try { return _cwLsRead(CW_GEN_ROUTE_KEY, 'direct') === 'native'; } catch (_nrErr) { return false; }
-    })();
-    if (_nativeFirst) {
-      try {
-        const _nq = (typeof generateQuietPrompt === 'function') ? generateQuietPrompt
-          : (window.parent && typeof window.parent.generateQuietPrompt === 'function') ? window.parent.generateQuietPrompt.bind(window.parent) : null;
-        if (_nq) {
-          const _nr = await withTimeout(_nq(_quietOpts()), _budgeted(CALLAI_TIMEOUT_MS), 'nativeQuietPrompt', _cancelCurrentGeneration);
-          const _nrt = cwExtractAIText(_nr);
-          if (_nrt) return _nrt;
-        }
-      } catch (_nqErr) { logWarn('callAI.nativeRoute', _nqErr); }
-      if (window.__cwAbortRequested) throw new Error('__USER_ABORT__');
-    }
     try {
       if (typeof generate === 'function') {
         // ★v317：generate 带 should_return_reasoning 拿原生 reasoning（dsh: reasoning-delta → reasoning 块），
         //   存入 window.__cwLastReasoning 供 callAIStream 回退路径与上层取用；正文与 reasoning 保持分离。
-        const _genArgs = Object.assign({
-          user_input: promptForGen,
+        const result = await withTimeout(generate(Object.assign({
+          user_input: prompt,
           should_silence: true,
           max_chat_history: 0,
           generation_id: _genId,
           should_return_reasoning: true
-        }, genParams);
-        let result;
-        try {
-          result = await withTimeout(generate(_genArgs), _budgeted(CALLAI_TIMEOUT_MS), 'generate', _cancelCurrentGeneration);
-        } catch (_capErr) {
-          // ★v310：模型/中转受不了这么大的 max_tokens（报 max_tokens invalid / context 超限）→
-          //   去掉 custom_api 覆盖，退回「跟随酒馆预设」重试同一通道一次，避免整条链路连锁失败
-          if (genParams && genParams.custom_api && _cwIsTokenLimitError(_capErr)) {
-            logWarn('callAI.tokenCapFallback', _capErr);
-            genParams = _cwBuildGenParams({ noCap: true });
-            try { window.__cwTokenCapRejected = { at: Date.now(), requested: _cwOutputTokenLimit(), msg: String(_capErr && _capErr.message || _capErr).slice(0, 200) }; } catch (_tcrErr) {}
-            result = await withTimeout(generate(Object.assign({
-              user_input: promptForGen,
-              should_silence: true,
-              max_chat_history: 0,
-              generation_id: _genId,
-              should_return_reasoning: true
-            }, genParams)), _budgeted(CALLAI_TIMEOUT_MS), 'generate', _cancelCurrentGeneration);
-          } else { throw _capErr; }
-        }
+        }, genParams)), _budgeted(CALLAI_TIMEOUT_MS), 'generate', _cancelCurrentGeneration);
         const _genText = cwExtractAIText(result);
         if (_genText) {
           try { window.__cwLastReasoning = cwExtractAIReasoning(result); } catch (_rr) {}
@@ -11820,7 +11570,7 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
     if (window.__cwAbortRequested) throw new Error('__USER_ABORT__');
     try {
       if (typeof generateQuietPrompt === 'function') {
-        const r6 = await withTimeout(generateQuietPrompt(_quietOpts()), _budgeted(CALLAI_TIMEOUT_MS), 'generateQuietPrompt', _cancelCurrentGeneration);
+        const r6 = await withTimeout(generateQuietPrompt(prompt, false, false, false), _budgeted(CALLAI_TIMEOUT_MS), 'generateQuietPrompt', _cancelCurrentGeneration);
         const _r6t = cwExtractAIText(r6);
         if (_r6t) return _r6t;
       }
@@ -11829,7 +11579,7 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
     }
     try {
       if (window.parent && typeof window.parent.generateQuietPrompt === 'function') {
-        const r5 = await withTimeout(window.parent.generateQuietPrompt(_quietOpts()), _budgeted(CALLAI_TIMEOUT_MS), 'parent.generateQuietPrompt', _cancelCurrentGeneration);
+        const r5 = await withTimeout(window.parent.generateQuietPrompt(prompt, false, false, false), _budgeted(CALLAI_TIMEOUT_MS), 'parent.generateQuietPrompt', _cancelCurrentGeneration);
         const _r5t = cwExtractAIText(r5);
         if (_r5t) return _r5t;
       }
@@ -11839,7 +11589,7 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
     try {
       if (window.TavernHelper && typeof window.TavernHelper.generate === 'function') {
         const r2 = await withTimeout(window.TavernHelper.generate(Object.assign({
-          user_input: promptForGen,
+          user_input: prompt,
           should_silence: true,
           max_chat_history: 0,
           generation_id: _genId
@@ -11860,7 +11610,7 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
             },
             {
               role: 'user',
-              content: promptForGen
+              content: prompt
             }
           ]
         }, genParams)), _budgeted(CALLAI_TIMEOUT_MS), 'generateRaw', _cancelCurrentGeneration);
@@ -11909,14 +11659,18 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
     // 生成中止（真中断）：与 callAI 同款 generation_id 分配，requestAbort 的 stopGenerationById 可精准停止
     const _genId = 'szxq-writer-' + Date.now() + '-' + Math.floor(Math.random() * 9999);
     try { window.__cwCurrentGenId = _genId; } catch (_gidErr) {}
-    // ★v310：与 callAI 共用同一个参数构造点（输出上限走 custom_api，不再被酒馆预设 4096 锁死）
-    const genParams = _cwBuildGenParams();
-    // ★v310 插件注入桥（与 callAI 同语义）：流式走的是 generate 直连，ST 不会合并 extensionPrompts
-    let promptForGen = prompt;
-    if (typeof _cwPluginInjections === 'function') {
-      const _plug = _cwPluginInjections();
-      if (_plug && _plug.text) promptForGen = String(prompt) + _plug.text;
-    }
+    const p = TAVERN_GENERATION_PARAMS || {};
+    const genParams = {
+      temperature: typeof p.temperature === 'number' ? p.temperature : 1,
+      top_p: typeof p.top_p === 'number' ? p.top_p : 0.9,
+      top_k: typeof p.top_k === 'number' ? p.top_k : 500,
+      top_a: typeof p.top_a === 'number' ? p.top_a : 0,
+      min_p: typeof p.min_p === 'number' ? p.min_p : 0,
+      repetition_penalty: typeof p.repetition_penalty === 'number' ? p.repetition_penalty : 1,
+      frequency_penalty: typeof p.frequency_penalty === 'number' ? p.frequency_penalty : 0,
+      presence_penalty: typeof p.presence_penalty === 'number' ? p.presence_penalty : 0,
+      max_tokens: typeof p.max_tokens === 'number' ? p.max_tokens : 64000
+    };
     // ===== 环境探测：eventOn + iframe_events + generate 齐备才走原生流式 =====
     const _evtOn = (typeof eventOn === 'function') ? eventOn : ((typeof window.eventOn === 'function') ? window.eventOn : null);
     const _evts = (typeof iframe_events !== 'undefined') ? iframe_events : ((window && window.iframe_events) ? window.iframe_events : null);
@@ -12104,7 +11858,7 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
       const result = await Promise.race([
         Promise.resolve().then(function() {
           return _genFn(Object.assign({
-            user_input: promptForGen,
+            user_input: prompt,
             should_silence: true,
             should_stream: true,
             should_return_reasoning: true,
@@ -12305,23 +12059,6 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
     if (fenceCount % 2 === 1) {
       return { type: 'fence', tail: t.split('\n').slice(-IDE_CONT_TAIL_LINES).join('\n') };
     }
-    // ③ ★v310 未闭合的变量/标签块（MVU 的 <UpdateVariable>、<JSONPatch>、状态栏占位等）——
-    //   这类输出常常没有代码围栏也没有 ::: 块，旧逻辑漏判 → 变量更新被静默丢弃，
-    //   用户看到的就是"AI 写了变量但没生效"，还以为是模型幻觉。
-    const _tagPairs = [
-      ['<UpdateVariable', '</UpdateVariable>'],
-      ['<JSONPatch', '</JSONPatch>'],
-      ['<Analysis', '</Analysis>'],
-      ['<StatusPlaceHolderImpl', '</StatusPlaceHolderImpl'],
-      ['<status_current_variable', '</status_current_variable>']
-    ];
-    for (let i = 0; i < _tagPairs.length; i++) {
-      const open = String(t).split(_tagPairs[i][0]).length - 1;
-      const close = String(t).split(_tagPairs[i][1]).length - 1;
-      if (open > close) {
-        return { type: 'tag', closeTag: _tagPairs[i][1], tail: t.split('\n').slice(-IDE_CONT_TAIL_LINES).join('\n') };
-      }
-    }
     return null;
   }
 
@@ -12331,12 +12068,7 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
     for (let i = 0; i < 4; i++) {
       const trunc = detectTruncation(t);
       if (!trunc) break;
-      if (trunc.type === 'tag') {
-        // ★v310：标签类按"配对闭合"补上正确结尾（补 ::: 会把变量块彻底弄坏）
-        t = t + '\n' + (trunc.closeTag || '');
-      } else {
-        t = t + (trunc.type === 'fence' ? '\n```\n' : '\n:::\n');
-      }
+      t = t + (trunc.type === 'fence' ? '\n```\n' : '\n:::\n');
     }
     return t;
   }
@@ -12424,14 +12156,13 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
       if (!trunc) return { text: cur, info: info };
       if (opts.onProgress) {
         try {
-          opts.onProgress('检测到输出被截断（' + (trunc.type === 'fence' ? '代码围栏未闭合' : trunc.type === 'tag' ? '变量/标签块未闭合' : '操作块未闭合') +
+          opts.onProgress('检测到输出被截断（' + (trunc.type === 'fence' ? '代码围栏未闭合' : '操作块未闭合') +
             '），IDE式自动续写第 ' + round + '/' + IDE_CONTINUE_MAX_ROUNDS + ' 段…');
         } catch (_) {}
       }
       let cont;
       try {
-        // ★v310：续写只补"断点后那几行"，不需要再拼一遍插件注入（省 token、避免续写被注入内容带偏）
-        cont = await CwAI.call(buildContinuationPrompt(cur, trunc), { noPlugins: true });
+        cont = await CwAI.call(buildContinuationPrompt(cur, trunc));
       } catch (e) {
         logWarn('ideContinue.callAI', e);
         break; // 续写调用失败（超时/后端异常）→ 带着已有内容走兜底
@@ -17001,105 +16732,11 @@ function _sendPanelStyle() {
     '.cw-send-done{margin-left:auto;border:none;background:var(--accent);color:#fff;font-size:11.5px;padding:7px 12px;border-radius:8px;cursor:pointer;transition:transform .16s,filter .2s}',
     '.cw-send-done:hover{filter:brightness(1.08)}',
     '.cw-send-done:active{transform:scale(.95)}',
-    '.cw-gen-box{padding:9px 14px 4px;border-bottom:1px solid var(--hairline);background:var(--surface-soft)}',
-    '.cw-gen-line{display:flex;align-items:center;gap:8px;min-height:26px}',
-    '.cw-gen-label{font-size:11.5px;color:var(--ink-soft);flex:0 0 auto;min-width:76px}',
-    '.cw-gen-sel{flex:1;min-width:0;font-size:11.5px;padding:4px 6px;border-radius:7px;border:1px solid var(--hairline);background:var(--surface);color:var(--ink)}',
-    '.cw-gen-hint{font-size:10.5px;line-height:1.5;color:var(--muted);padding:2px 0 6px 84px;word-break:break-all}',
-    '.cw-gen-hint.warn{color:var(--terra)}',
     '@keyframes cwSendCardIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}',
     '@media(max-width:900px){.send-content-panel .cw-send-panel{width:100%;max-height:none}.cw-send-cols{padding-bottom:max(18px,env(safe-area-inset-bottom))}}',
     '@media(prefers-reduced-motion:reduce){.cw-send-card,.cw-switch,.cw-switch .cw-knob{transition:none!important;animation:none!important}}'
   ].join('');
   (D.head || D.documentElement).appendChild(st);
-}
-// ★v310 生成设置块：单次输出上限 + 插件注入桥（两处都在"发送内容"面板顶部，改了立即生效）
-function _sendGenBoxHtml() {
-  const opts = [
-    ['auto', '自动（不低于 8192）'],
-    ['follow', '跟随酒馆预设'],
-    ['8192', '8192'],
-    ['16384', '16384'],
-    ['32768', '32768'],
-    ['64000', '64000']
-  ];
-  const cur = _cwOutputTokenPref();
-  return '<div class="cw-gen-box" id="cwGenBox">' +
-    '<div class="cw-gen-line">' +
-      '<span class="cw-gen-label">单次输出上限</span>' +
-      '<select id="cwOutTokensSel" class="cw-gen-sel" aria-label="单次输出上限">' +
-        opts.map(function(o) { return '<option value="' + o[0] + '"' + (o[0] === cur ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') +
-      '</select>' +
-    '</div>' +
-    '<div class="cw-gen-hint" id="cwOutTokensHint">—</div>' +
-    '<div class="cw-gen-line">' +
-      '<span class="cw-gen-label">生成通道</span>' +
-      '<select id="cwGenRouteSel" class="cw-gen-sel" aria-label="生成通道">' +
-        '<option value="direct"' + (_cwGenRoute() === 'direct' ? ' selected' : '') + '>直连（默认，不带聊天上下文）</option>' +
-        '<option value="native"' + (_cwGenRoute() === 'native' ? ' selected' : '') + '>酒馆原生管线（插件钩子全生效）</option>' +
-      '</select>' +
-    '</div>' +
-    '<div class="cw-gen-hint" id="cwGenRouteHint">—</div>' +
-    '<div class="cw-gen-line">' +
-      '<span class="cw-gen-label">插件注入</span>' +
-      '<button class="cw-switch ' + (_cwPluginBridgeOn() ? 'on' : '') + '" id="cwPlugBridgeBtn" role="switch" aria-checked="' + (_cwPluginBridgeOn() ? 'true' : 'false') + '" aria-label="插件注入"><span class="cw-knob"></span></button>' +
-    '</div>' +
-    '<div class="cw-gen-hint" id="cwPlugHint">—</div>' +
-  '</div>';
-}
-function _sendRefreshGenBox() {
-  try {
-    const D = _sendDoc();
-    const root = D.getElementById('sendContentPanel');
-    if (!root) return;
-    const sel = root.querySelector('#cwOutTokensSel');
-    if (sel) sel.value = _cwOutputTokenPref();
-    const btn = root.querySelector('#cwPlugBridgeBtn');
-    if (btn) {
-      const on = _cwPluginBridgeOn();
-      btn.classList.toggle('on', on);
-      btn.setAttribute('aria-checked', on ? 'true' : 'false');
-    }
-    const hint = root.querySelector('#cwOutTokensHint');
-    if (hint) {
-      const diag = _cwGenCapDiag();
-      const presetTxt = diag.preset ? String(diag.preset) : '读取不到';
-      let s = '实际生效：' + (diag.effective ? diag.effective : '未知') + ' tokens（酒馆预设 ' + presetTxt + '）';
-      if (diag.lowPreset) s += ' ⚠️ 预设偏低，大脚本/长条目容易被截断 → 只能自动续写，多花调用费';
-      hint.textContent = s;
-      hint.classList.toggle('warn', !!diag.lowPreset);
-    }
-    const routeSel = root.querySelector('#cwGenRouteSel');
-    if (routeSel) routeSel.value = _cwGenRoute();
-    const rh = root.querySelector('#cwGenRouteHint');
-    if (rh) {
-      if (_cwGenRoute() === 'native') {
-        rh.textContent = '原生管线：ST 会合并插件注入并触发插件请求钩子（生成质量最稳），但会带上当前聊天上下文，且不走流式预览';
-        rh.classList.remove('warn');
-      } else {
-        rh.textContent = '直连：只发写卡器自己拼的提示词（干净、快、可流式）；其它插件的内容靠下面「插件注入」手动接入';
-        rh.classList.remove('warn');
-      }
-    }
-    const ph = root.querySelector('#cwPlugHint');
-    if (ph) {
-      if (!_cwPluginBridgeOn()) {
-        ph.textContent = '已关闭：其它插件对你注入的指令不会进入写卡器提示词';
-        ph.classList.remove('warn');
-      } else {
-        const srcs = _cwListExtensionPromptSources();
-        if (!srcs.length) {
-          ph.textContent = '当前没有检测到其它插件的注入（酒馆里没启用插件，或插件只在你聊天时才注入）';
-          ph.classList.remove('warn');
-        } else {
-          ph.textContent = '已接入 ' + srcs.length + ' 条：' + srcs.slice(0, 4).map(function(s) {
-            return s.key + '(' + s.chars + '字)';
-          }).join('、') + (srcs.length > 4 ? ' 等' : '');
-          ph.classList.remove('warn');
-        }
-      }
-    }
-  } catch (_rgbErr) {}
 }
 function _sendCardHtml(def) {
   const on = _sgOn(def.k);
@@ -17127,7 +16764,6 @@ function _sendPanelHtml() {
   return '<div class="cw-send-panel" role="region" aria-label="发送内容">' +
     '<div class="cw-send-head"><div><b>' + svgIcon('sliders', 15) + ' 发送内容</b><span>决定这一轮要发给 AI 的内容</span></div><button class="cw-send-x" aria-label="回到聊天" title="回到聊天">← 聊天</button></div>' +
     '<div class="cw-send-stats"><span id="cwSendCount"></span><span id="cwSendTok"></span></div>' +
-    _sendGenBoxHtml() +
     '<div class="cw-send-tabs">' + tabs + '</div>' +
     '<div class="cw-send-cols">' + cols + '</div>' +
     '<div class="cw-send-foot">' +
@@ -17293,15 +16929,6 @@ function _bindEmbeddedSendPanel() {
     if (!root || root.__cwSendBound) return;
     root.__cwSendBound = true;
     root.addEventListener('click', function(e) {
-      // ★v310 生成设置：插件注入开关
-      const plugBtn = e.target.closest && e.target.closest('#cwPlugBridgeBtn');
-      if (plugBtn) {
-        const on = !_cwPluginBridgeOn();
-        _cwLsWrite(CW_PLUGIN_BRIDGE_KEY, on ? '1' : '0');
-        _sendRefreshGenBox();
-        try { showToast(on ? '插件注入已开启：其它插件的指令会进入写卡器提示词' : '插件注入已关闭', 'info', 2500); } catch (_tpErr) {}
-        return;
-      }
       const x = e.target.closest && (e.target.closest('.cw-send-x') || e.target.closest('.cw-send-done'));
       if (x) { _closeSendPanel(); return; }
       const tab = e.target.closest && e.target.closest('.cw-send-tab');
@@ -17317,30 +16944,6 @@ function _bindEmbeddedSendPanel() {
     });
     const col0 = root.querySelector('.cw-send-col');
     if (col0) col0.classList.add('active');
-    // ★v310 生成设置：单次输出上限下拉（change 冒泡到 root，绑定一次即可）
-    root.addEventListener('change', function(e) {
-      const sel = e.target && e.target.closest && e.target.closest('#cwOutTokensSel');
-      const route = e.target && e.target.closest && e.target.closest('#cwGenRouteSel');
-      if (!sel && !route) return;
-      if (route) {
-        _cwLsWrite(CW_GEN_ROUTE_KEY, route.value === 'native' ? 'native' : 'direct');
-        _sendRefreshGenBox();
-        try {
-          showToast(route.value === 'native'
-            ? '已切到酒馆原生管线：插件注入与请求钩子会完整生效（会带上当前聊天上下文）'
-            : '已切回直连通道：提示词更干净、支持流式预览', 'info', 3500);
-        } catch (_rErr) {}
-        return;
-      }
-      _cwLsWrite(CW_OUTPUT_TOKENS_KEY, sel.value);
-      _sendRefreshGenBox();
-      try {
-        const d = _cwGenCapDiag();
-        showToast('单次输出上限已设为 ' + (sel.value === 'follow' ? '跟随酒馆预设' : sel.value === 'auto' ? '自动' : sel.value) +
-          '（本次实际生效 ' + (d.effective || '未知') + ' tokens）', 'info', 3000);
-      } catch (_selErr) {}
-    });
-    _sendRefreshGenBox();
     _sendRefreshCards();
     try {
       if (D.defaultView && D.defaultView.matchMedia('(min-width:901px)').matches &&
@@ -36731,33 +36334,11 @@ async function clearSnapshotsAfter(msgIndex) {
           let _opDiagText = '';
           // ★v183 IDE式续写观察：本轮输出曾被截断 → 已自动续写拼接（用户与下轮AI都能看到，无需重新生成）
           if (_ideContInfo) {
-            const _capNow = _cwEffectiveMaxTokens();
             if (_ideContInfo.rounds > 0) {
-              _execNotes.push('✅ IDE式续写：本轮输出被长度上限截断，已自动从断点续写 ' + _ideContInfo.rounds +
-                ' 段并拼接为完整内容（无需重新生成）。当前单次输出上限 ' + (_capNow || '未知') + ' tokens。');
+              _execNotes.push('✅ IDE式续写：本轮输出被长度上限截断，已自动从断点续写 ' + _ideContInfo.rounds + ' 段并拼接为完整内容（无需重新生成）');
             }
             if (_ideContInfo.salvaged) {
               _execNotes.push('⚠️ 续写后仍有未闭合的代码块，已自动闭合保存部分内容——内容可能不完整，可回复"继续补全"让AI用 _action: append 追加剩余部分');
-            }
-            // ★v310 截断明示：把"被上限切过"这件事直接告诉用户（以及下轮 AI），
-            //   并在悬浮提示里给出可执行动作，避免用户把"续写漂移/幻觉"当成模型坏了
-            try {
-              window.__cwLastTruncation = {
-                at: Date.now(), rounds: _ideContInfo.rounds || 0, salvaged: !!_ideContInfo.salvaged,
-                cap: _capNow || 0, preset: _cwPresetMaxTokens() || 0
-              };
-            } catch (_trErr) {}
-            if (_ideContInfo.rounds > 0 || _ideContInfo.salvaged) {
-              _execNotes.push('📏【长度上限】当前单次输出上限 ' + (_capNow || '未知') + ' tokens' +
-                (_cwPresetMaxTokens() ? '（酒馆预设 ' + _cwPresetMaxTokens() + '）' : '') +
-                '——大卡/长脚本建议在「发送内容 → 生成设置」里把单次输出上限提到 16384 以上，可显著减少续写轮数与调用费。');
-              try {
-                if (_ideContInfo.salvaged) {
-                  showToast('⚠️ 输出被长度上限截断且未能续写完整，已保存可用部分；建议提高单次输出上限后补全', 'error', 6000);
-                } else {
-                  showToast('📏 本轮输出被上限截断，已自动续写 ' + _ideContInfo.rounds + ' 段（提高单次输出上限可免去续写）', 'info', 4000);
-                }
-              } catch (_toastErr) {}
             }
           }
 
