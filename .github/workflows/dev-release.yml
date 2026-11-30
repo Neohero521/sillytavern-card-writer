@@ -1,0 +1,44 @@
+name: dev-release
+on:
+  push:
+    paths:
+      - '.dev-release.txt'
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: unpack 3.1.0 tarball
+        run: |
+          set -e
+          URL=$(cat .dev-release.txt)
+          curl -fsSL "$URL" -o /tmp/cw.tar.gz
+          tar xzf /tmp/cw.tar.gz -C .
+          rm -f /tmp/cw.tar.gz
+          node --check src/v329/cardwriter.js
+          node --check index.js
+          node tests/v329-port.test.mjs
+      - name: publish dev branch
+        run: |
+          set -e
+          git config user.name "card-writer-bot"
+          git config user.email "bot@users.noreply.github.com"
+          rm -rf .github/workflows/sync-310.yml .github/workflows/sync-310b.yml .github/workflows/sync-diag.yml .github/workflows/sync-probe.yml
+          rm -f .sync-310.txt .sync-310b.txt .sync-diag.txt .sync-probe.txt .diag-result.txt .probe-log.txt .dev-release.txt
+          git checkout -B dev/3.1.0-longoutput-plugins
+          git add -A
+          git commit -m "release: 3.1.0 单次输出上限 + 插件注入桥" || echo "nothing to commit"
+          git push -f origin dev/3.1.0-longoutput-plugins
+      - name: restore main to 3.0.14
+        run: |
+          set -e
+          git checkout main
+          git checkout 3e54e4149b3e52b97c43c569aef1c37552cf1b10 -- src/v329/cardwriter.js index.js manifest.json package.json README.md tests/v329-port.test.mjs
+          git rm -f .github/workflows/dev-release.yml .probe-log.txt .diag-result.txt .sync-310b.txt 2>/dev/null || true
+          git add -A
+          git commit -m "revert: keep main on 3.0.14, 3.1.0 lives on dev branch" || echo "nothing to commit"
+          git push origin main
