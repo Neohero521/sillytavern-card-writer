@@ -1,0 +1,4 @@
+url=https://aka.doubaocdn.com/s/YHhcUFjE66
+curl_http=200
+-rw-r--r-- 1 runner runner 1044773 Nov 30 12:23 /tmp/cw.tar.gz
+v329 移植结构检查通过

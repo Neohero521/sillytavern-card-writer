@@ -2,9 +2,20 @@
 
 写在酒馆里的 AI 写卡 Agent：一句需求进去，角色卡字段、世界书条目、正则、脚本各自落到酒馆真正的位置。
 
-> 版本 **3.0.11**：写卡器 329.59 原脚本在酒馆扩展里恢复成原版完整 Agent。UI、存档、悬浮图标、生成循环、行级编辑语义全部照原版；只修了“真实写入酒馆”这一层。
+> 版本 **3.1.0**：写卡器 329.59 原脚本在酒馆扩展里恢复成原版完整 Agent。UI、存档、悬浮图标、生成循环、行级编辑语义全部照原版；只修了“真实写入酒馆”这一层。
 >
 > 3.0.11 修复世界书开关落盘：兼容层在原生 `TavernHelper` 可用时改为优先走原生世界书 API，`[InitVar]初始变量` 等条目按 `disabled` 正确落盘；并恢复“世界书名”显式输入（留空跟随角色卡名），不再被旧卡名粘住。仓库内旧 v2 模块与失效测试已删除。
+
+## v3.1.0：单次输出上限（4096 锁死）+ 插件注入桥（写卡器里用不了其它插件）
+
+- **「单次输出被锁在 4096」——真根因修复**：旧代码把 `temperature / top_p / max_tokens:64000` 平铺进 `generate()/generateRaw()` 的参数对象，但酒馆助手（JS-Slash-Runner）的 `GenerateConfig` **不认这些顶层字段**（只认 `custom_api / overrides / tools / json_schema` 等白名单），所以 64000 从未生效——实际生效的永远是酒馆当前预设的 `chatCompletionSettings.openai_max_tokens`。于是大脚本/长条目一次写不完 → 被截断 → IDE 式续写每轮再切 4096 一段 → 调用次数暴增（费额度）、续写处语义漂移（幻觉、内容对不上）。
+  现在的唯一构造点 `_cwBuildGenParams()` 把上限塞进 `custom_api.max_tokens`（酒馆助手唯一会读它的地方，且不写 `apiurl/key` 时「用当前 ST 源 + 只覆盖参数」，不影响你的 API 配置）；`callAI` 与 `callAIStream` 共用它，不存在第二份参数。
+- **输出上限可配、可诊断**：「发送内容 → 生成设置」新增「单次输出上限」：自动（不低于 8192，默认）/ 跟随酒馆预设 / 8192 / 16384 / 32768 / 64000，并实时显示「实际生效 N tokens（酒馆预设 M）」，预设偏低时直接提示会被截断。
+- **超限自动降级**：模型/中转报 `max_tokens` 超限时，自动去掉覆盖值、退回「跟随酒馆预设」重试同一通道一次，不会连锁失败；诊断记在 `window.__cwTokenCapRejected`。
+- **截断明示**：本轮被上限切过时，AI 消息尾部与下轮提示里都会写「当前单次输出上限 N tokens + 酒馆预设 M + 建议提到 16384 以上」，并弹提示；`window.__cwLastTruncation` 留存诊断。同时新增「未闭合 `<UpdateVariable>/<JSONPatch>/<Analysis>/<StatusPlaceHolderImpl>` 也算截断」——这类变量块常常没有围栏也没有 `:::`，旧逻辑漏判会把变量更新静默丢掉，看起来就像幻觉；兜底闭合改为补配对结束标签。
+- **「写卡器里用不了其它插件」——插件注入桥**：真根因是写卡器走「直连生成」（自拼 prompt → `/api/backends/chat-completions/generate`），绕开了酒馆 `Generate` 管线，插件用 `setExtensionPrompt()` 注入的内容（`ctx.extensionPrompts`）永远进不了写卡器的提示词——卢克之光这类靠注入防路由/OOC 指令的插件在写卡器里等于隐身。
+  现在直连前会收集 `extensionPrompts` 里所有非写卡器自身的注入，明示拼到本轮 user 消息末尾（附「不得改变 `::: ` 操作块交付格式」的约束），并在面板里列出「已接入 N 条：key(字数)」；不想用可一键关闭。
+- **生成通道可选**：「生成通道」下拉在「直连（默认，不带聊天上下文、可流式）」与「酒馆原生管线（`generateQuietPrompt`，插件 `setExtensionPrompt` 与 `CHAT_COMPLETION_SETTINGS_READY / GENERATE_AFTER_DATA` 请求体钩子全部生效，但会带上当前聊天上下文、不走流式）」之间切换；原生管线同时用 `responseLength` 把输出上限交给 ST 的 `TempResponseLength`（临时改写、结束自动还原，不动你的酒馆设置）。
 
 ## v3.0.14：门禁误判 / 状态栏像管理器 / 预览分页 / 搜索划到底部
 
