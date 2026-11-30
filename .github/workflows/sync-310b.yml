@@ -1,0 +1,33 @@
+name: sync-310b
+on:
+  push:
+    paths:
+      - '.sync-310b.txt'
+permissions:
+  contents: write
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: unpack tarball
+        run: |
+          set -e
+          URL=$(cat .sync-310b.txt)
+          curl -fsSL "$URL" -o /tmp/cw.tar.gz
+          tar xzf /tmp/cw.tar.gz -C .
+          rm -f /tmp/cw.tar.gz
+      - name: verify syntax and tests
+        run: |
+          node --check src/v329/cardwriter.js
+          node --check index.js
+          node tests/v329-port.test.mjs
+      - name: commit to dev branch
+        run: |
+          git config user.name "card-writer-bot"
+          git config user.email "bot@users.noreply.github.com"
+          rm -f .sync-310b.txt .github/workflows/sync-310b.yml .sync-310.txt .github/workflows/sync-310.yml
+          git checkout -B dev/3.1.0-longoutput-plugins
+          git add -A
+          git commit -m "release: 3.1.0 单次输出上限 + 插件注入桥" || echo "nothing to commit"
+          git push -f origin dev/3.1.0-longoutput-plugins
