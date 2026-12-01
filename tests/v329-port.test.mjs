@@ -156,4 +156,287 @@ assert.match(v329, /_TOP_FIELD_NAME_RE\.test\(String\(n\)\.trim\(\)\)\) return f
 }
 assert.match(v329, /禁止新建重复条目——用 ::: rename 原条目名 → 期望名/, '名单不匹配的打回指令应要求改名而非新建');
 
+// ===== 3.1.0：大卡输出被 4096 锁死 + 插件注入不可用 =====
+// ① 生成参数必须集中构造，且 max_tokens 只能经 custom_api 透传（酒馆助手 GenerateConfig 只认 custom_api）
+assert.doesNotMatch(v329, /max_tokens: typeof p\.max_tokens/, '顶层 max_tokens 会被酒馆助手丢弃，不得再平铺');
+assert.doesNotMatch(v329, /const TAVERN_GENERATION_PARAMS = \{[\s\S]{0,300}?max_tokens/, 'TAVERN_GENERATION_PARAMS 不应再含 max_tokens');
+assert.match(v329, /function _cwBuildGenParams\(opts\)/, '应集中构造生成参数');
+assert.match(v329, /gp\.custom_api = \{ max_tokens: lim \}/, '输出上限必须经 custom_api.max_tokens 透传');
+assert.match(v329, /const CW_OUTPUT_AUTO_FLOOR = 8192;/, '「预设偏低」提示阈值常量应保留');
+assert.equal((v329.match(/genParams = _cwBuildGenParams\(\{?/g) || []).length, 2, 'callAI 与 callAIStream 都应走统一构造点');
+assert.match(v329, /let genParams = _cwBuildGenParams\(\);\n/, 'callAI 的参数变量需可被 token 超限回退改写');
+assert.match(v329, /_cwIsTokenLimitError\(_capErr\)/, 'max_tokens 超模型能力时应自动退回跟随预设重试');
+assert.match(v329, /responseLength: lim > 0 \? lim : null/, '原生管线通道应用 responseLength 传输出上限');
+// ② 插件注入桥：extensionPrompts 必须进写卡器提示词
+assert.match(v329, /function _cwPluginInjections\(/, '应有插件注入收集器');
+assert.match(v329, /ctx\.extensionPrompts|\beps = ctx && ctx\.extensionPrompts/, '应读取酒馆 extensionPrompts');
+assert.match(v329, /promptForGen = String\(prompt\) \+ _plug\.text/, '插件注入应拼到本轮 user 消息末尾');
+assert.match(v329, /user_input: promptForGen/, '流式/直连 generate 应使用接入插件后的提示词');
+assert.match(v329, /content: promptForGen/, 'generateRaw 应使用接入插件后的提示词');
+assert.match(v329, /const CW_GEN_ROUTE_KEY = 'szxq_gen_route';/, '应有生成通道选择（直连/酒馆原生管线）');
+assert.match(v329, /if \(_nativeFirst\) \{/, '原生管线模式应优先走 generateQuietPrompt');
+assert.match(v329, /if \(\/\\u005Eszxq_\/i|if \(\/\^szxq_\/i/, '写卡器自身注入键不得回流');
+assert.match(v329, /const _sendGenBoxHtml = |function _sendGenBoxHtml\(/, '发送内容面板应有生成设置块');
+assert.match(v329, /_sendGenBoxHtml\(\) \+/, '生成设置块应渲染进发送面板');
+assert.match(v329, /id="cwOutTokensSel"/, '应有单次输出上限下拉');
+assert.match(v329, /id="cwPlugBridgeBtn"/, '应有插件注入开关');
+// ③ 截断要明示 + 变量标签块也要判截断
+assert.match(v329, /window\.__cwLastTruncation = \{/, '截断应记录到全局诊断对象');
+assert.match(v329, /📏【长度上限】当前单次输出上限/, '截断应给用户明示上限并给建议');
+assert.ok(v329.includes("['<UpdateVariable', '</UpdateVariable>']"), '未闭合的 <UpdateVariable> 也应判截断');
+assert.match(v329, /trunc\.closeTag/, '标签类兜底应补配对闭合标签');
+assert.match(v329, /const v = _cwLsRead\(CW_PLUGIN_BRIDGE_KEY, '1'\)/, '插件注入默认开启（否则用户永远看不到插件）');
+// ===== 3.1.1：上限阶梯 / 学到的模型上限 / raw 优先 / 禁止多通道级联 =====
+assert.match(v329, /const CW_MODEL_CAP_KEY = 'szxq_model_out_cap';/, '应记录模型实测输出上限');
+assert.match(v329, /function _cwCapLadder\(lim\)/, '应有上限阶梯');
+assert.match(v329, /function _cwLearnCap\(n, rejected\)/, '成功档位应可记忆（且必须带被拒证据）');
+assert.match(v329, /let _ladder = _cwBuildLadder\(_seed\);/, 'callAI 主通道应走上限阶梯');
+assert.match(v329, /if \(_cwIsTokenLimitError\(_capErr\) && _i < _ladder\.length - 1\)/, '上限错误只在同一通道内降档，不换通道');
+assert.match(v329, /const _apiLevelFail = /, '应识别 API 层失败并禁止多通道级联');
+assert.match(v329, /if \(!_apiLevelFail\) \{/, 'API 层失败时跳过中间通道级联');
+assert.match(v329, /const _preferRaw = /, '应支持确认被压上限后优先 raw 通道');
+assert.match(v329, /const CW_PREFER_RAW_KEY = 'szxq_prefer_raw';/, 'raw 优先偏好需持久化');
+assert.match(v329, /info\.providerCap = Math\.round/, '续写时应识别服务端固定长度砍断');
+assert.match(v329, /📏【服务端砍断】/, '服务端砍断应给用户明示');
+{
+  // 行为断言：_cwBuildGenParams 在三种偏好下生成的对象（切出纯函数 + 打桩依赖后实际执行）
+  const fn = new Function(
+    'TAVERN_GENERATION_PARAMS', '_cwLsRead', '_cwPresetMaxTokens', 'CW_OUTPUT_AUTO_FLOOR', 'CW_OUTPUT_TOKENS_KEY',
+    'CW_MODEL_CAP_KEY', 'CW_CAP_LADDER_MIN',
+    slice('function _cwOutputTokenPref(', 'function _cwIsTokenLimitError(') + '\nreturn { _cwOutputTokenPref, _cwOutputTokenLimit, _cwBuildGenParams, _cwEffectiveMaxTokens, _cwCapLadder };'
+  );
+  // _cwLsRead 打桩：上限偏好键返回 pref，模型上限键返回 learned
+  const lsRead = (pref, learned) => (key, dft) => key === 'szxq_output_tokens' ? pref : (key === 'szxq_model_out_cap' ? String(learned || '') : dft);
+  const mk = (pref, preset, learned) => fn({ temperature: 1, top_p: 0.9 }, lsRead(pref, learned), () => preset, 8192, 'szxq_output_tokens', 'szxq_model_out_cap', 2048);
+  const follow = mk('follow', 4096);
+  assert.equal(follow._cwOutputTokenLimit(), 0, 'follow 模式不应覆盖');
+  assert.equal(follow._cwEffectiveMaxTokens(), 4096, 'follow 模式生效值应为酒馆预设');
+  assert.ok(!follow._cwBuildGenParams().custom_api, 'follow 模式不应传 custom_api');
+  const auto = mk('auto', 4096);
+  assert.equal(auto._cwOutputTokenLimit(), 8192, '★v313 auto 在预设偏小时必须抬到地板 8192（否则被预设的 4092/4096 钉死）');
+  assert.equal(auto._cwBuildGenParams().custom_api.max_tokens, 8192, 'auto 抬升时应把 8192 写进 custom_api');
+  assert.equal(auto._cwEffectiveMaxTokens(), 8192, '面板生效值必须与实际请求一致');
+  const autoBig = mk('auto', 8192);
+  assert.equal(autoBig._cwOutputTokenLimit(), 0, '预设已 ≥ 地板时 auto 仍真跟随预设（不覆盖）');
+  assert.ok(!autoBig._cwBuildGenParams().custom_api, '预设够大时不应传 custom_api');
+  const big = mk('16384', 4096);
+  assert.equal(big._cwBuildGenParams().custom_api.max_tokens, 16384, '手动档应按所选值透传');
+  assert.ok(!big._cwBuildGenParams({ noCap: true }).custom_api, 'noCap 时不应覆盖（避免超模型能力反复失败）');
+  assert.equal(auto._cwBuildGenParams().temperature, 1, '采样参数应保留');
+  // ★v3.1.3 行为断言：learned 只在"撞过一档"后才生成，且高于它时按其收敛
+  const learnedAuto = mk('auto', 300, JSON.stringify({ cap: 4096, rejected: 8192, at: Date.now() }));
+  assert.equal(learnedAuto._cwOutputTokenLimit(), 4096, '预设 300 要抬到地板，但已知实测 4096 更低 → 按 4096');
+  assert.equal(learnedAuto._cwEffectiveMaxTokens(), 4096, 'auto 生效值应… 与 learned 对齐');
+  const manualBigger = mk('16384', 300, JSON.stringify({ cap: 4096, rejected: 8192, at: Date.now() }));
+  assert.equal(manualBigger._cwOutputTokenLimit(), 16384, '手动档不受学到的上限限制（用户显式选择优先）');
+  assert.equal(JSON.stringify(mk('auto', 300)._cwCapLadder(16384)), JSON.stringify([16384, 8192, 4096, 2048, 0]), '阶梯应逐级折半并以 0（跟随预设）收尾');
+  assert.equal(JSON.stringify(mk('auto', 300)._cwCapLadder(0)), JSON.stringify([0]), '无上限时阶梯只有 0');
+}
+
+// ===== 3.1.2：默认跟随预设（对齐 329.59 实机行为）+ 流式补阶梯 =====
+assert.match(v329, /if \(pref === 'follow'\) return 0;/, 'follow（旧值）仍应等价于不覆盖酒馆预设上限');
+assert.match(v329, /async function _cwGenerateWithLadder\(/, '应抽出共用的上限阶梯执行器');
+assert.match(v329, /const _r = await _cwGenerateWithLadder\(promptForGen, genParams, _cwReqDiag/, 'callAI 主通道应复用共用阶梯');
+assert.match(v329, /generate\(stream→ladder\)/, '流式撞上限应在同通道降档重试，不落 callAI 整条回退链');
+assert.match(v329, /自动（不低于 8192）/, '面板 auto 文案应说明不会被预设的小值锁死');
+assert.match(v329, /仅作背景参考/, '注入桥文案应降级为参考信息（不得抢输出协议优先级）');
+assert.match(v329, /一律以输出协议为准/, '注入桥应明确冲突时以写卡器协议为准');
+assert.match(v329, /rows\.sort\(function\(a, b\) \{ return a\.score - b\.score; \}\);/, '注入应按贴近度（depth）排序，近的在前');
+assert.ok(v329.includes(`_sgOn('macros') && /(\\{\\{|宏|getvar`), '宏规范应恢复提及门控（不再无条件注入）');
+assert.match(v329, /const _ctxN = _cwGenCtx\(\);/, '原生管线应经 ST 上下文取 generateQuietPrompt');
+assert.match(v329, /_cwBuildGenParams\(\{ limit: _cwOutputTokenLimit\(\), noCap: false \}\)/, '图片视觉通道也应走统一上限策略');
+assert.ok(v329.includes('capReq: _streamCap'), '流式诊断应记录实际请求上限（capReq），与阶梯分支字段对齐');
+assert.ok(v329.includes('_lrq.ok = true'), '流式成功应把 ok 写进 __cwLastReq，不再是 ok:null');
+assert.ok(!/if \(_cand > 0\) _cwLearnCap\(_cand\); else _cwLearnCap/.test(v329), '跟随预设成功不得写入 learned（否则 raw 兜底会被砍到预设值）');
+{
+  // ★v312 行为断言：共用阶梯真实执行——第一枪 8192 撞上限，第二枪 4096 成功，并记住上限
+  const body = slice('function _cwLsRead(', 'function _cwGenCapDiag(') + '\n' +
+    slice('async function _cwGenerateWithLadder(', 'async function callAI(');
+  assert.ok(body.includes('async function _cwGenerateWithLadder'), '切片应包含共用阶梯函数');
+  const runLadder = (stubGen, store, preset) => {
+    const ls = {
+      getItem: (k) => (Object.prototype.hasOwnProperty.call(store, k) ? String(store[k]) : null),
+      setItem: (k, v) => { store[k] = String(v); },
+    };
+    const fn = new Function(
+      'TAVERN_GENERATION_PARAMS', 'CW_OUTPUT_AUTO_FLOOR', 'CW_OUTPUT_TOKENS_KEY', 'CW_MODEL_CAP_KEY', 'CW_CAP_LADDER_MIN',
+      'CW_TOKEN_LIMIT_ERR_RE', 'CW_PREFER_RAW_KEY', 'withTimeout', 'CALLAI_TIMEOUT_MS', 'generate',
+      'cwExtractAIText', 'cwExtractAIReasoning', 'logWarn', '_cancelCurrentGeneration', 'window', 'localStorage', '_tavern',
+      body + '\nreturn { _cwGenerateWithLadder, _cwCapLadder, _cwBuildGenParams, _cwBuildLadder, _cwStreamFirstLimit, _cwLearnedCap };'
+    );
+    return fn(
+      { temperature: 1, top_p: 0.9 }, 8192, 'szxq_output_tokens', 'szxq_model_out_cap', 2048,
+      /max_tokens|maximum context length|too large|超过|超出/i, 'szxq_prefer_raw',
+      (p) => p, 300000, stubGen,
+      (r) => (typeof r === 'string' ? r : (r && (r.content || r.text)) || ''),
+      () => '', () => {}, () => {}, { __cwAbortRequested: false }, ls,
+      () => ({ getContext: () => ({ chatCompletionSettings: { openai_max_tokens: typeof preset === 'number' ? preset : 300 } }) }),
+    );
+  };
+  const storeA = {};
+  const callsA = [];
+  const apiA = runLadder(async (args) => {
+    callsA.push(args.custom_api ? args.custom_api.max_tokens : 0);
+    if (callsA.length === 1) throw new Error('max_tokens is too large for this model');
+    return 'OK-TEXT';
+  }, storeA);
+  const diagA = { at: Date.now(), channel: '', attempts: 0, capReq: 0, capUsed: 0 };
+  let got = null;
+  let thrown = null;
+  // 手动档 8192：阶梯 8192 → 4096 → 2048 → 0
+  await apiA._cwGenerateWithLadder('P', apiA._cwBuildGenParams({ limit: 8192 }), diagA, 'gid', (ms) => ms)
+    .then((r) => { got = r; })
+    .catch((e) => { thrown = e; });
+  assert.equal(thrown, null, '降到 4096 成功后不应抛错');
+  assert.deepEqual(callsA, [8192, 4096], '应只打两次：8192 失败后同通道降到 4096');
+  assert.equal(got.text, 'OK-TEXT', '应返回成功档的文本');
+  assert.equal(got.attempts, 2, '尝试次数应为 2');
+  assert.equal(diagA.capRejected, 8192, '应记录被拒的上限');
+  assert.equal(diagA.ok, true, '成功应标记 ok');
+  const _capA = JSON.parse(storeA['szxq_model_out_cap']);
+  assert.equal(_capA.cap, 4096, '应记住真正吃得住的上限 4096');
+  assert.equal(_capA.rejected, 8192, '★v314 必须同时记下"被拒的证据值"，否则这格数据下次不采信');
+
+  const storeB = {};
+  const callsB = [];
+  const apiB = runLadder(async (args) => {
+    callsB.push(args.custom_api ? args.custom_api.max_tokens : 0);
+    throw new Error('HTTP 401 Unauthorized');
+  }, storeB);
+  let thrownB = null;
+  await apiB._cwGenerateWithLadder('P', apiB._cwBuildGenParams({ limit: 8192 }), {}, 'gid2', (ms) => ms)
+    .catch((e) => { thrownB = e; });
+  assert.ok(thrownB, '非上限类错误必须抛出');
+  assert.deepEqual(callsB, [8192], '非上限类错误不得降档重试（否则又是一轮白花钱的请求）');
+
+  // 默认（跟随预设）：不写 custom_api，只打一枪，cap=0
+  const storeC = {};
+  const callsC = [];
+  const apiC = runLadder(async (args) => {
+    callsC.push(args.custom_api ? args.custom_api.max_tokens : 0);
+    return 'OK';
+  }, storeC);
+  const rC = await apiC._cwGenerateWithLadder('P', apiC._cwBuildGenParams({ limit: 0 }), {}, 'gid3', (ms) => ms);
+  assert.deepEqual(callsC, [0], '跟随预设时只应发一次请求，且不带 custom_api');
+  assert.equal(rC.text, 'OK');
+  assert.equal(storeC['szxq_model_out_cap'], undefined, '跟随预设成功不得写 learned（否则 raw 兜底会被预设小值砍断）');
+
+  // ★ 预设本身超模型能力（预设 8192、模型只吃 4096）：0 档被拒 → 用预设值继续降档
+  const storeD = {};
+  const callsD = [];
+  const apiD = runLadder(async (args) => {
+    const cap = args.custom_api ? args.custom_api.max_tokens : 0;
+    callsD.push(cap);
+    // 0 档 = 跟随预设（预设 8192 本身超模型能力）→ 也拒；8192 拒；4096 可行
+    if (cap === 0 || cap > 4096) throw new Error('max_tokens too large');
+    return 'OK-4096';
+  }, storeD, 8192);
+  const rD = await apiD._cwGenerateWithLadder('P', apiD._cwBuildGenParams({ limit: 0 }), {}, 'gid4', (ms) => ms);
+  assert.deepEqual(callsD, [0, 4096], '0 档被拒后应直接降到 4096：显式写预设值 = 0 档物理同值，不再重复一枪');
+  assert.equal(rD.text, 'OK-4096');
+  assert.equal(JSON.parse(storeD['szxq_model_out_cap']).cap, 4096, '降档成功后应记住 4096');
+
+  // ★v312.1-a 流式撞上限后进阶梯（startIdx=1）：物理同值的档位（0 档 = 预设值 8192）必须跳过
+  const storeE = {};
+  const callsE = [];
+  const apiE = runLadder(async (args) => {
+    const cap = args.custom_api ? args.custom_api.max_tokens : 0;
+    callsE.push(cap);
+    if (cap === 0 || cap > 4096) throw new Error('max_tokens too large');
+    return 'OK-STREAM-SKIP';
+  }, storeE, 8192);
+  const diagE = {};
+  const rE = await apiE._cwGenerateWithLadder('P', apiE._cwBuildGenParams({ limit: 0 }), diagE, 'gid5', (ms) => ms, 'generate(stream→ladder)', 1);
+  assert.deepEqual(callsE, [4096], '流式失败后进阶梯应跳过与失败值物理同值的 0 档，第一枪就是 4096');
+  assert.equal(rE.text, 'OK-STREAM-SKIP');
+  assert.equal(rE.attempts, 1, 'attempts 只统计本阶梯实际发出的请求数');
+  assert.equal(diagE.capReq, 4096, 'capReq 应记录实际第一枪的上限');
+
+  // ★v312.1-e 所有档位都被跳过（预设太小，没有更低的档）→ 不重试，直接抛原始上限错误
+  const storeK = {};
+  const callsK = [];
+  const apiK = runLadder(async (args) => {
+    callsK.push(args.custom_api ? args.custom_api.max_tokens : 0);
+    throw new Error('max_tokens too large, limit 300');
+  }, storeK, 300);
+  let thrownK = null;
+  const diagK = {};
+  await apiK._cwGenerateWithLadder('P', apiK._cwBuildGenParams({ limit: 0 }), diagK, 'gid8', (ms) => ms, 'generate(stream→ladder)', 1, new Error('max_tokens too large, limit 300'))
+    .then(() => {}).catch((e) => { thrownK = e; });
+  assert.deepEqual(callsK, [], '预设只有一档且已失败时不得再发等价请求');
+  assert.equal(String(thrownK && thrownK.message), 'max_tokens too large, limit 300', '应把原始上限错误抛回上层');
+  assert.equal(diagK.channel, 'generate(stream)', '一枪都没进阶梯时诊断不得记成 ladder');
+  assert.equal(diagK.skippedAll, true, '应标记全部档位被跳过');
+
+  // ★v312.1-b 预设远超模型能力且已学到实测上限：直接从 learned 起，不再每次从预设顶格重撞
+  const storeF = { szxq_model_out_cap: JSON.stringify({ cap: 4096, rejected: 8192, at: Date.now() }) };
+  const callsF = [];
+  const apiF = runLadder(async (args) => {
+    callsF.push(args.custom_api ? args.custom_api.max_tokens : 0);
+    return 'OK-LEARNED';
+  }, storeF, 64000);
+  const rF = await apiF._cwGenerateWithLadder('P', apiF._cwBuildGenParams({ limit: 0 }), {}, 'gid6', (ms) => ms);
+  assert.deepEqual(callsF, [4096], '预设 64000 但实测上限 4096 时，应一枪打到 4096，不再撞 0 档/64000/32000…');
+  assert.equal(rF.text, 'OK-LEARNED');
+
+  // ★v312.1-c 用户把预设调回 ≤learned（说明预设本身已能用）→ 回到「真跟随预设」的 0 档
+  const storeG = { szxq_model_out_cap: JSON.stringify({ cap: 4096, rejected: 8192, at: Date.now() }) };
+  const callsG = [];
+  const apiG = runLadder(async (args) => {
+    callsG.push(args.custom_api ? args.custom_api.max_tokens : 0);
+    return 'OK-PRESET';
+  }, storeG, 2048);
+  await apiG._cwGenerateWithLadder('P', apiG._cwBuildGenParams({ limit: 0 }), {}, 'gid7', (ms) => ms);
+  assert.deepEqual(callsG, [0], '预设 ≤ learned 时应回到不覆盖（0 档），不被 learned 顶替');
+
+  // ★v312.1-d 流式首枪上限：预设过大且已学到实测值 → 首枪就用 learned；否则 0（真跟随预设）
+  const apiH = runLadder(async () => 'X', { szxq_model_out_cap: JSON.stringify({ cap: 4096, rejected: 8192, at: Date.now() }) }, 64000);
+  assert.equal(apiH._cwStreamFirstLimit(), 4096, '预设 64000 > learned 4096 时，流式首枪应用 learned');
+  const apiI = runLadder(async () => 'X', { szxq_model_out_cap: JSON.stringify({ cap: 4096, rejected: 8192, at: Date.now() }) }, 2048);
+  assert.equal(apiI._cwStreamFirstLimit(), 4096, '★v313 预设 2048 偏小，先抬地板再被实测 4096 收敛');
+  const apiJ = runLadder(async () => 'X', {}, 300);
+  assert.equal(apiJ._cwStreamFirstLimit(), 8192, '★v313 预设 300 时首枪必须是地板 8192，不再照抄 300');
+
+  // ★v313 真机场景复现：预设 4092（用户实况"只能输出 4092"）+ auto → 首枪必须抬到 8192
+  const storeM = { szxq_output_tokens: 'auto' };
+  const callsM = [];
+  const apiM = runLadder(async (args) => {
+    const cap = args.custom_api ? args.custom_api.max_tokens : 0;
+    callsM.push(cap);
+    if (cap > 4092) throw new Error('max_tokens is too large, limit 4092');
+    return 'OK-LONG';
+  }, storeM, 4092);
+  const gpM = apiM._cwBuildGenParams();
+  assert.equal(gpM.custom_api.max_tokens, 8192, '预设 4092 时 auto 首枪应主动写 8192（不再被 4092 锁死）');
+  const rM = await apiM._cwGenerateWithLadder('P', gpM, {}, 'gid9', (ms) => ms);
+  assert.deepEqual(callsM, [8192, 4096, 2048], '撞顶后应逐档折半，直到模型吃得下');
+  assert.equal(rM.text, 'OK-LONG');
+  assert.equal(JSON.parse(storeM['szxq_model_out_cap']).cap, 2048, '★v313 只有"撞过一档后降档成功"才算实测上限');
+
+
+  // ★v314 回归：localStorage 里遗留的裸数字（旧 bug 把预设值写成实测上限，用户预设 30000 却被钉在 4092）
+  //   必须被当成"无证据"直接作废，而不是继续把上限压在 4092。
+  const storeP = { szxq_model_out_cap: '4092' };
+  const callsP = [];
+  const apiP = runLadder(async (args) => {
+    callsP.push(args.custom_api ? args.custom_api.max_tokens : 0);
+    return 'OK-30000';
+  }, storeP, 30000);
+  assert.equal(apiP._cwLearnedCap(), 0, '旧格式裸数字必须作废（无被拒证据）');
+  assert.equal(storeP['szxq_model_out_cap'], '', '旧格式应被清掉，不留残值');
+  assert.equal(apiP._cwStreamFirstLimit(), 0, '预设 30000 且无实测上限时，auto 应真跟随预设（不再被 4092 钉住）');
+  // ★v313 阶梯物理值去重：预设 4096 时 0 档（=4096）与 4096 显式档等价，不得连开两枪
+  const apiN = runLadder(async () => 'X', {}, 4096);
+  assert.deepEqual(apiN._cwBuildLadder(8192), [8192, 4096, 2048], '0 档与预设同值的档位应被去重（避免等价请求）');
+}
+
+
+// ===== 3.1.5：请求抓包 + 按 finish_reason 判定截断 =====
+assert.match(v329, /window\.fetch = function\(input, init\)/, '应旁听真实请求（只读，不改请求体）');
+assert.match(v329, /window\.__cwWireLast = rec;/, '应记录最近一次真实请求');
+assert.ok(v329.includes('finish_reason'), '应解析响应里的 finish_reason');
+assert.match(v329, /function _cwWireTruncated\(maxAgeMs\)/, '应把 finish_reason=length 当成截断信号');
+assert.match(v329, /detectTruncation\(cur\) \|\| \(_wireCut/, '截断判定应是"语法判据 ∪ finish_reason"');
+assert.ok(v329.includes("trunc.type === 'wire') break;"), '纯长度截断不得补闭合符（交给续写）');
+
 console.log('v329 移植结构检查通过');
