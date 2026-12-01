@@ -204,7 +204,8 @@ assert.match(v329, /const CW_PREFER_RAW_KEY = 'szxq_prefer_raw';/, 'raw 优先�
   assert.ok(v329.includes("if (_v < _floor) { body[k] = _floor; floored = _floor; }"), '只加不减：低于保底必须抬到保底');
   assert.ok(v329.includes("else if (_learned > 0 && _v > _learned)"), '有实测上限时必须收敛到实测值');
   assert.ok(v329.includes("const CW_OUTPUT_TOKENS_KEY = 'szxq_output_tokens'"), '上限键必须存在');
-  assert.match(v329, /_cwLsRead\(CW_OUTPUT_TOKENS_KEY, 'parity'\)/, '默认档位必须是 parity（对齐 329.59）');
+  assert.match(v329, /_cwLsRead\(CW_OUTPUT_TOKENS_KEY, 'follow'\)/, '默认档位必须是 follow（与 329.59 一致：完全不改请求）');
+  assert.ok(v329.includes("if (pref === 'follow') return 0;"), '跟随预设档位必须不写 custom_api');
 }
 assert.ok(v329.includes("const CW_SINGLE_SHOT_KEY = 'szxq_single_shot'"), '应新增一次完成开关的存储键');
   assert.match(v329, /function _cwSingleShot\(\) \{\s*return String\(_cwLsRead\(CW_SINGLE_SHOT_KEY, '1'\)\) !== '0';/, '一次完成默认必须为开');
