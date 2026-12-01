@@ -35,6 +35,8 @@
       if (window.__cwWireTapInstalled) return;
       if (typeof window.fetch !== 'function') return;
       window.__cwWireTapInstalled = true;
+      // 默认档位就是 parity（对齐 329.59），抓包层先按它工作；面板/生成时会再同步一次
+      if (window.__cwTokMode === undefined || window.__cwTokMode === null) window.__cwTokMode = 'parity';
       const _of = window.fetch.bind(window);
       window.fetch = function(input, init) {
         let url = '';
@@ -43,9 +45,40 @@
         if (/\/api\/backends\/chat-completions\/generate/.test(url)) {
           try { body = JSON.parse(String((init && init.body) || '')); } catch (_jErr) {}
         }
+        // ★v319「对齐 329.59」模式：把 max_tokens 抬到保底（32768 / 4h·4c·4n 65536），
+        //   只加不减；若该渠道已因 400 暴露过真实上限，则收敛到实测值（与 329.59 的 lkTokFloor/lkClampTok 一致）。
+        let stripped = false;
+        let floored = null;
+        if (body && (window.__cwTokMode === 'parity' || window.__cwTokMode === undefined || window.__cwTokMode === null)) {
+          try {
+            const _m = String(body.model || '').toLowerCase();
+            let _floor = (/gemini-4-(hydrogen|carbon|neon)/.test(_m) || /(^|[^a-z])(4h|4c|4n)([^a-z]|$)/.test(_m)) ? 65536 : 32768;
+            let _learned = 0;
+            try {
+              const _raw = String(localStorage.getItem('szxq_model_out_cap') || '');
+              if (_raw && _raw.charAt(0) === '{') {
+                const _o = JSON.parse(_raw);
+                const _c = Number(_o && _o.cap);
+                if (isFinite(_c) && _c > 0) _learned = _c;
+              }
+            } catch (_lcErr) {}
+            if (_learned > 0 && _learned < _floor) _floor = _learned;
+            ['max_tokens', 'max_completion_tokens'].forEach(function(k) {
+              const _v = body[k];
+              if (typeof _v === 'number' && isFinite(_v)) {
+                if (_v < _floor) { body[k] = _floor; floored = _floor; }
+                else if (_learned > 0 && _v > _learned) { body[k] = _learned; floored = _learned; }
+              }
+            });
+            if (body.generationConfig && typeof body.generationConfig.maxOutputTokens === 'number' && body.generationConfig.maxOutputTokens < _floor) {
+              body.generationConfig.maxOutputTokens = _floor;
+              floored = _floor;
+            }
+            if (floored !== null && init && typeof init === 'object') init = Object.assign({}, init, { body: JSON.stringify(body) });
+          } catch (_pErr) { floored = null; }
+        }
         // ★v317「不设上限」模式：把 max_tokens / max_completion_tokens 从请求体里删掉，
         //   让服务端按自己的默认（通常=模型最大输出）来，客户端一个字都不设。
-        let stripped = false;
         if (body && window.__cwStripMaxTokens && (body.max_tokens !== undefined || body.max_completion_tokens !== undefined)) {
           try {
             delete body.max_tokens;
@@ -56,6 +89,7 @@
         }
         const rec = body ? _cwWireRec(url, body) : null;
         if (rec && stripped) { try { rec.stripped = true; } catch (_rsErr) {} }
+        if (rec && floored !== null) { try { rec.floored = floored; } catch (_rfErr) {} }
         const p = _of(input, init);
         if (rec && p && typeof p.then === 'function') {
           p.then(function(res) {
@@ -8986,7 +9020,7 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
   // 修法：把上限塞进 custom_api（酒馆助手 wG() 唯一会读 max_tokens 的地方，
   //   且不写 apiurl/key 时「用当前 ST 源 + 只覆盖参数」，不影响用户 API 配置）。
   // ============================================================================
-  const CW_OUTPUT_TOKENS_KEY = 'szxq_output_tokens';   // 'inf'(默认，不设上限) | 'auto' | 'follow' | '8192' | '16384' | '32768' | '64000'
+  const CW_OUTPUT_TOKENS_KEY = 'szxq_output_tokens';   // 'parity'(默认，对齐 329.59 保底 32768/65536) | 'inf' | 'auto' | 'follow' | '8192' | 数字
   const CW_PLUGIN_BRIDGE_KEY = 'szxq_plugin_bridge';   // '1'(默认开) | '0'
   const CW_GEN_ROUTE_KEY = 'szxq_gen_route';           // 'direct'(默认，写卡器自拼提示词) | 'native'(走 ST Generate 管线)
   const CW_OUTPUT_AUTO_FLOOR = 8192;                   // 仅作 UI「预设偏低」提示阈值（v312 起不再用于抬升上限）
@@ -9038,14 +9072,16 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
     return String(_cwLsRead(CW_SINGLE_SHOT_KEY, '1')) !== '0';
   }
   function _cwOutputTokenPref() {
-    const v = _cwLsRead(CW_OUTPUT_TOKENS_KEY, 'inf');
-    // ★v317：'inf' = 不设上限（默认）。插件不写 max_tokens，并且把酒馆自己塞进请求体的
-    //   max_tokens/max_completion_tokens 也一并删掉，完全交给服务端默认（通常=模型最大输出）。
-    if (v === 'inf' || v === 'auto' || v === 'follow') {
-      try { window.__cwStripMaxTokens = (v === 'inf'); } catch (_imErr) {}
+    const v = _cwLsRead(CW_OUTPUT_TOKENS_KEY, 'parity');
+    // ★v319 'parity' = 对齐 329.59（默认）：抓包层把 max_tokens 抬到 32768（4h/4c/4n 为 65536），
+    //   实测上限更低时收敛到实测值。这才是 329.59 能"一次写完"的机械原因。
+    // ★v317 'inf' = 不设上限：直接把字段从请求体删掉，交给服务端默认。
+    if (v === 'parity' || v === 'inf' || v === 'auto' || v === 'follow') {
+      try { window.__cwTokMode = v; } catch (_imErr) {}
+      try { window.__cwStripMaxTokens = (v === 'inf'); } catch (_im2Err0) {}
       return v;
     }
-    try { window.__cwStripMaxTokens = false; } catch (_im2Err) {}
+    try { window.__cwStripMaxTokens = false; window.__cwTokMode = v; } catch (_im2Err) {}
     const n = Number(v);
     return (isFinite(n) && n > 0) ? String(n) : 'inf';
   }
@@ -9057,7 +9093,7 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
     //   329.59 把 max_tokens 平铺在 generate() 顶层，被酒馆助手 oK() 白名单丢弃，
     //   于是"上限=预设"，从不报超限；插件版 3.1.0 主动要求 8192 反而第一枪就撞墙。
     //   现在默认回到"跟随"：要更大必须由用户显式选档（手动档位不受 learned 限制，显式优先）。
-    if (pref === 'inf') return 0;      // ★v317 不设上限：不覆盖；真正"无上限"由抓包层删字段实现
+    if (pref === 'parity' || pref === 'inf') return 0;  // 抓包层负责（抬保底 / 删字段），不写 custom_api
     if (pref === 'follow') return 0;   // 旧值=纯跟随（不覆盖），保留兼容解析
     if (pref !== 'auto') return Number(pref) || 0;
     // ★v313 auto 不再是"傻跟随预设"：
@@ -9126,7 +9162,10 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
   function _cwBuildLadder(seed) {
     const _seed = (typeof seed === 'number' && seed > 0) ? Math.floor(seed) : 0;
     // ★v317 不设上限模式（无显式档位时）：绝不降档（降档=自己又给上限），只发一枪。
-    try { if (_seed <= 0 && _cwOutputTokenPref() === 'inf') return [0]; } catch (_inLErr) {}
+    try {
+      const _pm = _cwOutputTokenPref();
+      if (_seed <= 0 && (_pm === 'parity' || _pm === 'inf')) return [0];
+    } catch (_inLErr) {}
     if (_seed > 0) return _cwDedupeLadder(_cwCapLadder(_seed));
     const _preset0 = _cwPresetMaxTokens();
     const _lc0 = _cwLearnedCap();
@@ -17443,7 +17482,8 @@ function _sendPanelStyle() {
 // ★v310 生成设置块：单次输出上限 + 插件注入桥（两处都在"发送内容"面板顶部，改了立即生效）
 function _sendGenBoxHtml() {
   const opts = [
-    ['inf', '不设上限（默认，请求不带 max_tokens）'],
+    ['parity', '对齐 329.59（默认，保底 32768/65536）'],
+    ['inf', '不设上限（请求里删掉 max_tokens）'],
     ['auto', '自动（不低于 8192）'],
     ['8192', '8192（手动）'],
     ['16384', '16384（手动）'],
@@ -17510,7 +17550,9 @@ function _sendRefreshGenBox() {
       let s = '实际生效：' + (diag.effective ? diag.effective : '未知') + ' tokens（酒馆预设 ' + presetTxt + '）';
       // ★v312：默认"跟随预设"——上限就是酒馆的响应长度，想写更长内容去酒馆里调，
       //   不必也不该在这里硬塞一个大值（那正是 3.1.0 每次先撞墙的原因）。
-      if (diag.pref === 'inf') {
+      if (diag.pref === 'parity') {
+        s = '对齐 329.59：请求里的 max_tokens 会被抬到保底 32768（4h/4c/4n 类模型 65536），只加不减；若这个渠道被 400 证明过真实上限更低，自动收敛到实测值。酒馆预设 ' + presetTxt + ' 仅供参考。';
+      } else if (diag.pref === 'inf') {
         s = '不设上限：插件不写上限，并把请求体里的 max_tokens 删掉，完全交给服务端默认（通常=模型最大输出）；不降档、不按实测值收敛。酒馆预设 ' + presetTxt + ' 仅供参考。';
       } else if (diag.pref === 'auto' || diag.pref === 'follow') {
         if (diag.pref === 'follow') {
@@ -17545,6 +17587,7 @@ function _sendRefreshGenBox() {
           const cut = rec.finish === 'length';
           wireHint.textContent = '上次请求 ' + _hhmm + '：' +
             (rec.stripped ? 'max_tokens 已删（不设上限）' : 'max_tokens=' + (rec.maxTokens === null ? '未传' : rec.maxTokens)) +
+            (rec.floored ? '（已抬到保底 ' + rec.floored + '）' : '') +
             (rec.maxCompletion !== null ? ' / max_completion_tokens=' + rec.maxCompletion : '') +
             ' ｜ ' + (rec.stream ? '流式' : '非流式') +
             ' ｜ 结束原因 ' + (rec.finish || '未知') + (cut ? '（被截断）' : '') +

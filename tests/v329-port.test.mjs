@@ -198,7 +198,15 @@ assert.match(v329, /const _preferRaw = /, '应支持确认被压上限后优先 
 assert.match(v329, /const CW_PREFER_RAW_KEY = 'szxq_prefer_raw';/, 'raw 优先偏好需持久化');
 // ★v318 一次完成（329.59 兼容）：默认开，禁用 plan 采纳 / 逐步循环 / 自动修正轮
 {
-  assert.ok(v329.includes("const CW_SINGLE_SHOT_KEY = 'szxq_single_shot'"), '应新增一次完成开关的存储键');
+  // ★v319 默认对齐 329.59：请求层把 max_tokens 抬到保底 32768（4h/4c/4n 65536）
+{
+  assert.ok(v329.includes('? 65536 : 32768'), '保底必须与 329.59 一致：4h/4c/4n 65536，其余 32768');
+  assert.ok(v329.includes("if (_v < _floor) { body[k] = _floor; floored = _floor; }"), '只加不减：低于保底必须抬到保底');
+  assert.ok(v329.includes("else if (_learned > 0 && _v > _learned)"), '有实测上限时必须收敛到实测值');
+  assert.ok(v329.includes("const CW_OUTPUT_TOKENS_KEY = 'szxq_output_tokens'"), '上限键必须存在');
+  assert.match(v329, /_cwLsRead\(CW_OUTPUT_TOKENS_KEY, 'parity'\)/, '默认档位必须是 parity（对齐 329.59）');
+}
+assert.ok(v329.includes("const CW_SINGLE_SHOT_KEY = 'szxq_single_shot'"), '应新增一次完成开关的存储键');
   assert.match(v329, /function _cwSingleShot\(\) \{\s*return String\(_cwLsRead\(CW_SINGLE_SHOT_KEY, '1'\)\) !== '0';/, '一次完成默认必须为开');
   assert.ok(v329.includes('【单次完成模式·最高优先级，覆盖以上所有分步与计划规则】'), '提示词必须注入一次完成覆盖段');
   assert.ok(v329.includes("if (_cwSingleShot() && _newPlan)"), '一次完成模式必须忽略 agent_plan、不启动逐步循环');
