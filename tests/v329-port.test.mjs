@@ -322,7 +322,7 @@ assert.ok(!/if \(_cand > 0\) _cwLearnCap\(_cand\); else _cwLearnCap/.test(v329),
   assert.equal(storeC['szxq_model_out_cap'], undefined, '跟随预设成功不得写 learned（否则 raw 兜底会被预设小值砍断）');
 
   // ★ 预设本身超模型能力（预设 8192、模型只吃 4096）：0 档被拒 → 用预设值继续降档
-  const storeD = {};
+  const storeD = { szxq_output_tokens: 'auto' };
   const callsD = [];
   const apiD = runLadder(async (args) => {
     const cap = args.custom_api ? args.custom_api.max_tokens : 0;
@@ -337,7 +337,7 @@ assert.ok(!/if \(_cand > 0\) _cwLearnCap\(_cand\); else _cwLearnCap/.test(v329),
   assert.equal(JSON.parse(storeD['szxq_model_out_cap']).cap, 4096, '降档成功后应记住 4096');
 
   // ★v312.1-a 流式撞上限后进阶梯（startIdx=1）：物理同值的档位（0 档 = 预设值 8192）必须跳过
-  const storeE = {};
+  const storeE = { szxq_output_tokens: 'auto' };
   const callsE = [];
   const apiE = runLadder(async (args) => {
     const cap = args.custom_api ? args.custom_api.max_tokens : 0;
@@ -369,7 +369,7 @@ assert.ok(!/if \(_cand > 0\) _cwLearnCap\(_cand\); else _cwLearnCap/.test(v329),
   assert.equal(diagK.skippedAll, true, '应标记全部档位被跳过');
 
   // ★v312.1-b 预设远超模型能力且已学到实测上限：直接从 learned 起，不再每次从预设顶格重撞
-  const storeF = { szxq_model_out_cap: JSON.stringify({ cap: 4096, rejected: 8192, at: Date.now() }) };
+  const storeF = { szxq_output_tokens: 'auto', szxq_model_out_cap: JSON.stringify({ cap: 4096, rejected: 8192, at: Date.now() }) };
   const callsF = [];
   const apiF = runLadder(async (args) => {
     callsF.push(args.custom_api ? args.custom_api.max_tokens : 0);
@@ -380,7 +380,7 @@ assert.ok(!/if \(_cand > 0\) _cwLearnCap\(_cand\); else _cwLearnCap/.test(v329),
   assert.equal(rF.text, 'OK-LEARNED');
 
   // ★v312.1-c 用户把预设调回 ≤learned（说明预设本身已能用）→ 回到「真跟随预设」的 0 档
-  const storeG = { szxq_model_out_cap: JSON.stringify({ cap: 4096, rejected: 8192, at: Date.now() }) };
+  const storeG = { szxq_output_tokens: 'auto', szxq_model_out_cap: JSON.stringify({ cap: 4096, rejected: 8192, at: Date.now() }) };
   const callsG = [];
   const apiG = runLadder(async (args) => {
     callsG.push(args.custom_api ? args.custom_api.max_tokens : 0);
@@ -390,12 +390,27 @@ assert.ok(!/if \(_cand > 0\) _cwLearnCap\(_cand\); else _cwLearnCap/.test(v329),
   assert.deepEqual(callsG, [0], '预设 ≤ learned 时应回到不覆盖（0 档），不被 learned 顶替');
 
   // ★v312.1-d 流式首枪上限：预设过大且已学到实测值 → 首枪就用 learned；否则 0（真跟随预设）
-  const apiH = runLadder(async () => 'X', { szxq_model_out_cap: JSON.stringify({ cap: 4096, rejected: 8192, at: Date.now() }) }, 64000);
+  const apiH = runLadder(async () => 'X', { szxq_output_tokens: 'auto', szxq_model_out_cap: JSON.stringify({ cap: 4096, rejected: 8192, at: Date.now() }) }, 64000);
   assert.equal(apiH._cwStreamFirstLimit(), 4096, '预设 64000 > learned 4096 时，流式首枪应用 learned');
-  const apiI = runLadder(async () => 'X', { szxq_model_out_cap: JSON.stringify({ cap: 4096, rejected: 8192, at: Date.now() }) }, 2048);
+  const apiI = runLadder(async () => 'X', { szxq_output_tokens: 'auto', szxq_model_out_cap: JSON.stringify({ cap: 4096, rejected: 8192, at: Date.now() }) }, 2048);
   assert.equal(apiI._cwStreamFirstLimit(), 4096, '★v313 预设 2048 偏小，先抬地板再被实测 4096 收敛');
-  const apiJ = runLadder(async () => 'X', {}, 300);
+  const apiJ = runLadder(async () => 'X', { szxq_output_tokens: 'auto' }, 300);
   assert.equal(apiJ._cwStreamFirstLimit(), 8192, '★v313 预设 300 时首枪必须是地板 8192，不再照抄 300');
+
+  // ★v317 新默认：不设上限（inf）——不写 custom_api、只发一枪、并开启"删字段"开关
+  const storeInf = {};
+  const callsInf = [];
+  const apiInf = runLadder(async (args) => {
+    callsInf.push(args.custom_api && args.custom_api.max_tokens !== undefined ? args.custom_api.max_tokens : 0);
+    return 'OK-INF';
+  }, storeInf, 30000);
+  assert.equal(apiInf._cwBuildLadder(0).length, 1, '不设上限模式不得生成降档阶梯（降档等于自己又设上限）');
+  assert.equal(apiInf._cwBuildLadder(0)[0], 0, '不设上限模式只保留 0 档（不写 max_tokens）');
+  const gpN = apiInf._cwBuildGenParams();
+  assert.equal(gpN.custom_api, undefined, '不设上限模式不得写 custom_api.max_tokens');
+  const rN = await apiInf._cwGenerateWithLadder('P', gpN, {}, 'gidN', (ms) => ms);
+  assert.deepEqual(callsInf, [0], '不设上限模式只应发一次请求');
+  assert.equal(rN.text, 'OK-INF');
 
   // ★v313 真机场景复现：预设 4092（用户实况"只能输出 4092"）+ auto → 首枪必须抬到 8192
   const storeM = { szxq_output_tokens: 'auto' };
