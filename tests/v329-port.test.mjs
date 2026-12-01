@@ -207,12 +207,7 @@ assert.match(v329, /const CW_PREFER_RAW_KEY = 'szxq_prefer_raw';/, 'raw 优先�
   assert.match(v329, /_cwLsRead\(CW_OUTPUT_TOKENS_KEY, 'follow'\)/, '默认档位必须是 follow（与 329.59 一致：完全不改请求）');
   assert.ok(v329.includes("if (pref === 'follow') return 0;"), '跟随预设档位必须不写 custom_api');
 }
-assert.ok(v329.includes("const CW_SINGLE_SHOT_KEY = 'szxq_single_shot'"), '应新增一次完成开关的存储键');
-  assert.match(v329, /function _cwSingleShot\(\) \{\s*return String\(_cwLsRead\(CW_SINGLE_SHOT_KEY, '1'\)\) !== '0';/, '一次完成默认必须为开');
-  assert.ok(v329.includes('【单次完成模式·最高优先级，覆盖以上所有分步与计划规则】'), '提示词必须注入一次完成覆盖段');
-  assert.ok(v329.includes("if (_cwSingleShot() && _newPlan)"), '一次完成模式必须忽略 agent_plan、不启动逐步循环');
-  assert.ok(v329.includes('!agentLoopActive && !_cwSingleShot()'), '一次完成模式必须禁用失败自动修正轮（避免额外调用）');
-  assert.ok(v329.includes("cwSingleShotBtn"), '面板必须提供一次完成开关');
+assert.ok(!v329.includes('szxq_single_shot') && !v329.includes('单次完成模式'), '3.1.11：不应保留一次完成特例（与 329.59 行为一致，交给原生 Agent 流程）');
 }
 assert.ok(v329.includes('info.providerCapChars = Math.round'), '续写时应记录服务端固定长度砍断的实测字符数');
 assert.match(v329, /📏【服务端砍断】/, '服务端砍断应给用户明示');

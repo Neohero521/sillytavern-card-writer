@@ -9032,7 +9032,6 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
   // ★v318「一次完成」：默认开。开启后回到 329.59 脚本版的行为——不产出 agent_plan、不逐步循环、
   //   不做失败自动修正轮，一条任务只发一次请求（截断时续写属于同一次生成），把全部操作块一次写完。
   //   关掉则恢复 Agent 逐步执行（每步一次 AI 调用，token 更好控但调用次数成倍增长）。
-  const CW_SINGLE_SHOT_KEY = 'szxq_single_shot';
   // 各家后端在 max_tokens 超模型能力时的报错特征（命中就走上限阶梯，而不是换通道重发整套提示词）
   const CW_TOKEN_LIMIT_ERR_RE = /max_tokens|max_tokens.*(exceed|limit|invalid)|maximum\s*(context|output|completion)|max.?output.?tokens|too\s+many\s+tokens|context\s+length\s+exceed|输出上限|单次输出/i;
 
@@ -9067,9 +9066,6 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
       const n = cs && Number(cs.openai_max_tokens);
       return (isFinite(n) && n > 0) ? n : 0;
     } catch (_pmErr) { return 0; }
-  }
-  function _cwSingleShot() {
-    return String(_cwLsRead(CW_SINGLE_SHOT_KEY, '1')) !== '0';
   }
   function _cwOutputTokenPref() {
     const v = _cwLsRead(CW_OUTPUT_TOKENS_KEY, 'follow');
@@ -17519,11 +17515,6 @@ function _sendGenBoxHtml() {
     '</div>' +
     '<div class="cw-gen-hint" id="cwGenRouteHint">—</div>' +
     '<div class="cw-gen-line">' +
-      '<span class="cw-gen-label">一次完成</span>' +
-      '<button class="cw-switch ' + (_cwSingleShot() ? 'on' : '') + '" id="cwSingleShotBtn" role="switch" aria-checked="' + (_cwSingleShot() ? 'true' : 'false') + '" aria-label="一次完成"><span class="cw-knob"></span></button>' +
-    '</div>' +
-    '<div class="cw-gen-hint" id="cwSingleShotHint">开 = 像 329.59 脚本版：一条任务只发一次请求，全部操作块一次写完（不输出计划、不逐步执行、不自动修正）。关 = Agent 逐步执行，每步一次调用。</div>' +
-    '<div class="cw-gen-line">' +
       '<span class="cw-gen-label">插件注入</span>' +
       '<button class="cw-switch ' + (_cwPluginBridgeOn() ? 'on' : '') + '" id="cwPlugBridgeBtn" role="switch" aria-checked="' + (_cwPluginBridgeOn() ? 'true' : 'false') + '" aria-label="插件注入"><span class="cw-knob"></span></button>' +
     '</div>' +
@@ -17537,12 +17528,6 @@ function _sendRefreshGenBox() {
     if (!root) return;
     const sel = root.querySelector('#cwOutTokensSel');
     if (sel) sel.value = _cwOutputTokenPref();
-    const ssBtn = root.querySelector('#cwSingleShotBtn');
-    if (ssBtn) {
-      const sson = _cwSingleShot();
-      ssBtn.classList.toggle('on', sson);
-      ssBtn.setAttribute('aria-checked', sson ? 'true' : 'false');
-    }
     const btn = root.querySelector('#cwPlugBridgeBtn');
     if (btn) {
       const on = _cwPluginBridgeOn();
@@ -17843,17 +17828,6 @@ function _bindEmbeddedSendPanel() {
     if (!root || root.__cwSendBound) return;
     root.__cwSendBound = true;
     root.addEventListener('click', function(e) {
-      // ★v318 一次完成开关
-      const ssBtn = e.target.closest && e.target.closest('#cwSingleShotBtn');
-      if (ssBtn) {
-        const on = !_cwSingleShot();
-        _cwLsWrite(CW_SINGLE_SHOT_KEY, on ? '1' : '0');
-        _sendRefreshGenBox();
-        try {
-          showToast(on ? '一次完成已开启：一条任务只发一次请求（329.59 风格）' : '已切回 Agent 逐步执行：每步一次 AI 调用', 'info', 3000);
-        } catch (_ssToastErr) {}
-        return;
-      }
       // ★v310 生成设置：插件注入开关
       const plugBtn = e.target.closest && e.target.closest('#cwPlugBridgeBtn');
       if (plugBtn) {
@@ -37105,19 +37079,6 @@ async function clearSnapshotsAfter(msgIndex) {
           let prompt = opts.agentStep ?
             buildPrompt(cardData, cardGenerated, curTabMessages, buildAgentDirective(opts.stepIdx, opts.batchIdxs)) :
             buildPrompt(cardData, cardGenerated, curTabMessages);
-          // ★v318「一次完成」优先于下方一切分步/计划规则：禁止 plan、禁止分步、禁止中途确认
-          if (!opts.agentStep && _cwSingleShot()) {
-            prompt += '\n\n' +
-              '═══════════════════════════════════════════════════════════════════\n' +
-              '⚡【单次完成模式·最高优先级，覆盖以上所有分步与计划规则】\n' +
-              '═══════════════════════════════════════════════════════════════════\n' +
-              '本轮必须**在这一次回复里把所有需要的内容一次写完**：\n' +
-              '  · 禁止输出 <agent_plan> / <agent:continue> / <agent:next> 等任何分步标记；\n' +
-              '  · 禁止"先给计划等确认""分几步做""这一步先到这里"这类分段行为；\n' +
-              '  · 需要生成多个条目/脚本/HTML/变量时，全部以 ::: upsert xxx: 操作块（或 ```html）连续输出；\n' +
-              '  · 只有用户明确要求"先做一小块/等我确认/一条一条来"时才分段。\n' +
-              '用户已授权本轮直接执行，不必再问"确认吗"。\n';
-          }
           // 注入全局人设（AI/用户人设，从 localStorage 读取，头像菜单可编辑）
           const _personaHdr = getPersonaHeader();
           if (_personaHdr) prompt = _personaHdr + '\n\n' + prompt;
@@ -38432,10 +38393,7 @@ async function clearSnapshotsAfter(msgIndex) {
               try { showToast('⚠️ Agent 计划里有偏大的步骤，已采纳但执行时会限制单步产出', 'info', 5000); } catch (_) {}
               _execNotes.push('ℹ️ 计划含粗粒度步骤：' + String(_newPlan._vagueSteps || []).join('、'));
             }
-            if (_cwSingleShot() && _newPlan) {
-              // ★v318 一次完成模式：忽略 AI 输出的计划块，本轮已按"一次性输出"完成，不进入逐步循环。
-              try { console.log('[single-shot] 忽略 agent_plan（' + _newPlan.steps.length + ' 步），本轮不启动 Agent 循环'); } catch (_ssLog) {}
-            } else if (_newPlan && _newPlan.steps && _newPlan.steps.length >= 1 && !agentLoopActive && _userConfirmedPlan) {
+            if (_newPlan && _newPlan.steps && _newPlan.steps.length >= 1 && !agentLoopActive && _userConfirmedPlan) {
               // 原自动启动逻辑（已确认，放行）
               _planAdoptedThisRound = true;
               agentPlan = _newPlan;
@@ -38652,7 +38610,7 @@ async function clearSnapshotsAfter(msgIndex) {
           // 普通对话模式下本轮操作有"明确失败"（编辑回滚/未命中/语法问题等）→ 写卡器自动把失败
           // 明细作为修正指令回传 AI 再来一轮，最多 2 轮——像 Claude Code/Cursor 一样"工具报错
           // 立即回传修正"，不再等用户催。本轮 AI 消息（含 execnotes 失败块）已落对话流，重试轮可见。
-          if (!opts.agentStep && !_abortRequested && !_planAdoptedThisRound && !_continueMarked && !agentLoopActive && !_cwSingleShot()) {
+          if (!opts.agentStep && !_abortRequested && !_planAdoptedThisRound && !_continueMarked && !agentLoopActive) {
             const _fixFails = _collectAutoFixFailures(_execNotes);
             // ★v233：操作块"格式不完整"也算失败——否则只会提示用户，AI 永远不会被要求修正
             if (_opDiagText) {
