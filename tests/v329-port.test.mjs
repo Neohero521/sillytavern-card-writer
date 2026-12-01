@@ -196,7 +196,7 @@ assert.match(v329, /const _apiLevelFail = /, '应识别 API 层失败并禁止�
 assert.match(v329, /if \(!_apiLevelFail\) \{/, 'API 层失败时跳过中间通道级联');
 assert.match(v329, /const _preferRaw = /, '应支持确认被压上限后优先 raw 通道');
 assert.match(v329, /const CW_PREFER_RAW_KEY = 'szxq_prefer_raw';/, 'raw 优先偏好需持久化');
-assert.match(v329, /info\.providerCap = Math\.round/, '续写时应识别服务端固定长度砍断');
+assert.ok(v329.includes('info.providerCapChars = Math.round'), '续写时应记录服务端固定长度砍断的实测字符数');
 assert.match(v329, /📏【服务端砍断】/, '服务端砍断应给用户明示');
 {
   // 行为断言：_cwBuildGenParams 在三种偏好下生成的对象（切出纯函数 + 打桩依赖后实际执行）

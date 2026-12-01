@@ -12621,7 +12621,8 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
   //   ④ _robustFindCodeSegment —— 行级编辑三级降级匹配（剥行号前缀/空白归一化），
   //                               失败写入 _scriptEditFailures 反馈给下轮 AI 修正
   // ============================================================================
-  const IDE_CONTINUE_MAX_ROUNDS = 8;  // 自动续写段数上限（每段≈一次完整模型输出，足够写完超大型脚本）
+  const IDE_CONTINUE_MAX_ROUNDS = 8;
+  const IDE_CONTINUE_TOTAL_CHARS = 60000;   // ★v315.1 续写总增量预算（服务端每段被砍到固定长度时，靠多段累计拼完）  // 自动续写段数上限（每段≈一次完整模型输出，足够写完超大型脚本）
   const IDE_CONT_TAIL_LINES = 30;    // 续写时回显给 AI 的"已输出尾部"行数（断点锚）
 
   // ===== 截断检测：返回 { type: 'opblock'|'fence', tail } 或 null =====
@@ -12776,16 +12777,28 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
       return true;
     } catch (_wtrErr) { return false; }
   }
+  // ★v315.1 只认"本轮这次请求"的 finish_reason：旧版用 30 分钟全局窗口，
+  //   上一轮生成的 length 会在半小时内把后面每一轮都误判成截断（续写停不下来 / 该停的时候不停）。
+  function _cwWireTruncatedSince(sinceAt) {
+    try {
+      const r = window.__cwWireLast;
+      if (!r || String(r.finish || '') !== 'length') return false;
+      if (sinceAt && Number(r.at || 0) < Number(sinceAt)) return false;
+      return true;
+    } catch (_wtsErr) { return false; }
+  }
   async function autoContinueTruncatedOutput(text, opts) {
     opts = opts || {};
     const info = { rounds: 0, salvaged: false, providerCap: 0 };
     let cur = String(text || '');
     const _addLens = [];   // ★v311 每段新增字符数：判「服务端是不是偷偷砍到某个固定长度」
     const _capNow = _cwEffectiveMaxTokens();
+    let _reqStart = Number(opts.sinceAt || 0);
     for (let round = 1; round <= IDE_CONTINUE_MAX_ROUNDS; round++) {
       if (opts.isAborted && opts.isAborted()) break;
-      // ★v315 语法判据 + 服务端 finish_reason 双保险：后者能抓住"纯文本半截"这种语法上看不出截断的情况
-      const _wireCut = _cwWireTruncated(30 * 60 * 1000);
+      // ★v315 语法判据 + 服务端 finish_reason 双保险：后者能抓住"纯文本半截"这种语法上看不出截断的情况。
+      // ★v315.1 窗口改为"本轮请求之后"（_reqStart），不再用全局 30 分钟。
+      const _wireCut = _cwWireTruncatedSince(_reqStart);
       const trunc = detectTruncation(cur) || (_wireCut ? { type: 'wire', tail: cur.split('\n').slice(-IDE_CONT_TAIL_LINES).join('\n') } : null);
       if (!trunc) return { text: cur, info: info };
       if (opts.onProgress) {
@@ -12795,6 +12808,7 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
         } catch (_) {}
       }
       let cont;
+      _reqStart = Date.now();   // ★v315.1 本段请求的起点：finish_reason 只看这一段的
       try {
         // ★v310：续写只补"断点后那几行"，不需要再拼一遍插件注入（省 token、避免续写被注入内容带偏）
         cont = await CwAI.call(buildContinuationPrompt(cur, trunc), { noPlugins: true });
@@ -12820,14 +12834,14 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
         const _a1 = _addLens[_addLens.length - 1], _a2 = _addLens[_addLens.length - 2];
         const _near = Math.abs(_a1 - _a2) <= Math.max(80, Math.round(Math.max(_a1, _a2) * 0.05));
         if (_near && _a1 > 1200 && _a2 > 1200) {
-          // 连续两段新增长度几乎一样且都不小 → 服务端把输出砍在固定位置：停手并如实上报，
-          // 不再一轮轮续写（每轮都撞同一个墙，费额度且接缝处语义漂移）。
-          // 注意：这里只"报告"，不改学习值——真正学上限由 callAI 的上限阶梯按接口报错来判。
-          info.providerCap = Math.round(_a1 / 1.8);
-          // ★v311：确认「设定值没生效、被服务端压到固定长度」→ 后续改走 raw 通道
-          //   （raw 不套酒馆预设，max_tokens 不会被预设归一化覆盖），从根上绕开这个墙。
+          // ★v315.1 连续两段新增长度几乎一样 = 服务端把单次输出砍在固定长度。
+          //   旧版在这里直接停手，结果是"写一半就没了 + 提示未续写完整"（用户实况）。
+          //   现在：如实记录实测值，但**继续续写**（每段虽然短，拼起来仍然能写完），
+          //   只在总增量超过预算时才停，避免无限烧额度。
+          info.providerCapChars = Math.round((_a1 + _a2) / 2);
           try { _cwLsWrite(CW_PREFER_RAW_KEY, '1'); } catch (_prErr) {}
-          break;
+          if ((cur.length - String(text || '').length) > IDE_CONTINUE_TOTAL_CHARS) break;
+          continue;
         }
       }
     }
@@ -37120,6 +37134,8 @@ async function clearSnapshotsAfter(msgIndex) {
             const _ideRes = await autoContinueTruncatedOutput(aiResponse, {
               clean: function(t) { return cleanAIReply(t); },
               isAborted: function() { return !!_abortRequested; },
+              // ★v315.1 finish_reason 只看本轮这次请求（取主生成请求的时间戳）
+              sinceAt: (window.__cwLastReq && window.__cwLastReq.at) || 0,
               onProgress: function(msg) {
                 try { pushWorkToast(msg, 'working'); } catch (_) {}
               }
@@ -37215,12 +37231,25 @@ async function clearSnapshotsAfter(msgIndex) {
               } catch (_pcToastErr) {}
             }
             if (_ideContInfo.rounds > 0 || _ideContInfo.salvaged) {
+              try {
+                const _w = window.__cwWireLast || {};
+                _execNotes.push('📏【实测】本次请求 max_tokens=' + (_w.maxTokens === null || _w.maxTokens === undefined ? '未传' : _w.maxTokens) +
+                  '、服务端结束原因 ' + (_w.finish || '未知') +
+                  (_ideContInfo.providerCapChars ? '、每段约 ' + _ideContInfo.providerCapChars + ' 字符' : '') +
+                  '、已自动续写 ' + (_ideContInfo.rounds || 0) + ' 段。');
+              } catch (_wnErr) {}
               _execNotes.push('📏【长度上限】当前单次输出上限 ' + (_capNow || '未知') + ' tokens' +
                 (_cwPresetMaxTokens() ? '（酒馆预设 ' + _cwPresetMaxTokens() + '）' : '') +
                 '——大卡/长脚本建议在「发送内容 → 生成设置」里把单次输出上限提到 16384 以上，可显著减少续写轮数与调用费。');
               try {
                 if (_ideContInfo.salvaged) {
-                  showToast('⚠️ 输出被长度上限截断且未能续写完整，已保存可用部分；建议提高单次输出上限后补全', 'error', 6000);
+                  const _w2 = (function() { try { return window.__cwWireLast || {}; } catch (_e) { return {}; } })();
+                  const _raw = '请求上限 max_tokens=' + (_w2.maxTokens === null || _w2.maxTokens === undefined ? '未传' : _w2.maxTokens) +
+                    '，服务端结束原因 ' + (_w2.finish || '未知') +
+                    (_ideContInfo.providerCapChars ? '，每段约 ' + _ideContInfo.providerCapChars + ' 字符' : '') +
+                    '，已续写 ' + (_ideContInfo.rounds || 0) + ' 段';
+                  showToast('⚠️ 输出被单次上限截断，仍未写完（' + _raw + '）。若结束原因一直是 length，说明服务端把上限压在了这个值上，客户端改不动',
+                    'error', 9000);
                 } else {
                   showToast('📏 本轮输出被上限截断，已自动续写 ' + _ideContInfo.rounds + ' 段（提高单次输出上限可免去续写）', 'info', 4000);
                 }
