@@ -196,6 +196,15 @@ assert.match(v329, /const _apiLevelFail = /, '应识别 API 层失败并禁止�
 assert.match(v329, /if \(!_apiLevelFail\) \{/, 'API 层失败时跳过中间通道级联');
 assert.match(v329, /const _preferRaw = /, '应支持确认被压上限后优先 raw 通道');
 assert.match(v329, /const CW_PREFER_RAW_KEY = 'szxq_prefer_raw';/, 'raw 优先偏好需持久化');
+// ★v318 一次完成（329.59 兼容）：默认开，禁用 plan 采纳 / 逐步循环 / 自动修正轮
+{
+  assert.ok(v329.includes("const CW_SINGLE_SHOT_KEY = 'szxq_single_shot'"), '应新增一次完成开关的存储键');
+  assert.match(v329, /function _cwSingleShot\(\) \{\s*return String\(_cwLsRead\(CW_SINGLE_SHOT_KEY, '1'\)\) !== '0';/, '一次完成默认必须为开');
+  assert.ok(v329.includes('【单次完成模式·最高优先级，覆盖以上所有分步与计划规则】'), '提示词必须注入一次完成覆盖段');
+  assert.ok(v329.includes("if (_cwSingleShot() && _newPlan)"), '一次完成模式必须忽略 agent_plan、不启动逐步循环');
+  assert.ok(v329.includes('!agentLoopActive && !_cwSingleShot()'), '一次完成模式必须禁用失败自动修正轮（避免额外调用）');
+  assert.ok(v329.includes("cwSingleShotBtn"), '面板必须提供一次完成开关');
+}
 assert.ok(v329.includes('info.providerCapChars = Math.round'), '续写时应记录服务端固定长度砍断的实测字符数');
 assert.match(v329, /📏【服务端砍断】/, '服务端砍断应给用户明示');
 {

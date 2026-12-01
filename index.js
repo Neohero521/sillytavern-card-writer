@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  const VERSION = '3.1.7';
+  const VERSION = '3.1.8';
   const TAG = '[写卡器]';
 
   function resolveScriptUrl() {
