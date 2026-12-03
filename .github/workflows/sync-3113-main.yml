@@ -1,0 +1,35 @@
+name: sync-3113-main
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch source
+        run: |
+          for i in 1 2 3 4 5; do
+            curl -sSL --http1.1 --retry 3 --retry-all-errors --retry-delay 5 --connect-timeout 30 \
+              "https://aka.doubaocdn.com/s/dznGU5V3WG" -o /tmp/cw.tgz && tar tzf /tmp/cw.tgz > /dev/null && break
+            echo "retry $i"; sleep 5
+          done
+          md5sum /tmp/cw.tgz
+          tar xzf /tmp/cw.tgz -C "$GITHUB_WORKSPACE"
+      - name: Syntax and tests
+        run: |
+          node --check src/v329/cardwriter.js
+          node tests/v329-port.test.mjs
+      - name: Push
+        run: |
+          set -e
+          git config user.name "cw-bot"
+          git config user.email "cw-bot@users.noreply.github.com"
+          git rm -f --ignore-unmatch .github/workflows/sync-3113-main.yml || true
+          git add -A
+          git commit -m "3.1.13: continuation follows stream toggle"
+          git push origin HEAD:"$GITHUB_REF_NAME"
