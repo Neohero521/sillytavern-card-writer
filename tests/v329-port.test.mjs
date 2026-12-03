@@ -151,7 +151,8 @@ assert.match(v329, /_TOP_FIELD_NAME_RE\.test\(String\(n\)\.trim\(\)\)\) return f
   assert.match(v329, /const _pvKeepScrollTop = body\.scrollTop;/, '预览重渲染应保留滚动位置');
   // ★3.0.14 根因修复：重渲染重建 <details open> 补发 toggle → 自动滚动把预览划到底部
   assert.match(v329, /body\.__cwRenderTs = Date\.now\(\);/, '重渲染后应记录时间戳');
-  assert.match(v329, /if \(Date\.now\(\) - \(body\.__cwRenderTs \|\| 0\) < 400\) return;/, '重渲染后 400ms 内的 toggle 不应触发自动滚动');
+  // ★3.1.12：详情条目展开的自动滚动整段移除——展开/收起一律不动滚动位置
+  assert.ok(!v329.includes('body.__cwEntryAutoScroll'), '不应保留条目展开的自动滚动监听');
   assert.match(v329, /focus\(\{ preventScroll: true \}\)/, '搜索框焦点恢复不应引发滚动');
 }
 assert.match(v329, /禁止新建重复条目——用 ::: rename 原条目名 → 期望名/, '名单不匹配的打回指令应要求改名而非新建');

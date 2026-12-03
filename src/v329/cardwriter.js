@@ -3543,7 +3543,8 @@ svg.ic{display:inline-block;vertical-align:-.18em;flex-shrink:0;transition:color
 .qa-cmd-sep{flex:1 1 auto;min-width:6px}
 .qa-mini.qa-cmd{margin-left:0;background:var(--surface-soft);font-size:.78em;padding:6px 11px}
 .qa-mini.qa-cmd+.qa-mini.qa-cmd{margin-left:6px}
-#saveBtn{margin-left:10px}
+/* ★v3.1.12 写入酒馆已移到顶栏，底栏只剩清空 */
+#clearChatBtn{margin-left:auto}
 .chat-input-area{flex-shrink:0;padding:12px 14px;border-top:1px solid var(--line-soft);background:linear-gradient(180deg,var(--surface) 0%,var(--surface) 60%,rgba(65,118,230,.02) 100%)}
 .chat-input-row{display:flex;gap:9px;align-items:flex-end}
 .chat-img-btn{flex-shrink:0;display:flex;align-items:center;justify-content:center;width:38px;height:38px;border-radius:var(--radius);border:1px solid var(--line);background:linear-gradient(135deg,var(--surface-soft) 0%,var(--surface) 100%);color:var(--ink-soft);cursor:pointer;transition:border-color .2s,color .2s,background .2s,transform .15s;margin-bottom:3px}
@@ -3659,6 +3660,14 @@ svg.ic{display:inline-block;vertical-align:-.18em;flex-shrink:0;transition:color
 /* ===== 预览折叠过渡动画（第14轮新增）===== */
 .pv-section .pv-content,.pv-section .pv-entry-list,.pv-section .pv-sub{transition:max-height .28s cubic-bezier(.4,0,.2,1),opacity .22s ease,margin .28s ease,padding .28s ease;max-height:none;opacity:1;overflow:visible}
 .pv-section.collapsed .pv-content,.pv-section.collapsed .pv-entry-list,.pv-section.collapsed .pv-sub{max-height:0;opacity:0;margin:0;padding:0}
+/* ★v3.1.12：段落标题吸顶——右侧栏滚下去后，不用滚回顶部也能直接点标题收起 */
+.pv-section > h3{position:sticky;top:0;z-index:8;background:var(--surface);border-radius:6px;padding-top:6px;margin-top:-6px}
+/* ★v3.1.12：顶栏「写入酒馆」主操作（PC 带字，窄屏只留图标，紧跟其后的就是「更多」） */
+.topbar-save{display:inline-flex;align-items:center;gap:5px;height:30px;padding:0 11px;border-radius:999px;border:1px solid var(--sage-border);background:var(--sage-soft);color:var(--sage-text);font-size:.8em;font-weight:600;cursor:pointer;flex-shrink:0;white-space:nowrap;transition:background .2s,transform .12s}
+.topbar-save:hover{background:var(--sage-soft-strong)}
+.topbar-save:active{transform:translateY(1px)}
+.topbar-save svg{flex-shrink:0}
+@media (max-width:760px){.topbar-save .topbar-save-label{display:none}.topbar-save{padding:0 8px}}
 .pv-section .pv-toggle{cursor:pointer;font-size:.82em;color:var(--muted);user-select:none;flex-shrink:0;padding:0 4px;transition:color .2s}
 .pv-section:hover .pv-toggle{color:var(--accent-deep)}
 .pv-section .pv-toggle::before{content:'▾';display:inline-block;transition:transform .25s cubic-bezier(.4,0,.2,1)}
@@ -7105,6 +7114,8 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
     //   （所有控件保留原 id，bindEvents 的绑定关系与行为完全不变）
     '<div class="topbar-right">' +
     '<span class="phase" id="phaseLabel">0%</span>' +
+    // ★v3.1.12：写入酒馆从「更多」提到顶栏，作为右上角主操作；「更多」紧随其后
+    '<button class="icon-btn topbar-save" id="saveBtn" aria-label="写入酒馆" title="把当前卡片装配并写入酒馆角色卡（Ctrl/Cmd+S）">' + svgIcon('save', 15) + '<span class="topbar-save-label">写入酒馆</span></button>' +
     '<div class="more-wrap" id="moreWrap">' +
     '<button class="icon-btn" id="moreBtn" aria-label="更多设置" aria-expanded="false" title="更多：工作区 / 权限 / 风格 / 流式 / 压缩 / 回溯 / 主题">' + svgIcon('menu', 15) + ' 更多</button>' +
     '<div class="more-menu" id="moreMenu" role="menu">' +
@@ -7121,7 +7132,6 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
     '<button class="mm-item" id="wsMenuBtn" aria-label="工作区" title="工作区：字体大小 / 进度总览 / 导入导出">' + svgIcon('folderOpen', 16) + ' 工作区 <span class="mm-item-hint">字体 · 导入导出</span></button>' +
     '<div class="ws-dropdown" id="wsDropdown"></div>' +
     '</div>' +
-    '<button class="mm-item" id="mmSaveBtn" title="把当前卡片装配并写入酒馆角色卡">' + svgIcon('save', 16) + ' 写入酒馆角色卡</button>' +
     '<div class="mm-label">世界书</div>' +
     '<div class="mm-field" title="留空则跟随角色卡名；手填则写入酒馆时用这个名字">' +
     '<span class="mm-field-label">书名</span>' +
@@ -23756,10 +23766,6 @@ function buildPrompt(cardData, cardGenerated, messages, agentDirective) {
             cardData.worldbook_name = String(_wbInput.value || '').trim();
           });
         }
-        const _save = doc.getElementById('mmSaveBtn');
-        if (_save) _save.addEventListener('click', function() {
-          try { saveCharacter(); } catch (err) { logError('moreMenu.save', err, '写入酒馆失败：' + (err && err.message ? err.message : '未知错误')); }
-        });
         const _sendContentsBtn = doc.getElementById('sendContentsBtn');
         if (_sendContentsBtn) _sendContentsBtn.addEventListener('click', function() {
           try { _openSendPanel(); } catch (_sendPanelErr) { logWarn('moreMenu.sendContents', _sendPanelErr); }
@@ -27998,15 +28004,6 @@ function saveToStorage() {
             hl: true
           });
         }
-        // —— 生成并写入酒馆（p>=95 高亮）——
-        actions.push({
-          action: 'generate',
-          group: 'agent',
-          icon: 'save',
-          label: '生成并写入酒馆',
-          title: '通过写卡器装配角色卡（含世界书/MVU资产/正则/脚本），直接写入到酒馆当前角色卡',
-          hl: p >= 95
-        });
         // —— MVU动作（按8步状态自适应）——
         if (!_chk.all7Done) {
           if (_chk.doneCount === 0) {
@@ -28107,8 +28104,7 @@ function saveToStorage() {
         h += '<button class="qa-mini qa-cmd" data-action="continue" title="一键发送「继续」，让AI接着上一步输出">' + svgIcon('play', 13) + ' 继续</button>';
         h += '<button class="qa-mini qa-cmd" data-action="redo" title="撤销并重新生成最后一条AI回复（自动回滚该次卡片修改）">' + svgIcon('refreshCycle', 13) + ' 重做</button>';
         h += '<button class="qa-mini qa-cmd" data-action="summary" title="让Agent梳理当前已完成内容、缺口与下一步">' + svgIcon('gauge', 13) + ' 查看进度</button>';
-        // 2 mini：写入酒馆 / 清空（右对齐）
-        h += '<button class="qa-mini" id="saveBtn" title="直接写入酒馆角色卡">' + svgIcon('save', 14) + ' 写入酒馆</button>';
+        // ★v3.1.12：写入酒馆已移到顶栏，这里只留「清空」
         h += '<button class="qa-mini" id="clearChatBtn" title="清空对话记录（不影响角色卡内容）">' + svgIcon('trash', 14) + ' 清空</button>';
         // 迭代1·H3：幂等哨兵
         if (h === _lastActionsHtml) return;
@@ -28135,7 +28131,13 @@ function saveToStorage() {
       // 绑定导出/清空按钮（位于 quick-actions 内，每次重建后需重新绑定）
       function bindToolbarButtons() {
         const saveBtn = doc.getElementById('saveBtn');
-        if (saveBtn) saveBtn.addEventListener('click', saveCharacter);
+        // ★v3.1.12 顶栏按钮常驻，避免每次重建快捷条都叠加一次监听
+        if (saveBtn && !saveBtn.__cwSaveBound) {
+          saveBtn.__cwSaveBound = true;
+          saveBtn.addEventListener('click', function() {
+            try { saveCharacter(); } catch (err) { logError('topbar.save', err, '写入酒馆失败：' + (err && err.message ? err.message : '未知错误')); }
+          });
+        }
         const clearChatBtn = doc.getElementById('clearChatBtn');
         if (clearChatBtn) {
           clearChatBtn.addEventListener('click', async function() {
@@ -40032,6 +40034,22 @@ async function clearSnapshotsAfter(msgIndex) {
       }
       // 迭代1·M1：预览面板世界书条目展开态（按 comment 键控，重建后仍生效）
       const _pvExpanded = {};
+      // ★v3.1.12：预览段落（tabs 分隔）折叠态持久化——重建后仍是用户上次的样子，
+      //   不再"一对话就把开场白/世界观这些长段落重新展开"
+      const _pvSectionCollapsed = (window.__cwPvSectionCollapsed = window.__cwPvSectionCollapsed || {});
+      function _pvSectionKey(container, secEl) {
+        try {
+          const lbl = secEl.querySelector('h3 .sec-left');
+          const tabNow = (typeof window.__getActiveTab === 'function') ? window.__getActiveTab() : 'card';
+          return String(tabNow) + '|' + (lbl ? lbl.textContent.replace(/\s+/g, ' ').trim() : 'sec');
+        } catch (_kErr) { return 'sec'; }
+      }
+      function _pvRememberSectionCollapsed(secEl) {
+        try {
+          if (!secEl) return;
+          _pvSectionCollapsed[_pvSectionKey(null, secEl)] = secEl.classList.contains('collapsed');
+        } catch (_rErr) {}
+      }
       let _pvSearchHadFocus = false;
       let _pvSearchTimer = 0;   // ★3.0.14 搜索防抖（每敲一个字整块重渲染会丢滚动位置、打断输入法）
       const _PV_PAGE_SIZES = [10, 25, 50, 100, 500, 1000];
@@ -40291,6 +40309,23 @@ async function clearSnapshotsAfter(msgIndex) {
           h += '<div class="pv-section"><h3><span class="sec-left"><span class="dot ' + (cardData.name ? 'full' : 'empty') + '"></span>' + svgIcon('mask', 14) + ' 关联角色卡</span><span class="pv-toggle"></span></h3><div class="pv-content">' + escHtml(cardData.name || '(未命名)') + (cardData.description ? ' · 描述' + cardData.description.length + '字' : '') + '</div></div>';
 
           body.innerHTML = h;
+        // ★v3.1.12：套用用户上次的折叠状态；第一次见到的长段落（开场白/世界观等）默认收起，
+        //   避免每轮对话结束就被自动展开一大段
+        try {
+          const _secs = body.querySelectorAll('.pv-section');
+          for (let _pi = 0; _pi < _secs.length; _pi++) {
+            const _se = _secs[_pi];
+            const _key = _pvSectionKey(body, _se);
+            const _rec = _pvSectionCollapsed[_key];
+            if (_rec === true) { _se.classList.add('collapsed'); }
+            else if (_rec === false) { _se.classList.remove('collapsed'); }
+            else {
+              const _c = _se.querySelector('.pv-content');
+              const _len = _c ? String(_c.textContent || '').length : 0;
+              if (_len > 400) { _se.classList.add('collapsed'); _pvSectionCollapsed[_key] = true; }
+            }
+          }
+        } catch (_pvColErr) { logWarn('pvCollapsed', _pvColErr); }
         _pvRestoreScroll();
           _pvRestoreScroll();
           bindPreviewInteractions();
@@ -40789,16 +40824,6 @@ async function clearSnapshotsAfter(msgIndex) {
         // ★v329.51：预览展开只滚动 #previewBody，绝对不能用 scrollIntoView——
         //   .main 是三张横排面板（scrollWidth=3×屏宽），scrollIntoView 会把它横向滚走，
         //   导致整个界面错位、点击命中错元素（用户实况：展开全部条目后界面全部错位且点不动）。
-        const pvScrollTo = function(el, alignTop) {
-          try {
-            if (!el || !body) return;
-            const br = body.getBoundingClientRect();
-            const er = el.getBoundingClientRect();
-            if (!alignTop && er.bottom <= br.bottom - 8 && er.top >= br.top + 8) return;
-            const target = Math.max(0, body.scrollTop + (er.top - br.top) - 8);
-            try { body.scrollTo({ top: target, behavior: 'smooth' }); } catch (_) { body.scrollTop = target; }
-          } catch (_) {}
-        };
         const toggles = body.querySelectorAll('.pv-toggle');
         for (let i = 0; i < toggles.length; i++) {
           toggles[i].addEventListener('click', function(e) {
@@ -40806,19 +40831,7 @@ async function clearSnapshotsAfter(msgIndex) {
             const section = this.closest('.pv-section');
             if (!section) return;
             section.classList.toggle('collapsed');
-            // ★v329.49：展开后如果这一段的底部已经超出预览可视区，自动把它滚进视野，
-            //   避免「展开一个，下面的内容跑到屏幕外看不到」。
-            if (!section.classList.contains('collapsed')) {
-              try {
-                requestAnimationFrame(function() {
-                  const br = body.getBoundingClientRect();
-                  const sr = section.getBoundingClientRect();
-                  if (sr.bottom > br.bottom - 8) {
-                    pvScrollTo(section, false);
-                  }
-                });
-              } catch (_) {}
-            }
+            _pvRememberSectionCollapsed(section);
           });
         }
         // ★ 第15轮：预览代码块复制按钮（每个 .pv-code 右上角注入，hover 显示）
@@ -40860,29 +40873,6 @@ async function clearSnapshotsAfter(msgIndex) {
             } catch (_pebCk) { logWarn('pebBtn', _pebCk); }
           });
         }
-        // ★v329.49：世界书/脚本等 details 条目展开时，同样保证展开后的正文在可视区内。
-        if (!body.__cwEntryAutoScroll) {
-          body.__cwEntryAutoScroll = true;
-          body.addEventListener('toggle', function(e) {
-            const det = e.target && e.target.closest ? e.target.closest('details.pv-entry') : null;
-            if (!det || !det.open) return;
-            // ★3.0.14 用户反馈根因：预览重渲染（搜索每敲一个字）会重建所有 <details open>，浏览器对它们补发 toggle 事件
-            //   → 这里把每个展开条目依次 smooth 滚进视口 → 最后一个（最靠下）胜出 = "每输一个字都划到底部"。
-            //   重渲染后 400ms 内的 toggle 一律视为非用户操作，不滚动。
-            if (Date.now() - (body.__cwRenderTs || 0) < 400) return;
-            try {
-              requestAnimationFrame(function() {
-                const br = body.getBoundingClientRect();
-                const dr = det.getBoundingClientRect();
-                const avail = Math.max(120, br.height - 24);
-                // 展开正文比可视区还高 → 顶部对齐；否则只要底部超出就滚到可见
-                if (dr.height > avail || dr.bottom > br.bottom - 8) {
-                  pvScrollTo(det, dr.height > avail);
-                }
-              });
-            } catch (_) {}
-          }, true);
-        }
         // 标题点击也可折叠（除按钮/链接/details外）
         const heads = body.querySelectorAll('.pv-section > h3');
         for (let j = 0; j < heads.length; j++) {
@@ -40891,15 +40881,7 @@ async function clearSnapshotsAfter(msgIndex) {
             const section = this.closest('.pv-section');
             if (section) {
               section.classList.toggle('collapsed');
-              if (!section.classList.contains('collapsed')) {
-                try {
-                  requestAnimationFrame(function() {
-                    const br = body.getBoundingClientRect();
-                    const sr = section.getBoundingClientRect();
-                    if (sr.bottom > br.bottom - 8) pvScrollTo(section, sr.height > br.height - 16);
-                  });
-                } catch (_) {}
-              }
+              _pvRememberSectionCollapsed(section);
             }
           });
         }
