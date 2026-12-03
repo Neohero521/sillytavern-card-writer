@@ -468,4 +468,13 @@ assert.match(v329, /function _cwWireTruncated\(maxAgeMs\)/, '应把 finish_reaso
 assert.match(v329, /detectTruncation\(cur\) \|\| \(_wireCut/, '截断判定应是"语法判据 ∪ finish_reason"');
 assert.ok(v329.includes("trunc.type === 'wire') break;"), '纯长度截断不得补闭合符（交给续写）');
 
+// ===== 3.1.13：自动续写与主轮共用「流式传输」开关 =====
+assert.match(v329, /const _contPrompt = buildContinuationPrompt\(cur, trunc\);/, '续写应复用同一个续写提示词构造点');
+assert.match(v329, /typeof getStreamMode === 'function'/) && assert.match(v329, /getStreamMode\(\) !== 'off'/, '续写应读取主轮同一个流式开关');
+assert.match(v329, /CwAI\.stream\(_contPrompt, \{ noPlugins: true \}\)/, '流式开时续写应走 CwAI.stream');
+assert.match(v329, /cont = await CwAI\.call\(_contPrompt, \{ noPlugins: true \}\);/, '流式关/流式无产出时应回退非流式续写');
+assert.ok(!v329.includes('cont = await CwAI.call(buildContinuationPrompt('), '续写不得再恒走非流式（3.1.12 及以前的问题）');
+assert.ok(v329.includes("if (!handlers.noPlugins && typeof _cwPluginInjections === 'function')"), '流式路径应支持 noPlugins（续写不带插件注入）');
+assert.match(v329, /window\.__cwContinueReq = _contDiag;/, '续写请求应留诊断（可核对 stream/streamed/fallback）');
+
 console.log('v329 移植结构检查通过');

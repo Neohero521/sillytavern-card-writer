@@ -12305,8 +12305,9 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
     // ★v312.1：流式首枪在"预设已被实测证明过大"时直接用 learned，不必先撞一次再降档
     const genParams = _cwBuildGenParams({ limit: _cwStreamFirstLimit() });
     // ★v310 插件注入桥（与 callAI 同语义）：流式走的是 generate 直连，ST 不会合并 extensionPrompts
+    // ★3.1.13：续写等"只补断点几行"的场景可以传 handlers.noPlugins 关掉注入（与 callAI 的 noPlugins 对齐）
     let promptForGen = prompt;
-    if (typeof _cwPluginInjections === 'function') {
+    if (!handlers.noPlugins && typeof _cwPluginInjections === 'function') {
       const _plug = _cwPluginInjections();
       if (_plug && _plug.text) promptForGen = String(prompt) + _plug.text;
     }
@@ -12887,9 +12888,37 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
       }
       let cont;
       _reqStart = Date.now();   // ★v315.1 本段请求的起点：finish_reason 只看这一段的
+      // ★3.1.13：续写与主轮共用「流式传输」开关（szxq_stream_mode）——
+      //   原实现恒走 CwAI.call 非流式，在只有流式才保活的通道（如 gg 站 124s 非流式上限、
+      //   假流式后缀模型）会让续写那枪被掐断，而主轮明明正常。
+      //   现在：开关开 → 先走 CwAI.stream（handlers 全空、不接管界面，正文只取返回值）；
+      //   开关关 → 仍然 CwAI.call。流式拿不到正文（含流式不可用/内部已回退失败）时，
+      //   再用一次非流式补取，保证「续写」这件事本身不因为选了流式而更容易失败。
+      const _contPrompt = buildContinuationPrompt(cur, trunc);
+      const _contStreamOn = (function() {
+        try { return (typeof getStreamMode === 'function') ? (getStreamMode() !== 'off') : true; } catch (_gsmErr) { return true; }
+      })();
       try {
-        // ★v310：续写只补"断点后那几行"，不需要再拼一遍插件注入（省 token、避免续写被注入内容带偏）
-        cont = await CwAI.call(buildContinuationPrompt(cur, trunc), { noPlugins: true });
+        let _contDiag = { at: Date.now(), round: round, stream: false, streamed: false, fallback: '' };
+        if (_contStreamOn && typeof CwAI.stream === 'function') {
+          _contDiag.stream = true;
+          let _sr = null;
+          try {
+            // ★v310 同语义：续写只补"断点后那几行"，不需要再拼一遍插件注入（省 token、避免被注入内容带偏）
+            _sr = await CwAI.stream(_contPrompt, { noPlugins: true });
+          } catch (_cStreamErr) {
+            logWarn('ideContinue.stream', _cStreamErr);
+          }
+          cont = _sr && _sr.text ? String(_sr.text) : '';
+          _contDiag.streamed = !!(_sr && _sr.streamed);
+          if (!cont.trim() && !(opts.isAborted && opts.isAborted())) {
+            _contDiag.fallback = 'callAI';
+            cont = await CwAI.call(_contPrompt, { noPlugins: true });
+          }
+        } else {
+          cont = await CwAI.call(_contPrompt, { noPlugins: true });
+        }
+        try { window.__cwContinueReq = _contDiag; } catch (_ccdErr) {}
       } catch (e) {
         logWarn('ideContinue.callAI', e);
         break; // 续写调用失败（超时/后端异常）→ 带着已有内容走兜底
