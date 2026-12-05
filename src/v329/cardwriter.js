@@ -12363,6 +12363,10 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
     // v326.1：不设短超时，但必须有“长期完全无事件”的失联保护；
     // 收到正文或 reasoning 事件都会续命，因此慢模型/长思考不会被误杀。
     const STREAM_IDLE_TIMEOUT_MS = 10 * 60 * 1000;
+    // ★3.1.18：只思考不出正文的保护。长上下文时模型可能把整段预算耗在思考上，
+    //   甚至一直不停（用户实况：「对话一会儿就不输出了，只显示思考」）。
+    //   思考事件在续命的同时不会触发这个判定——它只认「思考开始后 5 分钟仍零正文」。
+    const REASONING_ONLY_STALL_MS = 5 * 60 * 1000;
     let _streamWatchdogTimer = null;
     let _streamWatchdogReject = null;
     let _lastStreamActivityAt = Date.now();
@@ -12375,6 +12379,13 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
       if (_streamWatchdogTimer) clearTimeout(_streamWatchdogTimer);
       _streamWatchdogTimer = setTimeout(function() {
         const idleMs = Date.now() - _lastStreamActivityAt;
+        try {
+          if (!_bodyStarted && _reasoningStartedAt && (Date.now() - _reasoningStartedAt) >= REASONING_ONLY_STALL_MS) {
+            if (_streamWatchdogReject) _streamWatchdogReject(new Error('REASONING_ONLY_STALL：思考超过 ' + Math.round(REASONING_ONLY_STALL_MS / 60000) + ' 分钟仍无正文'));
+            try { _cancelCurrentGeneration(); } catch (_rcg) {}
+            return;
+          }
+        } catch (_rosErr) {}
         if (idleMs >= STREAM_IDLE_TIMEOUT_MS) {
           try { _cancelCurrentGeneration(); } catch (_) {}
           if (_streamWatchdogReject) _streamWatchdogReject(new Error('流式生成失联：超过 ' + Math.round(STREAM_IDLE_TIMEOUT_MS / 60000) + ' 分钟未收到任何正文或思考事件'));
@@ -12404,6 +12415,7 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
     let _skipReplay = false;        // 正文已实时流出但没等到思考 → 不再事后补放
     let _finishReasoning = null;    // 思考阶段收尾（折叠 + 释放正文），由 _onStream 首帧调用
     let _reasoningStopHandle = null;
+    let _reasoningStartedAt = 0;
     const _removeReasoningListener = function() {
       if (_reasoningStopHandle && typeof _reasoningStopHandle.stop === 'function') {
         try { _reasoningStopHandle.stop(); } catch (_rlErr) {}
@@ -12499,6 +12511,7 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
           else if (_fullReasoning && typeof _fullReasoning === 'object') _rt = cwExtractAIReasoning(_fullReasoning) || cwExtractAIText(_fullReasoning);
           else _rt = String(_fullReasoning == null ? '' : _fullReasoning);
           if (!_rt || _rt === _realtimeLast) return;
+          if (!_reasoningStartedAt) _reasoningStartedAt = Date.now();
           _realtimeGot = true;
           _realtimeLast = _rt;
           try { if (handlers.onReasoning) handlers.onReasoning(_rt, false); } catch (_rrErr) {}
@@ -12674,6 +12687,19 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
           }
         } catch (_lErr) { logWarn('streamTokenLadder', _lErr); }
         // 阶梯也没救回来 → 把原始上限错误抛给上层，让用户看到真实原因
+      }
+      if (/REASONING_ONLY_STALL/.test(_emsg)) {
+        try { showToast('模型思考超过 5 分钟仍无正文，已中止并用更宽的上限重取一次', 'warning', 5000); } catch (_rosT) {}
+        try {
+          const _rosCap = Math.max(16384, Number(typeof _cwEffectiveMaxTokens === 'function' ? _cwEffectiveMaxTokens() : 0) || 0);
+          const _rosText = await callAI(prompt, { maxTokens: _rosCap });
+          let _rosReasoning = '';
+          try { _rosReasoning = window.__cwLastReasoning || _realtimeLast || ''; } catch (_rosR) {}
+          try { if (handlers.onReasoning) handlers.onReasoning(_rosReasoning, true); } catch (_rosRn) {}
+          try { if (handlers.onBodyReady) handlers.onBodyReady(); } catch (_rosB) {}
+          try { if (handlers.onDone) handlers.onDone(_rosText); } catch (_rosD) {}
+          return { text: String(_rosText || '').trim(), reasoning: String(_rosReasoning || '').trim(), streamed: false };
+        } catch (_rosErr) { logWarn('reasoningOnlyStallRetry', _rosErr); }
       }
       if (!_streamFallbackTried && /pipeThrough|locked stream|ReadableStream/i.test(_emsg)) {
         _streamFallbackTried = true;
