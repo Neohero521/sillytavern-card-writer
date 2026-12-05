@@ -287,7 +287,8 @@ assert.ok(!/if \(_cand > 0\) _cwLearnCap\(_cand\); else _cwLearnCap/.test(v329),
       () => ({ getContext: () => ({ chatCompletionSettings: { openai_max_tokens: typeof preset === 'number' ? preset : 300 } }) }),
     );
   };
-  const storeA = {};
+  // ★3.1.15：follow 档不再写 learned（避免一次撞墙后全局限死），这里用显式档位验证学习逻辑
+  const storeA = { szxq_output_tokens: '8192' };
   const callsA = [];
   const apiA = runLadder(async (args) => {
     callsA.push(args.custom_api ? args.custom_api.max_tokens : 0);
@@ -497,5 +498,22 @@ assert.ok(v329.includes('const getMain = function'), '手势应惰性解析 .mai
 
 assert.ok(v329.includes('(doc.defaultView || window).addEventListener(\'resize\', _updateState'), '快捷条 resize 刷新应使用 doc 自己的 window（pWin 未定义会中断绑定）');
 assert.ok(!v329.includes("pWin.addEventListener('resize', _updateState)"), '不得再引用未定义的 pWin');
+
+// ★3.1.15 截断检测：围栏内 ::: 排除 + 标签位置化判定（防"经常误报截断"）
+{
+  const body = 'const IDE_CONT_TAIL_LINES = 30;\n' +
+    v329.slice(v329.indexOf('function detectTruncation('), v329.indexOf('function salvageUnclosedBlocks(')) +
+    '\nreturn detectTruncation;';
+  const detect = new Function(body)();
+  const pad = '填充正文内容，用来越过 200 字的最小判定门槛。'.repeat(10);
+  assert.equal(detect(pad + '\n```js\nconst a=1;\n```\n完成。'), null, '闭合围栏不应判截断');
+  assert.equal(detect(pad + '\n```js\nconst a=1;').type, 'fence', '未闭合围栏应判截断');
+  assert.equal(detect(pad + '\n::: upsert script:foo\n```js\nconst a=1;\n```\n:::'), null, '闭合操作块不应判截断');
+  assert.equal(detect(pad + '\n::: upsert script:foo\n_action: append\nconst b=2;').type, 'opblock', '未闭合操作块应判截断');
+  assert.equal(detect(pad + '\n写法示例：\n```\n::: upsert script:xx\n```\n以上是格式说明。'), null, '围栏内的 ::: 示例不算截断');
+  assert.equal(detect(pad + '\n先写 <UpdateVariable>\n```json\n{"a":1}\n```\n再写 </UpdateVariable> 收尾。'), null, '最后出现的是闭标签就不算截断');
+  const t7 = detect(pad + '\n开始更新变量：\n<UpdateVariable>\n<JSONPatch>');
+  assert.equal(t7 && t7.type, 'tag', '未闭合变量标签应判截断');
+}
 
 console.log('v329 移植结构检查通过');

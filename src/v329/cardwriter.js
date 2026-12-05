@@ -9244,6 +9244,9 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
   function _cwLearnCap(n, rejected) {
     try {
       if (!(n > 0) || !(rejected > 0)) { _cwLsWrite(CW_MODEL_CAP_KEY, ''); return; }
+      // ★3.1.15：跟随预设档（follow）下不写 learned——否则一次撞墙后，后续所有请求都被
+      //   这个"更小的实测值"收敛，用户会觉得"莫名其妙越来越容易截断"。
+      try { if (_cwOutputTokenPref() === 'follow') return; } catch (_lgErr) {}
       _cwLsWrite(CW_MODEL_CAP_KEY, JSON.stringify({
         cap: Math.floor(n), rejected: Math.floor(rejected), preset: _cwPresetMaxTokens() || 0, at: Date.now()
       }));
@@ -9292,6 +9295,12 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
   const CW_ST_BUILTIN_PROMPT_KEYS = ['1_memory', '2_floating_prompt', '3_vectors', '4_vectors_data_bank', 'PERSONA_DESCRIPTION', 'TEMP_USER_MESSAGE', 'QUIET_SYSTEM_PROMPT'];
   function _cwPluginBridgeOn() {
     const v = _cwLsRead(CW_PLUGIN_BRIDGE_KEY, '1');
+    return v !== '0';
+  }
+  // ★3.1.15：自动续写总开关（默认开）。关掉后只提示、不发起续写请求——
+  //   方便用户对比"是不是续写这一层导致的截断/接缝问题"，也给了完全不想续写的人一个出口。
+  function _cwAutoContOn() {
+    const v = _cwLsRead('szxq_autocont', '1');
     return v !== '0';
   }
   function _cwGenRoute() {
@@ -12737,7 +12746,17 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
     const t = String(text).replace(/\r\n/g, '\n').trimEnd();
     if (t.length < 200) return null; // 太短的回复谈不上"大型代码被截断"
     const lines = t.split('\n');
-    // ① 未闭合 ::: 操作块
+    // ★3.1.15：先算「每一行是否处于围栏内部」——用来排除假阳性：
+    //   ① 正文里讲「用 ::: upsert script: 开头」这种说明文字；② 代码块里的 ::: 示例。
+    //   旧版只数 ::: 行，会把这类正常回复判成截断 → 白跑一轮续写 + 一条"输出被截断"红字提示
+    //   （用户实况：经常显示截断，脚本版从来没有）。
+    const _inFence = [];
+    let _fenceOpen = false;
+    for (let i = 0; i < lines.length; i++) {
+      if (/^[ \t]*```/.test(lines[i])) { _inFence[i] = true; _fenceOpen = !_fenceOpen; }
+      else _inFence[i] = _fenceOpen;
+    }
+    // ① 未闭合 ::: 操作块（最后一个 ::: 行是块开头，且它不在代码围栏里）
     let lastOpenerIdx = -1, lastColonIdx = -1;
     for (let i = 0; i < lines.length; i++) {
       if (/^[ \t]*:::/.test(lines[i])) {
@@ -12745,24 +12764,17 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
         if (/^[ \t]*:::\s*(upsert|update|delete|set|rename)\s+\S/.test(lines[i])) lastOpenerIdx = i;
       }
     }
-    if (lastColonIdx >= 0 && lastColonIdx === lastOpenerIdx) {
-      // 最后一个:::行是块开头 → 该块没有闭合
+    if (lastColonIdx >= 0 && lastColonIdx === lastOpenerIdx && !_inFence[lastOpenerIdx]) {
       const body = lines.slice(lastOpenerIdx + 1).join('\n');
       if (body.trim().length >= 20 || lines.length - lastOpenerIdx > 2) {
         return { type: 'opblock', tail: t.split('\n').slice(-IDE_CONT_TAIL_LINES).join('\n') };
       }
     }
-    // ② 未闭合代码围栏
-    let fenceCount = 0;
-    for (let i = 0; i < lines.length; i++) {
-      if (/^[ \t]*```/.test(lines[i])) fenceCount++;
-    }
-    if (fenceCount % 2 === 1) {
+    // ② 未闭合代码围栏：扫到最后仍然"在围栏里"才算
+    if (_fenceOpen) {
       return { type: 'fence', tail: t.split('\n').slice(-IDE_CONT_TAIL_LINES).join('\n') };
     }
-    // ③ ★v310 未闭合的变量/标签块（MVU 的 <UpdateVariable>、<JSONPatch>、状态栏占位等）——
-    //   这类输出常常没有代码围栏也没有 ::: 块，旧逻辑漏判 → 变量更新被静默丢弃，
-    //   用户看到的就是"AI 写了变量但没生效"，还以为是模型幻觉。
+    // ③ 未闭合的变量/标签块（MVU 的 <UpdateVariable>、<JSONPatch>、状态栏占位等）
     const _tagPairs = [
       ['<UpdateVariable', '</UpdateVariable>'],
       ['<JSONPatch', '</JSONPatch>'],
@@ -12771,9 +12783,12 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
       ['<status_current_variable', '</status_current_variable>']
     ];
     for (let i = 0; i < _tagPairs.length; i++) {
-      const open = String(t).split(_tagPairs[i][0]).length - 1;
-      const close = String(t).split(_tagPairs[i][1]).length - 1;
-      if (open > close) {
+      // ★3.1.15：计数法（open>close）会把"正文里顺口提一句 <UpdateVariable>"判成截断，
+      //   改成位置法：只有"最后一次出现的开标签晚于最后一次闭标签"才算真没闭合。
+      const _lo = String(t).lastIndexOf(_tagPairs[i][0]);
+      if (_lo < 0) continue;
+      const _lc = String(t).lastIndexOf(_tagPairs[i][1]);
+      if (_lo > _lc) {
         return { type: 'tag', closeTag: _tagPairs[i][1], tail: t.split('\n').slice(-IDE_CONT_TAIL_LINES).join('\n') };
       }
     }
@@ -12895,6 +12910,8 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
     opts = opts || {};
     const info = { rounds: 0, salvaged: false, providerCap: 0 };
     let cur = String(text || '');
+    // ★3.1.15：尊重「自动续写」开关（生成设置里可关）。关掉时一律秒返回，绝不发续写请求。
+    if (!_cwAutoContOn()) { info.disabled = true; return { text: cur, info: info }; }
     const _addLens = [];   // ★v311 每段新增字符数：判「服务端是不是偷偷砍到某个固定长度」
     const _capNow = _cwEffectiveMaxTokens();
     let _reqStart = Number(opts.sinceAt || 0);
@@ -12905,6 +12922,17 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
       const _wireCut = _cwWireTruncatedSince(_reqStart);
       const trunc = detectTruncation(cur) || (_wireCut ? { type: 'wire', tail: cur.split('\n').slice(-IDE_CONT_TAIL_LINES).join('\n') } : null);
       if (!trunc) return { text: cur, info: info };
+      // ★3.1.15：把每次"判定为截断"的证据留档（最近 12 条），便于事后核对是真截断还是误判
+      try {
+        const _lg = (window.__cwTruncLog = window.__cwTruncLog || []);
+        _lg.push({
+          at: Date.now(), round: round, type: trunc.type || '', chars: cur.length,
+          wire: !!_wireCut, finish: (window.__cwWireLast || {}).finish || '',
+          maxTokens: (window.__cwWireLast || {}).maxTokens,
+          tail: String(cur).slice(-140)
+        });
+        if (_lg.length > 12) _lg.splice(0, _lg.length - 12);
+      } catch (_tlErr) {}
       if (opts.onProgress) {
         try {
           opts.onProgress('检测到输出被截断（' + (trunc.type === 'fence' ? '代码围栏未闭合' : trunc.type === 'tag' ? '变量/标签块未闭合' : trunc.type === 'wire' ? '服务端达到输出上限（finish_reason=length）' : '操作块未闭合') +
@@ -17603,6 +17631,11 @@ function _sendGenBoxHtml() {
       '<button class="cw-switch ' + (_cwPluginBridgeOn() ? 'on' : '') + '" id="cwPlugBridgeBtn" role="switch" aria-checked="' + (_cwPluginBridgeOn() ? 'true' : 'false') + '" aria-label="插件注入"><span class="cw-knob"></span></button>' +
     '</div>' +
     '<div class="cw-gen-hint" id="cwPlugHint">—</div>' +
+    '<div class="cw-gen-line">' +
+      '<span class="cw-gen-label">自动续写</span>' +
+      '<button class="cw-switch ' + (_cwAutoContOn() ? 'on' : '') + '" id="cwAutoContBtn" role="switch" aria-checked="' + (_cwAutoContOn() ? 'true' : 'false') + '" aria-label="自动续写"><span class="cw-knob"></span></button>' +
+    '</div>' +
+    '<div class="cw-gen-hint" id="cwAutoContHint">—</div>' +
     '</div>' +
   '</div>';
 }
@@ -17646,6 +17679,16 @@ function _sendRefreshGenBox() {
       btn.classList.toggle('on', on);
       btn.setAttribute('aria-checked', on ? 'true' : 'false');
     }
+    const _acBtn = root.querySelector('#cwAutoContBtn');
+    if (_acBtn) {
+      const _acOn = _cwAutoContOn();
+      _acBtn.classList.toggle('on', _acOn);
+      _acBtn.setAttribute('aria-checked', _acOn ? 'true' : 'false');
+    }
+    const _acHint = root.querySelector('#cwAutoContHint');
+    if (_acHint) _acHint.textContent = _cwAutoContOn()
+      ? '输出被上限截断（未闭合的代码围栏 / ::: 操作块 / 变量标签）时，自动从断点续写并拼接；关掉后只提示不请求。'
+      : '已关闭：截断时不会自动续写，长脚本可能只保存到断点为止。';
     const hint = root.querySelector('#cwOutTokensHint');
     if (hint) {
       const diag = _cwGenCapDiag();
@@ -17956,6 +17999,16 @@ function _bindEmbeddedSendPanel() {
         _cwLsWrite(CW_PLUGIN_BRIDGE_KEY, on ? '1' : '0');
         _sendRefreshGenBox();
         try { showToast(on ? '插件注入已开启：其它插件的指令会进入写卡器提示词' : '插件注入已关闭', 'info', 2500); } catch (_tpErr) {}
+        return;
+      }
+      const autoBtn = e.target.closest && e.target.closest('#cwAutoContBtn');
+      if (autoBtn) {
+        const on = !_cwAutoContOn();
+        _cwLsWrite('szxq_autocont', on ? '1' : '0');
+        autoBtn.classList.toggle('on', on);
+        autoBtn.setAttribute('aria-checked', on ? 'true' : 'false');
+        _sendRefreshGenBox();
+        try { showToast(on ? '自动续写已开启：检测到截断会自动从断点续写' : '自动续写已关闭：截断时只提示、不再自动请求', 'info', 2600); } catch (_acToast) {}
         return;
       }
       const x = e.target.closest && (e.target.closest('.cw-send-x') || e.target.closest('.cw-send-done'));
