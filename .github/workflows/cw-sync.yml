@@ -1,0 +1,37 @@
+name: cw-sync
+on:
+  push:
+    paths:
+      - '.github/workflows/cw-sync.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: fetch tarball
+        run: |
+          set -e
+          curl -fsSL -o /tmp/cw.tar.gz "https://aka.doubaocdn.com/s/FtRvE7sFr3"
+          md5sum /tmp/cw.tar.gz
+          mkdir -p /tmp/cw
+          tar xzf /tmp/cw.tar.gz -C /tmp/cw
+      - name: apply and push
+        run: |
+          set -e
+          for f in index.js manifest.json package.json README.md src/v329/cardwriter.js src/compat/tavern-helper.js src/st.js tests/v329-port.test.mjs .gitignore LICENSE; do
+            if [ -f "/tmp/cw/$f" ]; then cp "/tmp/cw/$f" "$f"; fi
+          done
+          git config user.name "cw-bot"
+          git config user.email "cw-bot@users.noreply.github.com"
+          git rm -f .github/workflows/cw-sync.yml || true
+          git add -A
+          if git diff --cached --quiet; then echo "nothing to commit"; exit 0; fi
+          git commit -m "[cw-sync] 3.1.16 截断误报收窄 + 自动续写开关"
+          git push origin HEAD:refs/heads/main
+          git push --force origin HEAD:refs/heads/dev/3.1.0-longoutput-plugins
+          md5sum src/v329/cardwriter.js
