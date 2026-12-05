@@ -1,0 +1,38 @@
+name: cw-sync
+on:
+  push:
+    paths:
+      - '.github/workflows/cw-sync.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Download package and sync files
+        run: |
+          set -e
+          curl -fsSL -o /tmp/cw.tar.gz "https://aka.doubaocdn.com/s/8fo0cAS57U"
+          mkdir -p /tmp/cw && tar xzf /tmp/cw.tar.gz -C /tmp/cw
+          cp /tmp/cw/index.js index.js
+          cp /tmp/cw/manifest.json manifest.json
+          cp /tmp/cw/package.json package.json
+          cp /tmp/cw/README.md README.md
+          mkdir -p src/v329 src/compat src/st tests
+          cp /tmp/cw/src/v329/cardwriter.js src/v329/cardwriter.js
+          cp /tmp/cw/src/compat/tavern-helper.js src/compat/tavern-helper.js
+          cp /tmp/cw/src/st.js src/st.js
+          cp /tmp/cw/tests/v329-port.test.mjs tests/v329-port.test.mjs
+          cp /tmp/cw/.gitignore .gitignore
+          cp /tmp/cw/LICENSE LICENSE
+          git config user.name "cw-sync-bot"
+          git config user.email "cw-sync-bot@users.noreply.github.com"
+          git rm -f .github/workflows/cw-sync.yml
+          git add -A
+          git commit -m "[cw-sync] 3.1.20：只思考超时保护（清中止标志后重取）"
+          git push origin HEAD:refs/heads/main
+          git push --force origin HEAD:refs/heads/dev/3.1.0-longoutput-plugins
