@@ -24257,30 +24257,39 @@ function buildPrompt(cardData, cardGenerated, messages, agentDirective) {
         // ★优化（体验）：①方向判定更稳（水平需≥10px且≥1.5倍垂直），减少上下滚动误触切页；
         //   ②接管点补偿（从判定瞬间起算跟手，消除起点偏移）；③顶部进度指示条实时反馈
         (function setupSwipeNav() {
-          const mainEl = doc.querySelector('.main');
-          if (!mainEl) return;
+          // ★3.1.14 修复：旧实现把 touchstart/move/end 绑在 `.main` 这个节点上。UI 一旦重建
+          //   （切主题、重开面板、renderChatUI 重新挂载），新 `.main` 上没有任何监听器，
+          //   而 bindEvents 只在打开时跑一次 → 左右滑动悄悄失效（用户实况：滑动进界面没了）。
+          //   现在改为绑在 document 上（document 不会被替换），每次手势再惰性解析 `.main` / 三栏，
+          //   并给 document 打 `__cwSwipeNavBound` 防重复绑定。
           const win = doc.defaultView || window;
-          const chatPanel = mainEl.querySelector('.chat-panel');
-          const previewPanel = mainEl.querySelector('.preview-panel');
-          const sendPanel = mainEl.querySelector('.send-content-panel');
-          if (!chatPanel || !previewPanel || !sendPanel) return;
+          if (doc.__cwSwipeNavBound) return;
+          doc.__cwSwipeNavBound = true;
           const SWIPE_THRESHOLD = 55;   // 超过该位移才切换
           const EDGE_RATIO = 0.28;      // 首页/末页继续拖动时的阻尼系数
           const BACK_EDGE_GUARD = 24;   // 避开系统“右滑返回”边缘手势
+          const getMain = function() { try { return doc.querySelector('.main'); } catch (_gm) { return null; } };
+          const getPanels = function(mainEl) {
+            if (!mainEl) return {};
+            return {
+              chatPanel: mainEl.querySelector('.chat-panel'),
+              previewPanel: mainEl.querySelector('.preview-panel'),
+              sendPanel: mainEl.querySelector('.send-content-panel')
+            };
+          };
           let _ind = null;
-          try { _ind = doc.getElementById('swipeIndicator'); } catch (_) {}
           let startX = 0, startY = 0, lock = null, dx = 0, lockDx = 0, fromPanel = 'chat';
           try {
             if (localStorage.getItem('szxq_swipe_gesture_hint_v2') !== '1') {
               localStorage.setItem('szxq_swipe_gesture_hint_v2', '1');
               win.setTimeout(function() {
-                showToast('手势提示：聊天区右滑进入发送内容，左滑进入预览；发送内容左滑、预览右滑回到聊天', 'info', 6500);
+                try { showToast('手势提示：聊天区右滑进入发送内容，左滑进入预览；发送内容左滑、预览右滑回到聊天', 'info', 6500); } catch (_hintErr) {}
               }, 700);
             }
           } catch (_gestureHintErr) {}
 
           // 起点是否落在可横向滚动的容器内（如快捷按钮横滚条/宽表格），若是则不拦截手势
-          function inHScroller(node) {
+          function inHScroller(node, mainEl) {
             let el = node;
             while (el && el !== mainEl && el.nodeType === 1) {
               const ovx = win.getComputedStyle(el).overflowX;
@@ -24289,17 +24298,20 @@ function buildPrompt(cardData, cardGenerated, messages, agentDirective) {
             }
             return false;
           }
-          function applyTransform() {
+          function applyTransform(mainEl, panels) {
+            if (!mainEl || !panels || !panels.chatPanel || !panels.previewPanel || !panels.sendPanel) return;
             const w = mainEl.clientWidth;
             const idx = fromPanel === 'preview' ? 2 : (fromPanel === 'send' ? 0 : 1);
             const x = (-idx * w + dx) + 'px';
-            sendPanel.style.transform = 'translateX(' + x + ')';
-            chatPanel.style.transform = 'translateX(' + x + ')';
-            previewPanel.style.transform = 'translateX(' + x + ')';
+            panels.sendPanel.style.transform = 'translateX(' + x + ')';
+            panels.chatPanel.style.transform = 'translateX(' + x + ')';
+            panels.previewPanel.style.transform = 'translateX(' + x + ')';
           }
           function finishSwipe() {
             if (lock !== 'horizontal') { lock = null; return; }
-            mainEl.classList.remove('swiping'); // 恢复过渡；内联 transform 仍占住当前手势位置
+            const mainEl = getMain();
+            const panels = getPanels(mainEl);
+            if (mainEl) mainEl.classList.remove('swiping'); // 恢复过渡；内联 transform 仍占住当前手势位置
             let nextPanel = fromPanel;
             if (dx < -SWIPE_THRESHOLD) {
               if (fromPanel === 'send') nextPanel = 'chat';
@@ -24310,7 +24322,7 @@ function buildPrompt(cardData, cardGenerated, messages, agentDirective) {
             }
             const moved = nextPanel !== fromPanel;
             if (typeof window.__cwSetMainPanel === 'function') window.__cwSetMainPanel(nextPanel);
-            else {
+            else if (mainEl) {
               mainEl.classList.toggle('tab-send', nextPanel === 'send');
               mainEl.classList.toggle('tab-preview', nextPanel === 'preview');
             }
@@ -24322,33 +24334,46 @@ function buildPrompt(cardData, cardGenerated, messages, agentDirective) {
               win.setTimeout(function () { if (_ind) { _ind.style.width = '0'; _ind.style.background = ''; } }, 170);
             }
             if (moved) {
-              try { if (navigator && navigator.vibrate) navigator.vibrate(8); } catch (_) {}
+              try { if (navigator && navigator.vibrate) navigator.vibrate(8); } catch (_vibErr) {}
             }
             // 双 rAF：先让浏览器按内联位置绘制一帧（与手指离开点一致，无跳变），再清内联触发 CSS 过渡
             win.requestAnimationFrame(function () {
               win.requestAnimationFrame(function () {
-                sendPanel.style.transform = '';
-                chatPanel.style.transform = '';
-                previewPanel.style.transform = '';
+                const _m2 = getMain();
+                const _p2 = getPanels(_m2);
+                if (!_p2.chatPanel) return;
+                _p2.sendPanel.style.transform = '';
+                _p2.chatPanel.style.transform = '';
+                _p2.previewPanel.style.transform = '';
               });
             });
             lock = null;
           }
-          mainEl.addEventListener('touchstart', function (e) {
+          doc.addEventListener('touchstart', function (e) {
+            const mainEl = getMain();
+            if (!mainEl) { lock = 'skip'; return; }
+            const panels = getPanels(mainEl);
+            if (!panels.chatPanel || !panels.previewPanel || !panels.sendPanel) { lock = 'skip'; return; }
             const _singlePanelMode = win.matchMedia('(max-width:900px)').matches ||
               (win.matchMedia('(pointer:coarse)').matches && win.matchMedia('(max-height:600px)').matches);
             if (!_singlePanelMode) { lock = 'skip'; return; }
-            const t = e.touches[0], node = e.target;
+            const t = e.touches && e.touches[0];
+            if (!t) { lock = 'skip'; return; }
+            const node = e.target;
             startX = t.clientX; startY = t.clientY; lock = null; dx = 0; lockDx = 0;
+            try { _ind = doc.getElementById('swipeIndicator'); } catch (_indErr) { _ind = null; }
             if (_ind) { _ind.style.width = '0'; _ind.classList.remove('on'); }
-            if (node.closest && node.closest('input,textarea,select,[contenteditable="true"]')) { lock = 'skip'; return; }
-            if (inHScroller(node)) { lock = 'skip'; return; }
+            if (node && node.closest && node.closest('input,textarea,select,[contenteditable="true"]')) { lock = 'skip'; return; }
+            if (inHScroller(node, mainEl)) { lock = 'skip'; return; }
             fromPanel = mainEl.classList.contains('tab-preview') ? 'preview' :
               (mainEl.classList.contains('tab-send') ? 'send' : 'chat');
           }, { passive: true });
-          mainEl.addEventListener('touchmove', function (e) {
+          doc.addEventListener('touchmove', function (e) {
             if (lock === 'skip' || lock === 'vertical') return;
-            const t = e.touches[0];
+            const mainEl = getMain();
+            if (!mainEl) return;
+            const t = e.touches && e.touches[0];
+            if (!t) return;
             const rawDx = t.clientX - startX, rawDy = t.clientY - startY;
             if (lock !== 'horizontal') {
               // ★优化：方向判定更稳——水平位移≥10px 且明显强于垂直（≥1.5倍）才接管，
@@ -24371,11 +24396,11 @@ function buildPrompt(cardData, cardGenerated, messages, agentDirective) {
               _ind.style.width = _pct + '%';
               if (_pct > 0) _ind.classList.add('on');
             }
-            applyTransform();
+            applyTransform(mainEl, getPanels(mainEl));
             if (e.cancelable) e.preventDefault();
           }, { passive: false });
-          mainEl.addEventListener('touchend', finishSwipe, { passive: true });
-          mainEl.addEventListener('touchcancel', finishSwipe, { passive: true });
+          doc.addEventListener('touchend', finishSwipe, { passive: true });
+          doc.addEventListener('touchcancel', finishSwipe, { passive: true });
         })();
         // ========== Agent模式：无Tab切换按钮（renderChatUI 已移除 tab-switcher，此绑定自然为空，仅留注释说明） ==========
       }
@@ -24438,7 +24463,10 @@ function buildPrompt(cardData, cardGenerated, messages, agentDirective) {
               e.preventDefault();
             }
           }, true);
-          pWin.addEventListener('resize', _updateState);
+          // ★3.1.15 修复：这里误用了只在外层浮动图标闭包里定义的 pWin → ReferenceError，
+          //   抛在 bindScrollControls 中间，导致后面的 bindSwipeGesture() 永远执行不到，
+          //   移动端左右滑动整块失效（用户实况）。改用 doc 自己的 window。
+          try { (doc.defaultView || window).addEventListener('resize', _updateState, { passive: true }); } catch (_rsErr) {}
         }
         const sbBtn = doc.getElementById('scrollBottomBtn');
         if (sbBtn) {

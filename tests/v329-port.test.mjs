@@ -491,4 +491,11 @@ assert.ok(v329.includes('is-scrollable'), '快捷条溢出态应有可滚提示'
 assert.ok(v329.includes('__cwStreamVsGen'), '流式全文优先应有长度诊断');
 assert.ok(v329.includes('String(_streamFullText).trim().length > String(finalText'), '流式累积全文更长时应优先采用');
 
+assert.ok(v329.includes('__cwSwipeNavBound'), '滑动手势应绑在 document 上（UI 重建不丢）');
+assert.ok(v329.includes("doc.addEventListener('touchstart'"), '手势监听器应挂在 document');
+assert.ok(v329.includes('const getMain = function'), '手势应惰性解析 .main');
+
+assert.ok(v329.includes('(doc.defaultView || window).addEventListener(\'resize\', _updateState'), '快捷条 resize 刷新应使用 doc 自己的 window（pWin 未定义会中断绑定）');
+assert.ok(!v329.includes("pWin.addEventListener('resize', _updateState)"), '不得再引用未定义的 pWin');
+
 console.log('v329 移植结构检查通过');
