@@ -165,7 +165,9 @@ assert.match(v329, /function _cwBuildGenParams\(opts\)/, '应集中构造生成�
 assert.match(v329, /gp\.custom_api = \{ max_tokens: lim \}/, '输出上限必须经 custom_api.max_tokens 透传');
 assert.match(v329, /const CW_OUTPUT_AUTO_FLOOR = 8192;/, '「预设偏低」提示阈值常量应保留');
 assert.equal((v329.match(/genParams = _cwBuildGenParams\(\{?/g) || []).length, 2, 'callAI 与 callAIStream 都应走统一构造点');
-assert.match(v329, /let genParams = _cwBuildGenParams\(\);\n/, 'callAI 的参数变量需可被 token 超限回退改写');
+assert.match(v329, /let genParams = _cwBuildGenParams\(/, 'callAI 的参数变量需可被 token 超限回退改写');
+assert.match(v329, /_cwPromptOverrideTake/, '应有一次性提示词覆盖取用');
+assert.match(v329, /window\.__cwEmptyRetry/, '正文为空重试要留证据');
 assert.match(v329, /_cwIsTokenLimitError\(_capErr\)/, 'max_tokens 超模型能力时应自动退回跟随预设重试');
 assert.match(v329, /responseLength: lim > 0 \? lim : null/, '原生管线通道应用 responseLength 传输出上限');
 // ② 插件注入桥：extensionPrompts 必须进写卡器提示词

@@ -3775,7 +3775,7 @@ svg.ic{display:inline-block;vertical-align:-.18em;flex-shrink:0;transition:color
 .module-item.partial{color:var(--amber-text);background:linear-gradient(135deg,var(--amber-soft),rgba(202,138,4,.12));border:1px solid var(--amber-border);font-weight:500}
 .module-item.partial:hover{box-shadow:0 4px 12px rgba(202,138,4,.15)}
 .module-item.todo{color:var(--muted);background:var(--surface-soft);border:1px solid var(--line-soft)}
-.json-modal,.modal{position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(27,27,28,.32);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);display:flex;align-items:center;justify-content:center;z-index:100001}
+.json-modal,.modal{position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(27,27,28,.55);display:flex;align-items:center;justify-content:center;z-index:100001}
 /* ===== 模态增强（第12轮新增）：背景滚动锁定 + 入场动画 ===== */
 body.modal-open{overflow:hidden}
 .json-modal,.modal{animation:modal-fade .18s ease}
@@ -4941,7 +4941,7 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
 @media(max-width:900px), (pointer:coarse) and (max-height:600px){#moreMenu .preview-switch-btn{display:flex}}
 
 /* ---------- 应用内确认弹窗（替代原生 confirm） ---------- */
-.ui-modal{position:fixed;inset:0;z-index:320;display:flex;align-items:center;justify-content:center;padding:var(--sp-4);background:rgba(16,24,40,.42);animation:modal-fade .12s ease}
+.ui-modal{position:fixed;inset:0;z-index:100010;border-radius:0;display:flex;align-items:center;justify-content:center;padding:var(--sp-4);background:rgba(16,24,40,.42);animation:modal-fade .12s ease}
 :root[data-theme="dark"] .ui-modal{background:rgba(0,0,0,.6)}
 .ui-dialog{width:min(440px,100%);max-height:80vh;display:flex;flex-direction:column;background:var(--surface);border:1px solid var(--hairline);
   border-radius:var(--rd-lg);box-shadow:var(--el-3);padding:var(--sp-5);animation:modal-pop .16s cubic-bezier(.2,.8,.3,1)}
@@ -4983,7 +4983,7 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
 }
 
 /* ---------- v227 应用内提示条（父页面的 toastr 被全屏 iframe 遮住，用户其实看不见） ---------- */
-.cw-toast-layer{position:fixed;left:50%;bottom:104px;transform:translateX(-50%);z-index:310;display:flex;flex-direction:column-reverse;
+.cw-toast-layer{position:fixed;left:50%;bottom:104px;transform:translateX(-50%);z-index:100020;display:flex;flex-direction:column-reverse;
   align-items:center;gap:8px;pointer-events:none;width:min(440px,calc(100% - 28px))}
 @media(max-width:768px){.cw-toast-layer{bottom:92px}}
 .cw-toast{position:relative;overflow:hidden;pointer-events:auto;display:flex;align-items:flex-start;gap:9px;width:100%;padding:10px 12px;
@@ -7124,6 +7124,7 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
     '<div class="topbar-right">' +
     '<span class="phase" id="phaseLabel">0%</span>' +
     // ★v3.1.12：写入酒馆从「更多」提到顶栏，作为右上角主操作；「更多」紧随其后
+    '<button class="icon-btn cw-send-expand-btn" id="sendExpandBtn" aria-label="打开发送内容" title="打开发送内容栏（决定这一轮发给 AI 的内容）">' + svgIcon('sliders', 15) + '<span class="topbar-save-label">发送内容</span></button>' +
     '<button class="icon-btn topbar-save" id="saveBtn" aria-label="写入酒馆" title="把当前卡片装配并写入酒馆角色卡（Ctrl/Cmd+S）">' + svgIcon('save', 15) + '<span class="topbar-save-label">写入酒馆</span></button>' +
     '<div class="more-wrap" id="moreWrap">' +
     '<button class="icon-btn" id="moreBtn" aria-label="更多设置" aria-expanded="false" title="更多：工作区 / 权限 / 风格 / 流式 / 压缩 / 回溯 / 主题">' + svgIcon('menu', 15) + ' 更多</button>' +
@@ -12110,7 +12111,7 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
     }
     // ===== 【写卡预设】AI生成参数（与写卡.json数值一致） =====
     // ★v310：生成参数统一从 _cwBuildGenParams() 取（输出上限走 custom_api，见该函数注释）
-    let genParams = _cwBuildGenParams();
+    let genParams = _cwBuildGenParams((_opts && _opts.maxTokens) ? { limit: Number(_opts.maxTokens) } : undefined);
     // ★v310 插件注入桥：把其它插件 setExtensionPrompt 的内容拼进本轮 user 消息
     //   （generateRaw / TavernHelper.generate 这两条直连通道要靠它才能让插件"看得见"；
     //    generateQuietPrompt 走 ST 原生管线，ST 自己会合并 extensionPrompts，不能重复拼）
@@ -12577,6 +12578,34 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
             }
           }
         } catch (_fbErr) { logWarn('streamNonStreamFallback', _fbErr); }
+      }
+      // ★3.1.17「对话一会儿就只显示思考、正文一句没有」：长上下文时模型把预算耗在思考上，
+      //   正文被输出上限直接掐成空。旧逻辑只在「完全没有流事件」时兜底一次，且沿用同一个
+      //   小上限 → 同样被掐空。这里改成：正文为空但确实思考过 → 用显式大上限再取一次。
+      if (!String(finalText || '').trim() && !window.__cwAbortRequested) {
+        try {
+          const _capNow = Math.max(16384, Number(typeof _cwEffectiveMaxTokens === 'function' ? _cwEffectiveMaxTokens() : 0) || 0);
+          const _fbDiag = { at: Date.now(), cap: _capNow, reasoningChars: String(_reasoningRaw || '').length, ok: false };
+          try { window.__cwEmptyRetry = _fbDiag; } catch (_erdErr) {}
+          if (String(_reasoningRaw || '').trim()) {
+            try { showToast('本轮模型只输出了思考，已用更宽的输出上限（' + _capNow + '）自动重试一次', 'info', 3200); } catch (_ertErr) {}
+          }
+          const _fb2 = await callAI(prompt, { maxTokens: _capNow });
+          if (_fb2 && String(_fb2).trim()) {
+            finalText = String(_fb2).trim();
+            _reasoningRaw = String(window.__cwLastReasoning || _reasoningRaw || '').trim();
+            _fbDiag.ok = true;
+          }
+        } catch (_fb2Err) { logWarn('emptyContentRetry', _fb2Err); }
+      }
+      // 重试后仍然空正文 → 明说原因，别再让用户对着「只有思考」的界面干等
+      if (!String(finalText || '').trim() && !window.__cwAbortRequested) {
+        try {
+          const _w = window.__cwWireLast || {};
+          const _fin = _w.finish || '未知';
+          showToast('⚠️ 本轮没有正文：模型只产出了思考（请求上限 ' + (_w.maxTokens || '跟随预设') + '，结束原因 ' + _fin +
+            '）。已自动放大上限重试一次仍为空，可点「重试」，或新建对话/删减历史后再试', 'error', 9000);
+        } catch (_emptyToastErr) {}
       }
       // ★v318 思考收尾：实时通道已在正文首字时折叠；此处只补最终帧 / 兜底补放
       if (typeof handlers.onReasoning === 'function') {
@@ -17571,6 +17600,8 @@ function _sendPanelStyle() {
     '.ctx-actions.is-scrollable{cursor:grab}',
     '.ctx-actions.is-dragging{cursor:grabbing}',
     '.ctx-actions.is-dragging *{pointer-events:none}',
+    '.cw-send-expand-btn{display:none}',
+    '@media(min-width:901px){body.cw-send-collapsed .cw-send-expand-btn{display:inline-flex}}',
     '.cw-gen-box{padding:9px 14px 4px;border-bottom:1px solid var(--hairline);background:var(--surface-soft)}',
     '.cw-gen-line{display:flex;align-items:center;gap:8px;min-height:26px}',
     '.cw-gen-label{font-size:11.5px;color:var(--ink-soft);flex:0 0 auto;min-width:76px}',
@@ -17636,6 +17667,11 @@ function _sendGenBoxHtml() {
       '<button class="cw-switch ' + (_cwAutoContOn() ? 'on' : '') + '" id="cwAutoContBtn" role="switch" aria-checked="' + (_cwAutoContOn() ? 'true' : 'false') + '" aria-label="自动续写"><span class="cw-knob"></span></button>' +
     '</div>' +
     '<div class="cw-gen-hint" id="cwAutoContHint">—</div>' +
+    '<div class="cw-gen-line">' +
+      '<span class="cw-gen-label">提示词</span>' +
+      '<button class="cw-preset" id="cwPromptViewBtn" type="button" title="查看这一轮实际发给 AI 的完整提示词，可直接改">查看 / 编辑本轮提示词</button>' +
+    '</div>' +
+    '<div class="cw-gen-hint" id="cwPromptOvHint">—</div>' +
     '</div>' +
   '</div>';
 }
@@ -17664,6 +17700,90 @@ function _cwGenBoxApply(open) {
     if (sum) sum.textContent = _cwGenBoxSummary();
   } catch (_e) {}
 }
+// ★3.1.17 提示词查看/编辑：把「这一轮实际发给 AI 的完整提示词」摊开给用户改
+//   只影响下一次发送（发送后自动失效），不动任何卡片数据，避免和自动续写/Agent 步骤抢提示词。
+const CW_PROMPT_OV_KEY = 'szxq_prompt_override_v1';
+function _cwPromptOverrideGet() {
+  try { return String(_cwLsRead(CW_PROMPT_OV_KEY, '') || ''); } catch (_e) { return ''; }
+}
+function _cwPromptOverrideSet(txt) {
+  try {
+    const v = String(txt == null ? '' : txt);
+    if (!v.trim()) { _cwLsWrite(CW_PROMPT_OV_KEY, ''); return ''; }
+    _cwLsWrite(CW_PROMPT_OV_KEY, v);
+    return v;
+  } catch (_e) { return ''; }
+}
+function _cwPromptOverrideTake() {
+  try {
+    const v = _cwPromptOverrideGet();
+    if (v) _cwLsWrite(CW_PROMPT_OV_KEY, '');
+    return v;
+  } catch (_e) { return ''; }
+}
+function _cwPromptSnapshot() {
+  try {
+    const last = window.__cwLastPrompt;
+    if (last && String(last).trim()) return String(last);
+  } catch (_e) {}
+  try {
+    if (typeof buildPrompt !== 'function') return '';
+    const msgs = (typeof getCurrentMessages === 'function') ? getCurrentMessages() : [];
+    return buildPrompt(cardData, false, msgs);
+  } catch (_e) { return ''; }
+}
+function _cwShowPromptModal() {
+  const D = _sendDoc();
+  const old = D.getElementById('cwPromptModal');
+  if (old && old.parentNode) old.parentNode.removeChild(old);
+  const shot = _cwPromptSnapshot();
+  const ov = _cwPromptOverrideGet();
+  const mask = D.createElement('div');
+  mask.id = 'cwPromptModal';
+  mask.style.cssText = 'position:fixed;inset:0;z-index:100030;background:rgba(27,27,28,.55);display:flex;align-items:center;justify-content:center;padding:18px';
+  const card = D.createElement('div');
+  card.style.cssText = 'width:100%;max-width:860px;max-height:86vh;display:flex;flex-direction:column;background:var(--surface);border-radius:14px;box-shadow:0 18px 50px rgba(0,0,0,.28);overflow:hidden';
+  const head = D.createElement('div');
+  head.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 16px;border-bottom:1px solid var(--line-soft)';
+  head.innerHTML = '<div style="font-weight:600;color:var(--accent-deep)">本轮实际发送的提示词</div>' +
+    '<div style="font-size:.74em;color:var(--muted)">' + (shot ? shot.length + ' 字' : '还没有发送记录') + ' · 改完只影响下一次发送</div>';
+  const body = D.createElement('div');
+  body.style.cssText = 'flex:1;min-height:0;padding:12px 16px;overflow:auto';
+  const ta = D.createElement('textarea');
+  ta.style.cssText = 'width:100%;height:100%;min-height:320px;box-sizing:border-box;font:12.5px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--ink);background:var(--surface-soft);border:1px solid var(--line);border-radius:10px;padding:10px 12px;resize:vertical';
+  ta.value = ov || shot || '';
+  ta.placeholder = '这里显示这一轮真正发给 AI 的完整提示词；没有记录时先发一句话再回来查看。';
+  body.appendChild(ta);
+  const foot = D.createElement('div');
+  foot.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 16px;border-top:1px solid var(--line-soft)';
+  foot.innerHTML = '<div id="cwPromptModalMsg" style="font-size:.76em;color:var(--muted)">' +
+      (ov ? '已有自定义提示词，发送后自动失效' : '不修改就直接关闭') + '</div>' +
+    '<div style="display:flex;gap:8px">' +
+      '<button class="btn btn-ghost" id="cwPromptClearBtn" type="button">清除覆盖</button>' +
+      '<button class="btn btn-ghost" id="cwPromptCancelBtn" type="button">关闭</button>' +
+      '<button class="btn btn-primary" id="cwPromptSaveBtn" type="button">保存覆盖</button>' +
+    '</div>';
+  card.appendChild(head); card.appendChild(body); card.appendChild(foot);
+  mask.appendChild(card);
+  D.body.appendChild(mask);
+  const close = function() { try { if (mask.parentNode) mask.parentNode.removeChild(mask); } catch (_e) {} };
+  mask.addEventListener('click', function(e) { if (e.target === mask) close(); });
+  D.getElementById('cwPromptCancelBtn').addEventListener('click', close);
+  D.getElementById('cwPromptClearBtn').addEventListener('click', function() {
+    _cwPromptOverrideSet('');
+    try { showToast('已清除自定义提示词', 'info', 2200); } catch (_e) {}
+    _sendRefreshGenBox();
+    close();
+  });
+  D.getElementById('cwPromptSaveBtn').addEventListener('click', function() {
+    const v = String(ta.value || '');
+    if (!v.trim()) { try { showToast('提示词不能为空', 'warning'); } catch (_e) {} return; }
+    _cwPromptOverrideSet(v);
+    try { showToast('已保存：下一次发送使用这段提示词（发送后自动失效）', 'success', 2800); } catch (_e) {}
+    _sendRefreshGenBox();
+    close();
+  });
+}
 function _sendRefreshGenBox() {
   try {
     const D = _sendDoc();
@@ -17689,6 +17809,14 @@ function _sendRefreshGenBox() {
     if (_acHint) _acHint.textContent = _cwAutoContOn()
       ? '输出被上限截断（未闭合的代码围栏 / ::: 操作块 / 变量标签）时，自动从断点续写并拼接；关掉后只提示不请求。'
       : '已关闭：截断时不会自动续写，长脚本可能只保存到断点为止。';
+    const _povHint = root.querySelector('#cwPromptOvHint');
+    if (_povHint) {
+      const _ov = _cwPromptOverrideGet();
+      _povHint.textContent = _ov
+        ? '已保存自定义提示词（' + _ov.length + ' 字），将在下一次发送时整段替换；发送后自动失效。'
+        : '查看/编辑本轮实际发送的完整提示词（改完只影响下一次发送，不动卡片数据）。';
+      _povHint.classList.toggle('warn', !!_ov);
+    }
     const hint = root.querySelector('#cwOutTokensHint');
     if (hint) {
       const diag = _cwGenCapDiag();
@@ -18011,6 +18139,11 @@ function _bindEmbeddedSendPanel() {
         try { showToast(on ? '自动续写已开启：检测到截断会自动从断点续写' : '自动续写已关闭：截断时只提示、不再自动请求', 'info', 2600); } catch (_acToast) {}
         return;
       }
+      const povBtn = e.target.closest && e.target.closest('#cwPromptViewBtn');
+      if (povBtn) {
+        try { _cwShowPromptModal(); } catch (_povErr) { console.warn('[prompt-view]', _povErr); }
+        return;
+      }
       const x = e.target.closest && (e.target.closest('.cw-send-x') || e.target.closest('.cw-send-done'));
       if (x) { _closeSendPanel(); return; }
       const tab = e.target.closest && e.target.closest('.cw-send-tab');
@@ -18083,6 +18216,7 @@ function _openSendPanel() {
       } else if (typeof window.__cwSetMainPanel === 'function') window.__cwSetMainPanel('send');
       else { mainEl.classList.remove('tab-preview'); mainEl.classList.add('tab-send'); }
     }
+    try { if (D.body) D.body.classList.remove('cw-send-collapsed'); } catch (_spBodyErr) {}
     _sendRefreshStats();
     _sendRefreshTokenLabels();
     _sendRefreshCards();
@@ -18105,6 +18239,7 @@ function _closeSendPanel() {
       try { wide = !!(D.defaultView && D.defaultView.matchMedia('(min-width:901px)').matches); } catch (_wErr) {}
       if (wide) {
         try { mainEl.classList.add('send-collapsed'); } catch (_colErr) {}
+        try { if (D.body) D.body.classList.add('cw-send-collapsed'); } catch (_colBodyErr) {}
       } else {
         if (typeof window.__cwSetMainPanel === 'function') window.__cwSetMainPanel('chat');
         else mainEl.classList.remove('tab-send', 'tab-preview');
@@ -23944,6 +24079,10 @@ function buildPrompt(cardData, cardGenerated, messages, agentDirective) {
             cardData.worldbook_name = String(_wbInput.value || '').trim();
           });
         }
+        const _sendExpandBtn = doc.getElementById('sendExpandBtn');
+        if (_sendExpandBtn) _sendExpandBtn.addEventListener('click', function() {
+          try { _openSendPanel(); } catch (_sendExpandErr) { logWarn('topbar.sendExpand', _sendExpandErr); }
+        });
         const _sendContentsBtn = doc.getElementById('sendContentsBtn');
         if (_sendContentsBtn) _sendContentsBtn.addEventListener('click', function() {
           try { _openSendPanel(); } catch (_sendPanelErr) { logWarn('moreMenu.sendContents', _sendPanelErr); }
@@ -37342,6 +37481,17 @@ async function clearSnapshotsAfter(msgIndex) {
           // ★v207 plan-mode：已批准计划注入（用户批准后本轮执行；只注入一次）
           const _planExecBlock = _buildPlanExecutionBlock();
           if (_planExecBlock) prompt = prompt + _planExecBlock;
+          // ★3.1.17 提示词快照 + 一次性覆盖（左侧栏「查看 / 编辑本轮提示词」保存的那段）
+          try {
+            window.__cwLastPrompt = prompt;
+            const _pov = (typeof _cwPromptOverrideTake === 'function') ? _cwPromptOverrideTake() : '';
+            if (_pov) {
+              prompt = _pov;
+              window.__cwLastPrompt = _pov;
+              try { showToast('本轮使用你编辑过的提示词（已自动失效）', 'info', 2600); } catch (_povT) {}
+              try { if (typeof _sendRefreshGenBox === 'function') _sendRefreshGenBox(); } catch (_povR) {}
+            }
+          } catch (_povErr) {}
           // ★v203 修复：记录 inputTokens（用于 turn-usage 面板）
           try { _HARNESS_STATE.stats.inputTokens = _hEstimateTokens(prompt); } catch (_) {}
           // ★v191 自动修正轮指令：上轮失败被写卡器自动回传——本轮只修正失败项（solo agent fail→observe→fix）
