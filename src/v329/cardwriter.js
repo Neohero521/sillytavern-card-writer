@@ -3648,8 +3648,9 @@ svg.ic{display:inline-block;vertical-align:-.18em;flex-shrink:0;transition:color
 .pv-empty-banner .peb-btn:hover{filter:brightness(1.08);transform:translateY(-1px)}
 .pv-empty-banner .peb-btn:active{transform:scale(.97)}
 .preview-body{flex:1;overflow-y:auto;padding:14px;min-height:0;-webkit-overflow-scrolling:touch}
-.pv-section{background:var(--surface);border:1px solid var(--line-soft);border-radius:var(--radius);padding:13px 15px;margin-bottom:11px;transition:all .2s cubic-bezier(.4,0,.2,1);position:relative;overflow:hidden}
-.pv-section::before{content:'';position:absolute;top:0;left:0;right:0;height:2px;background:linear-gradient(90deg,transparent,var(--accent-soft),transparent);opacity:0;transition:opacity .25s ease}
+/* ★3.1.14：overflow 从 hidden 改为 visible——hidden 会让内部 h3 的 sticky 只相对 section 自身，滚出屏幕时不吸顶（用户实况）。收起的裁剪改由子元素自己 overflow:hidden 承担。 */
+.pv-section{background:var(--surface);border:1px solid var(--line-soft);border-radius:var(--radius);padding:13px 15px;margin-bottom:11px;transition:all .2s cubic-bezier(.4,0,.2,1);position:relative;overflow:visible}
+.pv-section::before{content:'';position:absolute;top:0;left:0;right:0;height:2px;border-radius:var(--radius) var(--radius) 0 0;background:linear-gradient(90deg,transparent,var(--accent-soft),transparent);opacity:0;transition:opacity .25s ease}
 .pv-section:hover{box-shadow:0 8px 24px rgba(27,27,28,.08),0 2px 6px rgba(27,27,28,.04);border-color:var(--accent-soft);transform:translateY(-1px)}
 .pv-section:hover::before{opacity:1}
 .pv-section h3{font-size:.86em;color:var(--accent-deep);margin-bottom:9px;display:flex;align-items:center;gap:6px;justify-content:space-between;padding-bottom:7px;border-bottom:1px solid var(--line-soft);transition:border-color .2s}
@@ -3659,8 +3660,14 @@ svg.ic{display:inline-block;vertical-align:-.18em;flex-shrink:0;transition:color
 .pv-section .pv-content{font-size:.86em;color:var(--ink-soft);line-height:1.7;white-space:pre-wrap;word-break:break-word}
 /* ===== 预览折叠过渡动画（第14轮新增）===== */
 .pv-section .pv-content,.pv-section .pv-entry-list,.pv-section .pv-sub{transition:max-height .28s cubic-bezier(.4,0,.2,1),opacity .22s ease,margin .28s ease,padding .28s ease;max-height:none;opacity:1;overflow:visible}
-.pv-section.collapsed .pv-content,.pv-section.collapsed .pv-entry-list,.pv-section.collapsed .pv-sub{max-height:0;opacity:0;margin:0;padding:0}
+.pv-section.collapsed .pv-content,.pv-section.collapsed .pv-entry-list,.pv-section.collapsed .pv-sub{max-height:0;opacity:0;margin:0;padding:0;overflow:hidden}
 /* ★v3.1.12：段落标题吸顶——右侧栏滚下去后，不用滚回顶部也能直接点标题收起 */
+/* ★3.1.14：预览常驻吸顶条（当前段落名 + 收起/展开）——段落本身较短时 h3 sticky 会跟着段落一起滚走 */
+.pv-sticky-bar{position:sticky;top:0;z-index:14;display:none;align-items:center;gap:8px;padding:4px 8px;margin:0 0 8px;background:color-mix(in srgb,var(--surface) 92%,transparent);backdrop-filter:blur(8px);border:1px solid var(--line-soft);border-radius:8px;box-shadow:0 4px 12px rgba(27,27,28,.06)}
+.pv-sticky-bar .pv-sb-title{flex:1;min-width:0;text-align:left;border:none;background:transparent;color:var(--accent-deep);font-size:.84em;font-weight:600;cursor:pointer;padding:2px 0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pv-sticky-bar .pv-sb-title:hover{text-decoration:underline}
+.pv-sticky-bar .pv-sb-toggle{flex:none;border:1px solid var(--hairline);background:var(--surface);color:var(--ink-soft);font-size:11.5px;padding:3px 9px;border-radius:999px;cursor:pointer}
+.pv-sticky-bar .pv-sb-toggle:hover{border-color:var(--accent-soft);color:var(--accent-deep)}
 .pv-section > h3{position:sticky;top:0;z-index:8;background:var(--surface);border-radius:6px;padding-top:6px;margin-top:-6px}
 /* ★v3.1.12：顶栏「写入酒馆」主操作（PC 带字，窄屏只留图标，紧跟其后的就是「更多」） */
 .topbar-save{display:inline-flex;align-items:center;gap:5px;height:30px;padding:0 11px;border-radius:999px;border:1px solid var(--sage-border);background:var(--sage-soft);color:var(--sage-text);font-size:.8em;font-weight:600;cursor:pointer;flex-shrink:0;white-space:nowrap;transition:background .2s,transform .12s}
@@ -5166,6 +5173,8 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
    这些规则必须放在文件内全部历史样式之后，保证低高度横屏和粗指针设备最终生效。 */
 @media(min-width:901px){
   .send-content-panel{flex:0 0 294px;max-width:320px}
+  /* ★3.1.14：桌面端「回到聊天」= 收起左侧发送内容栏（原来 PC 是常驻列，点这两个按钮毫无反应） */
+  .main.send-collapsed .send-content-panel{display:none}
   .chat-panel{flex:1.45 1 0}
   .preview-panel{flex:1.05 1 0}
 }
@@ -12528,6 +12537,22 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
       if (!finalText || String(finalText).trim().length === 0) {
         finalText = _streamFullText;
       }
+      // ★3.1.14：流式全文优先。部分通道 generate() resolve 回来的 content 只是「最后一段」或
+      //   被后端裁短过的版本，比实时累积的全文短。旧版直接采用它 → 用户眼前明明流出了很长一段，
+      //   生成结束瞬间正文变短、随即被判「截断」（用户实况：脚本版不截断、插件版常截断）。
+      //   规则：流式确实收到过正文，且累积全文比 generate 返回的长 → 取累积全文。
+      try {
+        if (_streamReceivedAny && _streamFullText.trim() &&
+            String(_streamFullText).trim().length > String(finalText || '').trim().length) {
+          finalText = _streamFullText;
+        }
+        window.__cwStreamVsGen = {
+          at: Date.now(),
+          gen: String(cwExtractAIText(result) || '').length,
+          stream: _streamFullText.length,
+          picked: String(finalText || '').length
+        };
+      } catch (_svgErr) {}
       // ★v329.59：流式模式拿不到有效流内容（通道没发 token 事件，或 generate 在
       //   should_stream:true 下只回了结构不明的对象/流对象）→ 按非流式的方式再取一次。
       //   非流式路径本来就是直接拿 generate 的返回文本，这里复用它，不再逐个猜分片结构。
@@ -17507,6 +17532,17 @@ function _sendPanelStyle() {
     '.cw-send-done{margin-left:auto;border:none;background:var(--accent);color:#fff;font-size:11.5px;padding:7px 12px;border-radius:8px;cursor:pointer;transition:transform .16s,filter .2s}',
     '.cw-send-done:hover{filter:brightness(1.08)}',
     '.cw-send-done:active{transform:scale(.95)}',
+    // ★3.1.14 生成设置折叠头
+    '.cw-gen-head{display:flex;align-items:center;gap:6px;width:100%;border:none;background:transparent;padding:0 0 6px;cursor:pointer;text-align:left}',
+    '.cw-gen-head-t{font-size:11.5px;font-weight:600;color:var(--ink-soft);white-space:nowrap}',
+    '.cw-gen-head-s{flex:1;min-width:0;font-size:11px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:right;margin-right:2px}',
+    '.cw-gen-chev{flex:none;font-size:11px;color:var(--muted);transition:transform .22s ease}',
+    '.cw-gen-box.is-collapsed .cw-gen-chev{transform:rotate(-90deg)}',
+    '.cw-gen-box.is-collapsed .cw-gen-body{display:none}',
+    // ★3.1.14 上下文快捷条：可滚 / 可拖的鼠标光标提示
+    '.ctx-actions.is-scrollable{cursor:grab}',
+    '.ctx-actions.is-dragging{cursor:grabbing}',
+    '.ctx-actions.is-dragging *{pointer-events:none}',
     '.cw-gen-box{padding:9px 14px 4px;border-bottom:1px solid var(--hairline);background:var(--surface-soft)}',
     '.cw-gen-line{display:flex;align-items:center;gap:8px;min-height:26px}',
     '.cw-gen-label{font-size:11.5px;color:var(--ink-soft);flex:0 0 auto;min-width:76px}',
@@ -17532,7 +17568,16 @@ function _sendGenBoxHtml() {
     ['64000', '64000（手动）']
   ];
   const cur = _cwOutputTokenPref();
-  return '<div class="cw-gen-box" id="cwGenBox">' +
+  const _open = _cwGenBoxOpen();
+  // ★3.1.14：整块「生成设置」可折叠（默认折叠，省左侧栏空间）。折叠时标题行仍显示当前档位摘要，
+  //   需要改上限/通道时点一下展开。
+  return '<div class="cw-gen-box' + (_open ? '' : ' is-collapsed') + '" id="cwGenBox">' +
+    '<button type="button" class="cw-gen-head" id="cwGenBoxToggle" aria-expanded="' + (_open ? 'true' : 'false') + '" aria-controls="cwGenBody">' +
+      '<span class="cw-gen-head-t">⚙ 生成设置</span>' +
+      '<span class="cw-gen-head-s" id="cwGenBoxSum">' + _cwGenBoxSummary() + '</span>' +
+      '<span class="cw-gen-chev" aria-hidden="true">▾</span>' +
+    '</button>' +
+    '<div class="cw-gen-body" id="cwGenBody">' +
     '<div class="cw-gen-line">' +
       '<span class="cw-gen-label">单次输出上限</span>' +
       '<select id="cwOutTokensSel" class="cw-gen-sel" aria-label="单次输出上限">' +
@@ -17558,7 +17603,33 @@ function _sendGenBoxHtml() {
       '<button class="cw-switch ' + (_cwPluginBridgeOn() ? 'on' : '') + '" id="cwPlugBridgeBtn" role="switch" aria-checked="' + (_cwPluginBridgeOn() ? 'true' : 'false') + '" aria-label="插件注入"><span class="cw-knob"></span></button>' +
     '</div>' +
     '<div class="cw-gen-hint" id="cwPlugHint">—</div>' +
+    '</div>' +
   '</div>';
+}
+// ★3.1.14：生成设置折叠状态（默认折叠）
+function _cwGenBoxOpen() {
+  try { return _cwLsRead('szxq_genbox_open', '0') === '1'; } catch (_e) { return false; }
+}
+function _cwGenBoxSummary() {
+  try {
+    const pref = _cwOutputTokenPref();
+    const names = { follow: '跟随预设', parity: '保底 32768', inf: '不设上限', auto: '自动 ≥8192' };
+    const label = names[pref] || ('手动 ' + pref);
+    const d = _cwGenCapDiag();
+    const eff = d && d.effective ? String(d.effective) : '';
+    return label + (eff ? ' · ' + eff + ' tokens' : '');
+  } catch (_e) { return '跟随预设'; }
+}
+function _cwGenBoxApply(open) {
+  try {
+    const D = _sendDoc();
+    const box = D.getElementById('cwGenBox');
+    const btn = D.getElementById('cwGenBoxToggle');
+    if (box) box.classList.toggle('is-collapsed', !open);
+    if (btn) btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    const sum = D.getElementById('cwGenBoxSum');
+    if (sum) sum.textContent = _cwGenBoxSummary();
+  } catch (_e) {}
 }
 function _sendRefreshGenBox() {
   try {
@@ -17567,6 +17638,8 @@ function _sendRefreshGenBox() {
     if (!root) return;
     const sel = root.querySelector('#cwOutTokensSel');
     if (sel) sel.value = _cwOutputTokenPref();
+    const _sum = root.querySelector('#cwGenBoxSum');
+    if (_sum) _sum.textContent = _cwGenBoxSummary();
     const btn = root.querySelector('#cwPlugBridgeBtn');
     if (btn) {
       const on = _cwPluginBridgeOn();
@@ -17867,6 +17940,15 @@ function _bindEmbeddedSendPanel() {
     if (!root || root.__cwSendBound) return;
     root.__cwSendBound = true;
     root.addEventListener('click', function(e) {
+      // ★3.1.14：生成设置折叠头
+      const genToggle = e.target.closest && e.target.closest('#cwGenBoxToggle');
+      if (genToggle) {
+        const next = !_cwGenBoxOpen();
+        _cwLsWrite('szxq_genbox_open', next ? '1' : '0');
+        _cwGenBoxApply(next);
+        if (next) _sendRefreshGenBox();
+        return;
+      }
       // ★v310 生成设置：插件注入开关
       const plugBtn = e.target.closest && e.target.closest('#cwPlugBridgeBtn');
       if (plugBtn) {
@@ -17939,7 +18021,13 @@ function _openSendPanel() {
     _bindEmbeddedSendPanel();
     const mainEl = D.querySelector('.main');
     if (mainEl) {
-      if (typeof window.__cwSetMainPanel === 'function') window.__cwSetMainPanel('send');
+      try { mainEl.classList.remove('send-collapsed'); } catch (_spExpErr) {}
+      let _spWide = false;
+      try { _spWide = !!(D.defaultView && D.defaultView.matchMedia('(min-width:901px)').matches); } catch (_spwErr) {}
+      if (_spWide) {
+        // ★3.1.14：桌面端三栏平铺，不需要 tab-* 位移类（留着会在窗口变窄时突然跳到发送页）
+        try { mainEl.classList.remove('tab-send', 'tab-preview'); } catch (_spClsErr) {}
+      } else if (typeof window.__cwSetMainPanel === 'function') window.__cwSetMainPanel('send');
       else { mainEl.classList.remove('tab-preview'); mainEl.classList.add('tab-send'); }
     }
     _sendRefreshStats();
@@ -17958,8 +18046,16 @@ function _closeSendPanel() {
     const D = _sendDoc();
     const mainEl = D.querySelector('.main');
     if (mainEl) {
-      if (typeof window.__cwSetMainPanel === 'function') window.__cwSetMainPanel('chat');
-      else mainEl.classList.remove('tab-send', 'tab-preview');
+      // ★3.1.14：桌面端（≥901px）三栏平铺，tab-* 类不参与布局，原实现点「回到聊天」没有任何效果。
+      //   桌面端改为收起左侧发送内容栏（再点「更多 → 发送内容设置」或聊天区右滑可重新打开）。
+      let wide = false;
+      try { wide = !!(D.defaultView && D.defaultView.matchMedia('(min-width:901px)').matches); } catch (_wErr) {}
+      if (wide) {
+        try { mainEl.classList.add('send-collapsed'); } catch (_colErr) {}
+      } else {
+        if (typeof window.__cwSetMainPanel === 'function') window.__cwSetMainPanel('chat');
+        else mainEl.classList.remove('tab-send', 'tab-preview');
+      }
     }
     const input = D.getElementById('chatInput');
     if (input) input.focus({ preventScroll: true });
@@ -24296,6 +24392,53 @@ function buildPrompt(cardData, cardGenerated, messages, agentDirective) {
               if (mod) handleQuickAction(mod);
             });
           }
+        }
+        // ★3.1.14：顶部快捷指令条（Agent / 检查 / 写入酒馆…）在 PC 上只能靠横向滚动条，
+        //   而这条样式里 scrollbar-width:none，鼠标既滚不动也拖不动 → 补「滚轮横向滚 + 按住拖拽」。
+        const qa = doc.getElementById('ctxActions');
+        if (qa && !qa.__cwHScrollBound) {
+          qa.__cwHScrollBound = true;
+          const _canScroll = function() { return qa.scrollWidth > qa.clientWidth + 2; };
+          const _updateState = function() { try { qa.classList.toggle('is-scrollable', _canScroll()); } catch (_usErr) {} };
+          try { _updateState(); setTimeout(_updateState, 260); } catch (_usInitErr) {}
+          qa.addEventListener('wheel', function(e) {
+            if (!_canScroll()) return;
+            const d = (e.deltaY || 0) + (e.deltaX || 0);
+            if (!d) return;
+            e.preventDefault();
+            qa.scrollLeft += d;
+          }, { passive: false });
+          let _drag = null;
+          qa.addEventListener('pointerdown', function(e) {
+            if (e.button !== 0 || !_canScroll()) return;
+            _drag = { id: (typeof e.pointerId === 'number') ? e.pointerId : null, x: e.clientX, left: qa.scrollLeft, moved: false };
+          });
+          qa.addEventListener('pointermove', function(e) {
+            if (!_drag) return;
+            if (_drag.id != null && typeof e.pointerId === 'number' && e.pointerId !== _drag.id) return;
+            const dx = e.clientX - _drag.x;
+            if (!_drag.moved && Math.abs(dx) > 4) { _drag.moved = true; qa.classList.add('is-dragging'); }
+            if (!_drag.moved) return;
+            qa.scrollLeft = _drag.left - dx;
+            e.preventDefault();
+          });
+          const _endDrag = function() {
+            if (!_drag) return;
+            if (_drag.moved) qa.__cwDragGuard = Date.now();
+            _drag = null;
+            qa.classList.remove('is-dragging');
+          };
+          qa.addEventListener('pointerup', _endDrag);
+          qa.addEventListener('pointercancel', _endDrag);
+          qa.addEventListener('pointerleave', function(e) { if (_drag && e.buttons === 0) _endDrag(); });
+          // 拖拽结束时系统补发的那次 click 不应触发快捷动作
+          qa.addEventListener('click', function(e) {
+            if (qa.__cwDragGuard && Date.now() - qa.__cwDragGuard < 260) {
+              e.stopPropagation();
+              e.preventDefault();
+            }
+          }, true);
+          pWin.addEventListener('resize', _updateState);
         }
         const sbBtn = doc.getElementById('scrollBottomBtn');
         if (sbBtn) {
@@ -37327,7 +37470,8 @@ async function clearSnapshotsAfter(msgIndex) {
               window.__cwLastTruncation = {
                 at: Date.now(), rounds: _ideContInfo.rounds || 0, salvaged: !!_ideContInfo.salvaged,
                 cap: _capNow || 0, preset: _cwPresetMaxTokens() || 0,
-                providerCap: _ideContInfo.providerCap || 0, req: window.__cwLastReq || null
+                providerCap: _ideContInfo.providerCap || 0, req: window.__cwLastReq || null,
+                cont: window.__cwContinueReq || null   // ★3.1.14：续写那一枪的通道（stream/streamed/fallback）
               };
             } catch (_trErr) {}
             // ★v311 服务端砍断：连续两段新增长度几乎相同 → 真正生效的上限比设定值小（模型/中转自身限制）
@@ -40846,9 +40990,72 @@ async function clearSnapshotsAfter(msgIndex) {
       }
 
       // 预览面板交互绑定：段落折叠 + 状态栏按钮
+      // ★3.1.14：预览吸顶段标题条。段落一短，section 内的 h3 sticky 会随 section 一起滚出屏幕
+      //   （用户实况：标题还是会被滚走、滚回来才能收起）。这里在 #previewBody 顶部常驻一条
+      //   「当前段落名 + 收起/展开」，滚到任何位置都能一键收起，点标题还能跳回该段落。
+      function _pvUpdateStickyBar(body) {
+        try {
+          const bar = body && body.querySelector('#pvStickyBar');
+          if (!bar) return;
+          if (body.scrollTop <= 2) { bar.style.display = 'none'; bar.__cwSec = null; return; }
+          const secs = body.querySelectorAll('.pv-section');
+          if (!secs.length) { bar.style.display = 'none'; bar.__cwSec = null; return; }
+          const top = body.getBoundingClientRect().top;
+          const barH = bar.offsetHeight || 30;
+          let cur = null;
+          for (let i = 0; i < secs.length; i++) {
+            const r = secs[i].getBoundingClientRect();
+            if (r.top - top <= barH + 8) cur = secs[i]; else break;
+          }
+          if (!cur) { bar.style.display = 'none'; bar.__cwSec = null; return; }
+          bar.__cwSec = cur;
+          const t = cur.querySelector('h3 .sec-left') || cur.querySelector('h3');
+          const name = t ? String(t.textContent || '').replace(/\u25be/g, '').trim() : '';
+          const tBtn = bar.querySelector('.pv-sb-title');
+          if (tBtn) tBtn.textContent = name || '当前段落';
+          const sw = bar.querySelector('.pv-sb-toggle');
+          if (sw) sw.textContent = cur.classList.contains('collapsed') ? '展开' : '收起';
+          bar.style.display = 'flex';
+        } catch (_sbErr) {}
+      }
+      function _pvMountStickyBar(body) {
+        try {
+          if (!body) return;
+          let bar = body.querySelector('#pvStickyBar');
+          if (!bar) {
+            bar = doc.createElement('div');
+            bar.className = 'pv-sticky-bar';
+            bar.id = 'pvStickyBar';
+            bar.innerHTML = '<button type="button" class="pv-sb-title" title="跳到这一段">当前段落</button>' +
+              '<button type="button" class="pv-sb-toggle">收起</button>';
+            bar.querySelector('.pv-sb-toggle').addEventListener('click', function(e) {
+              e.stopPropagation();
+              const sec = bar.__cwSec;
+              if (!sec) return;
+              sec.classList.toggle('collapsed');
+              _pvRememberSectionCollapsed(sec);
+              _pvUpdateStickyBar(body);
+            });
+            bar.querySelector('.pv-sb-title').addEventListener('click', function(e) {
+              e.stopPropagation();
+              const sec = bar.__cwSec;
+              if (!sec) return;
+              try { body.scrollTop = body.scrollTop + (sec.getBoundingClientRect().top - body.getBoundingClientRect().top) - 34; } catch (_jumpErr) {}
+            });
+            if (!body.__cwPvStickyBound) {
+              body.__cwPvStickyBound = true;
+              body.addEventListener('scroll', function() { _pvUpdateStickyBar(body); }, { passive: true });
+            }
+          }
+          if (body.firstChild !== bar) body.insertBefore(bar, body.firstChild);
+          _pvUpdateStickyBar(body);
+        } catch (_msbErr) {}
+      }
+
       function bindPreviewInteractions() {
         const body = doc.getElementById('previewBody');
         if (!body) return;
+        _pvMountStickyBar(body);
         // 段落折叠（点击 h3 标题区或 pv-toggle）
         // ★v329.51：预览展开只滚动 #previewBody，绝对不能用 scrollIntoView——
         //   .main 是三张横排面板（scrollWidth=3×屏宽），scrollIntoView 会把它横向滚走，
@@ -42934,6 +43141,7 @@ async function clearSnapshotsAfter(msgIndex) {
         scale: 100,
         animEnabled: true,
         dock: null,
+        edge: null, // ★3.1.14 贴边锚定：'left'/'right'——窗口尺寸变化时按当前视口重新贴边，不再留在旧坐标
         iconData: null // 自定义图标 dataURL（为空则用内置默认图标；图片本体只进 IndexedDB）
       };
       let legacyIconData = null;
@@ -42947,6 +43155,7 @@ async function clearSnapshotsAfter(msgIndex) {
             if (typeof dFi.posX === 'number') st.posX = dFi.posX;
             if (typeof dFi.posY === 'number') st.posY = dFi.posY;
             if (dFi.dock === 'left' || dFi.dock === 'right') st.dock = dFi.dock;
+            if (dFi.edge === 'left' || dFi.edge === 'right') st.edge = dFi.edge;
             // 兼容旧版：先用于本次首屏显示，随后异步迁移到 IndexedDB。
             if (typeof dFi.icon === 'string' && dFi.icon.indexOf('data:image/') === 0) {
               legacyIconData = dFi.icon;
@@ -42963,7 +43172,8 @@ async function clearSnapshotsAfter(msgIndex) {
             posY: st.posY,
             scale: st.scale,
             animEnabled: st.animEnabled,
-            dock: st.dock
+            dock: st.dock,
+            edge: st.edge || null
           }));
           return true;
         } catch (_) {
@@ -43108,6 +43318,11 @@ async function clearSnapshotsAfter(msgIndex) {
           st.posX = w - bw - 24;
           st.posY = h - bh - 96;
         }
+        // ★3.1.14：窗口尺寸变化（全屏/还原/分屏）——贴过边的图标按当前视口重新贴边。
+        //   原实现只在停靠（dock）状态下重算，普通拖到边缘的图标保存的是绝对像素，
+        //   窗口一变宽就停在旧的“右边”，视觉上跑到屏幕中间。
+        if (!st.dock && st.edge === 'right') st.posX = w - bw - 4;
+        else if (!st.dock && st.edge === 'left') st.posX = 4;
         const _edge0 = st.dock ? 0 : 4;
         st.posX = Math.max(_edge0, Math.min(w - bw - _edge0, st.posX));
         st.posY = Math.max(4, Math.min(h - bh - 4, st.posY));
@@ -43158,6 +43373,7 @@ async function clearSnapshotsAfter(msgIndex) {
       function dockIcon(side) {
         if (!side) return;
         st.dock = side;
+        st.edge = null;
         st.posX = dockPosition(side);
         applyPosition(); // 锁边 + 加 dock class → transform 过渡滑出
         saveFi();
@@ -43167,6 +43383,7 @@ async function clearSnapshotsAfter(msgIndex) {
         if (!st.dock) return;
         const side = st.dock;
         st.dock = null;
+        st.edge = side;
         st.posX = side === 'left' ? 4 : Math.max(4, (pWin.innerWidth || 0) - (wrap.offsetWidth || FLOAT_ICON_BASE) - 4);
         if (instant) {
           const oldT = wrap.style.transition;
@@ -43371,6 +43588,7 @@ async function clearSnapshotsAfter(msgIndex) {
           h = pWin.innerHeight;
         const bw = wrap.offsetWidth || FLOAT_ICON_BASE,
           bh = wrap.offsetHeight || baseH;
+        st.edge = null; // 拖动中不做贴边锚定，松手时再判定
         st.posX = Math.max(4, Math.min(w - bw - 4, e.clientX - drag.ox));
         st.posY = Math.max(4, Math.min(h - bh - 4, e.clientY - drag.oy));
         wrap.style.left = Math.round(st.posX) + 'px';
@@ -43405,6 +43623,13 @@ async function clearSnapshotsAfter(msgIndex) {
             const bw = wrap.offsetWidth || FLOAT_ICON_BASE;
             if (st.posX <= 18) dockIcon('left');
             else if (st.posX + bw >= vw - 18) dockIcon('right');
+            else {
+              // ★3.1.14：没吸附隐藏、但贴到了边缘附近 → 记成贴边锚定，
+              //   下次窗口变大/全屏时按新宽度重新贴边（例如留 24px 内边距时贴右）
+              st.edge = (st.posX + bw >= vw - 64) ? 'right' : (st.posX <= 64 ? 'left' : null);
+              applyPosition();
+              saveFi();
+            }
           }
           return;
         }

@@ -477,4 +477,18 @@ assert.ok(!v329.includes('cont = await CwAI.call(buildContinuationPrompt('), '�
 assert.ok(v329.includes("if (!handlers.noPlugins && typeof _cwPluginInjections === 'function')"), '流式路径应支持 noPlugins（续写不带插件注入）');
 assert.match(v329, /window\.__cwContinueReq = _contDiag;/, '续写请求应留诊断（可核对 stream/streamed/fallback）');
 
+// ===== 3.1.14：五个交互缺陷 =====
+assert.ok(v329.includes("st.edge === 'right'") && v329.includes("st.edge === 'left'"), '悬浮图标应记录贴边锚定并在尺寸变化时重算');
+assert.ok(v329.includes('edge: st.edge || null'), '贴边锚定应持久化');
+assert.ok(v329.includes('function _cwGenBoxOpen') && v329.includes('cwGenBoxToggle'), '生成设置应可折叠');
+assert.ok(v329.includes('function _cwMountStickyBar') || v329.includes('function _pvMountStickyBar'), '预览应有吸顶段标题条');
+assert.ok(v329.includes('pvStickyBar'), '吸顶条应有稳定 id');
+assert.ok(!v329.includes('.pv-section{background:var(--surface);border:1px solid var(--line-soft);border-radius:var(--radius);padding:13px 15px;margin-bottom:11px;transition:all .2s cubic-bezier(.4,0,.2,1);position:relative;overflow:hidden}'), 'section 不能再 overflow:hidden（会让 h3 sticky 失效）');
+assert.ok(v329.includes('.main.send-collapsed .send-content-panel{display:none}'), '桌面端应能收起发送内容栏');
+assert.ok(v329.includes('__cwHScrollBound'), '快捷条应绑定滚轮/拖拽');
+assert.ok(v329.includes('is-scrollable'), '快捷条溢出态应有可滚提示');
+
+assert.ok(v329.includes('__cwStreamVsGen'), '流式全文优先应有长度诊断');
+assert.ok(v329.includes('String(_streamFullText).trim().length > String(finalText'), '流式累积全文更长时应优先采用');
+
 console.log('v329 移植结构检查通过');
