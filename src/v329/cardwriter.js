@@ -12691,6 +12691,8 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
       if (/REASONING_ONLY_STALL/.test(_emsg)) {
         try { showToast('模型思考超过 5 分钟仍无正文，已中止并用更宽的上限重取一次', 'warning', 5000); } catch (_rosT) {}
         try {
+          // 刚才是我们自己中止的生成，清掉中止标志，否则 callAI 入口会直接判 __USER_ABORT__
+          try { window.__cwAbortRequested = false; } catch (_rosAb) {}
           const _rosCap = Math.max(16384, Number(typeof _cwEffectiveMaxTokens === 'function' ? _cwEffectiveMaxTokens() : 0) || 0);
           const _rosText = await callAI(prompt, { maxTokens: _rosCap });
           let _rosReasoning = '';
