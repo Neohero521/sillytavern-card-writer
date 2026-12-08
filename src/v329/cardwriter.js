@@ -3670,11 +3670,19 @@ svg.ic{display:inline-block;vertical-align:-.18em;flex-shrink:0;transition:color
 .pv-sticky-bar .pv-sb-toggle:hover{border-color:var(--accent-soft);color:var(--accent-deep)}
 .pv-section > h3{position:sticky;top:0;z-index:8;background:var(--surface);border-radius:6px;padding-top:6px;margin-top:-6px}
 /* ★v3.1.12：顶栏「写入酒馆」主操作（PC 带字，窄屏只留图标，紧跟其后的就是「更多」） */
-.topbar-save{display:inline-flex;align-items:center;gap:5px;height:30px;padding:0 11px;border-radius:999px;border:1px solid var(--sage-border);background:var(--sage-soft);color:var(--sage-text);font-size:.8em;font-weight:600;cursor:pointer;flex-shrink:0;white-space:nowrap;transition:background .2s,transform .12s}
-.topbar-save:hover{background:var(--sage-soft-strong)}
-.topbar-save:active{transform:translateY(1px)}
-.topbar-save svg{flex-shrink:0}
-@media (max-width:760px){.topbar-save .topbar-save-label{display:none}.topbar-save{padding:0 8px}}
+#saveBtn.topbar-save{position:relative;display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 15px;border-radius:999px;border:1px solid rgba(255,255,255,.25);background:linear-gradient(135deg,#3b82f6 0%,#6366f1 52%,#8b5cf6 100%);color:#fff;font-size:.82em;font-weight:700;letter-spacing:.4px;cursor:pointer;flex-shrink:0;white-space:nowrap;overflow:hidden;box-shadow:0 4px 14px rgba(79,108,255,.42),inset 0 1px 0 rgba(255,255,255,.30);animation:cwSavePulse 2.8s ease-in-out infinite;transition:transform .16s cubic-bezier(.34,1.56,.64,1),box-shadow .2s ease,filter .2s ease}
+#saveBtn.topbar-save::before{content:'';position:absolute;top:0;bottom:0;left:-65%;width:42%;pointer-events:none;background:linear-gradient(100deg,transparent,rgba(255,255,255,.50),transparent);transform:skewX(-18deg);animation:cwSaveShine 3.4s ease-in-out infinite}
+#saveBtn.topbar-save svg{flex-shrink:0;filter:drop-shadow(0 1px 1px rgba(0,0,0,.18))}
+#saveBtn.topbar-save:hover{transform:translateY(-1px) scale(1.04);filter:saturate(1.12);box-shadow:0 9px 24px rgba(99,102,241,.58),0 0 0 4px rgba(124,108,255,.16),inset 0 1px 0 rgba(255,255,255,.38);animation:none}
+#saveBtn.topbar-save:hover svg{animation:cwSaveIconBounce .7s cubic-bezier(.34,1.56,.64,1)}
+#saveBtn.topbar-save:active{transform:translateY(0) scale(.97);box-shadow:0 3px 10px rgba(79,108,255,.40)}
+#saveBtn.topbar-save:focus-visible{outline:2px solid #93c5fd;outline-offset:2px}
+#saveBtn.topbar-save:disabled{animation:none;opacity:.78;cursor:wait;filter:none;box-shadow:0 2px 8px rgba(79,108,255,.25)}
+@keyframes cwSavePulse{0%,100%{box-shadow:0 4px 14px rgba(79,108,255,.40),inset 0 1px 0 rgba(255,255,255,.30)}50%{box-shadow:0 4px 20px rgba(99,102,241,.62),0 0 0 5px rgba(124,108,255,.14),inset 0 1px 0 rgba(255,255,255,.30)}}
+@keyframes cwSaveShine{0%,52%{left:-65%}88%,100%{left:135%}}
+@keyframes cwSaveIconBounce{0%,100%{transform:translateY(0) scale(1)}30%{transform:translateY(-2.5px) scale(1.15)}60%{transform:translateY(1px) scale(.96)}}
+@media (prefers-reduced-motion:reduce){#saveBtn.topbar-save,#saveBtn.topbar-save::before,#saveBtn.topbar-save:hover svg{animation:none!important;transition:none!important}}
+@media (max-width:760px){#saveBtn.topbar-save .topbar-save-label{display:none}#saveBtn.topbar-save{padding:0 9px;height:30px}}
 .pv-section .pv-toggle{cursor:pointer;font-size:.82em;color:var(--muted);user-select:none;flex-shrink:0;padding:0 4px;transition:color .2s}
 .pv-section:hover .pv-toggle{color:var(--accent-deep)}
 .pv-section .pv-toggle::before{content:'▾';display:inline-block;transition:transform .25s cubic-bezier(.4,0,.2,1)}
