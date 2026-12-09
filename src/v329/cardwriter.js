@@ -1615,7 +1615,7 @@
   //      全部内容当思考——消息[4] 实测思考 82→670 字全部进折叠，正文干净，假操作块消失。
   const CARDER_VERSION = 'v329.59';
   // ★v3.1.25：扩展自身版本号（index.js 注入 window.__cwBuildTag；兜底常量与 index.js/manifest/package 同步）
-  const CW_EXT_VERSION = '3.1.25';
+  const CW_EXT_VERSION = '3.1.26';
   function _cwExtVersion() {
     try {
       if (typeof window !== 'undefined' && window.__cwBuildTag) return String(window.__cwBuildTag);
@@ -3634,7 +3634,9 @@ svg.ic{display:inline-block;vertical-align:-.18em;flex-shrink:0;transition:color
 .preview-header{flex-shrink:0;padding:10px 14px;background:var(--surface);border-bottom:1px solid var(--line-soft);font-size:.86em;color:var(--accent-deep);display:flex;justify-content:space-between;align-items:center;gap:8px}
 .preview-header .pv-title{display:inline-flex;align-items:center;gap:6px;font-weight:600}
 .preview-header .pv-title svg{width:15px;height:15px;color:var(--accent)}
-.preview-header .pv-export{margin-left:auto;display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;border:1px solid var(--line);border-radius:var(--radius-sm);background:var(--surface-soft);color:var(--muted);cursor:pointer;transition:all .15s}
+.preview-header .pv-export{margin-left:0;display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;border:1px solid var(--line);border-radius:var(--radius-sm);background:var(--surface-soft);color:var(--muted);cursor:pointer;transition:all .15s}
+/* ★v3.1.26 导入/导出/更多收拢为右侧操作组，避免多个 margin-left:auto 把按钮均分拉开 */
+.pv-header-actions{display:inline-flex;align-items:center;gap:6px;margin-left:auto}
 .preview-header .pv-export:hover{background:var(--surface);color:var(--accent-deep);border-color:var(--accent-border)}
 .preview-header .pv-export svg{width:15px;height:15px}
 .preview-header .pv-export.is-active{background:var(--accent-soft);color:var(--accent-deep);border-color:var(--accent-border)}
@@ -3931,6 +3933,9 @@ body.modal-open{overflow:hidden}
   word-break:break-word;
   overflow:hidden;
 }
+/* ★v3.1.26 消息分区标题吸顶：bubble 的 overflow:hidden 会成为 sticky 截断祖先，
+   助手气泡改为 visible（圆角由分区头/体自身承担），让「正文/执行/结果」标题可悬浮折叠。 */
+.chat-msg.assistant .bubble{overflow:visible}
 
 /* ===== 上下文操作条：替代旧 mod-focus + mod-dash + mvu-info-panel 三件套 ===== */
 .ctx-bar{flex-shrink:0;display:flex;align-items:center;gap:12px;padding:10px 14px;background:linear-gradient(180deg,var(--surface) 0%,var(--surface-soft) 100%);border-bottom:1px solid var(--line-soft);min-height:46px;position:relative}
@@ -4031,6 +4036,25 @@ body.modal-open{overflow:hidden}
 .scroll-btns button{width:26px;height:26px;border-radius:50%;background:var(--surface);border:1px solid var(--line);color:var(--ink-soft);cursor:pointer;display:flex;align-items:center;justify-content:center;transition:all .15s;line-height:1;box-shadow:var(--shadow-soft)}
 .scroll-btns button svg{width:14px;height:14px}
 .scroll-btns button:hover{background:var(--accent);color:#fff;border-color:var(--accent)}
+.scroll-btns button.is-active{background:var(--accent);color:#fff;border-color:var(--accent)}
+/* ★v3.1.26 消息导航弹层（长对话目录 + 相邻跳转） */
+.msg-nav-pop{position:absolute;right:46px;bottom:8px;width:278px;max-width:calc(100% - 64px);max-height:62vh;display:flex;flex-direction:column;background:var(--surface);border:1px solid var(--line);border-radius:12px;box-shadow:0 12px 32px rgba(27,27,28,.20);z-index:20;overflow:hidden;animation:cwMsgNavIn .16s ease}
+.msg-nav-pop[hidden]{display:none}
+.msg-nav-pop-head{display:flex;align-items:center;gap:6px;padding:9px 12px;border-bottom:1px solid var(--hairline);font-size:.82em;font-weight:700;color:var(--ink)}
+.msg-nav-pop-head svg{color:var(--accent)}
+.msg-nav-pop-head .mnp-count{margin-left:auto;font-weight:500;color:var(--muted);font-size:.92em}
+.msg-nav-pop-list{overflow-y:auto;padding:5px;display:flex;flex-direction:column;gap:2px;min-height:0}
+.mnp-item{display:flex;align-items:center;gap:8px;width:100%;text-align:left;padding:7px 9px;border:none;background:transparent;border-radius:8px;cursor:pointer;font-family:inherit;color:var(--ink)}
+.mnp-item:hover{background:var(--surface-sink)}
+.mnp-item.is-current{background:var(--accent-soft)}
+.mnp-item .mnp-idx{flex:none;width:30px;font-size:.72em;color:var(--muted);font-variant-numeric:tabular-nums}
+.mnp-item .mnp-role{flex:none;font-size:.68em;font-weight:700;padding:1px 6px;border-radius:999px;background:var(--surface-sink);color:var(--ink-soft)}
+.mnp-item .mnp-role.user{background:var(--accent-soft);color:var(--accent-deep)}
+.mnp-item .mnp-snip{flex:1;min-width:0;font-size:.78em;color:var(--ink-soft);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mnp-item .mnp-time{flex:none;font-size:.68em;color:var(--muted)}
+@keyframes cwMsgNavIn{from{opacity:0;transform:translateY(6px) scale(.98)}to{opacity:1;transform:none}}
+@keyframes cwMsgFlash{0%{box-shadow:0 0 0 0 rgba(65,118,230,.45)}100%{box-shadow:0 0 0 14px rgba(65,118,230,0)}}
+.chat-msg.cw-msg-flash .bubble{animation:cwMsgFlash 1.1s ease-out 1}
 
 .import-dropzone{padding:22px;text-align:center;border:2px dashed var(--accent-soft);border-radius:var(--radius);margin-bottom:11px;cursor:pointer;transition:all .2s}
 .import-dropzone:hover{border-color:var(--accent);background:var(--accent-soft-strong)}
@@ -4281,8 +4305,10 @@ html,body{scrollbar-gutter:stable}
 .topbar--main .trace-btn svg{display:block}
 
 /* ===== 消息 section 分区（参考专家工作区设计）===== */
-.cp-section{margin:2px 0;border-radius:var(--radius-sm);overflow:hidden}
-.cp-section-header{display:flex;align-items:center;gap:4px;padding:4px 6px;cursor:pointer;user-select:none;transition:background .15s;border-radius:var(--radius-sm)}
+.cp-section{margin:2px 0;border-radius:var(--radius-sm);overflow:visible}
+/* ★v3.1.26 分区标题栏像右侧预览区一样吸顶悬浮，长消息滚动时随时可点折叠；
+   背景色由各类型变体（content/opblock/execnotes/think）覆盖为不透明软色。 */
+.cp-section-header{display:flex;align-items:center;gap:4px;padding:4px 6px;cursor:pointer;user-select:none;transition:background .15s;border-radius:var(--radius-sm);position:sticky;top:0;z-index:4;background:var(--surface);box-shadow:0 1px 0 var(--hairline)}
 .cp-section-header:hover{background:var(--surface-sink)}
 .cp-section-icon{width:18px;height:18px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:700;flex-shrink:0;background:var(--surface-sink);color:var(--muted)}
 .cp-section-label{font-size:.9em;font-weight:600;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -7258,7 +7284,8 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
     '<div class="chat-scroll-wrap">' +
     '<div class="chat-messages" id="chatMessages"></div>' +
     '<button class="jump-latest" id="jumpLatestBtn" type="button">' + svgIcon('arrowDown', 13) + ' 新消息</button>' +
-    '<div class="scroll-btns" id="scrollBtns"><button id="scrollTopBtn" title="回顶部" aria-label="回顶部" style="display:none">' + svgIcon('arrowUp', 14) + '</button><button id="scrollBottomBtn" title="到底部" aria-label="到底部">' + svgIcon('arrowDown', 14) + '</button></div>' +
+    '<div class="scroll-btns" id="scrollBtns"><button id="scrollTopBtn" title="滚动到顶部" aria-label="滚动到顶部" style="display:none">' + svgIcon('arrowToTop', 14) + '</button><button id="prevMsgBtn" title="上一条消息" aria-label="上一条消息">' + svgIcon('chevronUp', 14) + '</button><button id="msgNavBtn" title="消息导航：跳转任意消息" aria-label="消息导航">' + svgIcon('msgNav', 14) + '</button><button id="nextMsgBtn" title="下一条消息" aria-label="下一条消息">' + svgIcon('chevronDown', 14) + '</button><button id="scrollBottomBtn" title="滚动到底部" aria-label="滚动到底部">' + svgIcon('arrowToBottom', 14) + '</button></div>' +
+    '<div class="msg-nav-pop" id="msgNavPopover" hidden></div>' +
     '</div>' +
     // ★v203 #4 turn-navigator：轮次导航侧边栏
     '<div class="turn-navigator-wrap" id="turnNavigator"></div>' +
@@ -7336,14 +7363,18 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
     '<div class="preview-panel">' +
     '<div class="preview-header">' +
     '<span class="pv-title">' + svgIcon('clipboard', 15) + ' 预览</span>' +
-    // ★v230：只留一个主操作（导出），其余收进「⋯」
-    '<button class="pv-export" id="exportCardJsonBtn" title="导出角色卡 JSON" aria-label="导出角色卡JSON">' + svgIcon('download', 15) + '</button>' +
+    // ★v3.1.26 导入/导出集中到预览头部：横箭头出入图标（左进右出），语义对齐酒馆
+    '<div class="pv-header-actions">' +
+    '<button class="pv-export" id="importCardJsonBtn" title="导入角色卡 JSON" aria-label="导入角色卡JSON">' + svgIcon('importArrow', 15) + '</button>' +
+    '<button class="pv-export" id="exportCardJsonBtn" title="导出角色卡 JSON" aria-label="导出角色卡JSON">' + svgIcon('exportArrow', 15) + '</button>' +
     '<div class="pv-more-wrap">' +
     '<button class="pv-export" id="pvMoreBtn" aria-haspopup="true" aria-expanded="false" title="更多预览操作" aria-label="更多预览操作">' + svgIcon('list', 15) + '</button>' +
     '<div class="pv-more" id="pvMoreMenu" role="menu">' +
     '<button class="pv-more-item" id="toggleAllPreviewBtn" type="button">' + svgIcon('list', 14) + ' 全部展开 / 收起</button>' +
     '<button class="pv-more-item" id="refreshPreviewBtn" type="button">' + svgIcon('refresh', 14) + ' 刷新预览</button>' +
-    '<button class="pv-more-item" id="exportLogBtn" type="button">' + svgIcon('fileExport', 14) + ' 导出聊天记录</button>' +
+    '<button class="pv-more-item" id="importLogBtn" type="button">' + svgIcon('importArrow', 14) + ' 导入聊天记录</button>' +
+    '<button class="pv-more-item" id="exportLogBtn" type="button">' + svgIcon('exportArrow', 14) + ' 导出聊天记录</button>' +
+    '</div>' +
     '</div>' +
     '</div>' +
     '</div>' +
@@ -7543,6 +7574,15 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
     spinner: 'M21 12a9 9 0 1 1-6.219-8.56',
     arrowDown: 'M12 5v14M5 12l7 7 7-7',
     arrowUp: 'M12 19V5M5 12l7-7 7 7',
+    arrowDown: 'M12 5v14M5 12l7 7 7-7',
+    // ★v3.1.26 导航/出入语义图标（箭头带横线 = 到顶/到底/导入/导出）
+    arrowToTop: 'M4 5h16M12 20V9M7 14l5-5 5 5',
+    arrowToBottom: 'M4 19h16M12 4v11M7 10l5 5 5-5',
+    chevronUp: 'M6 15l6-6 6 6',
+    chevronDown: 'M6 9l6 6 6-6',
+    msgNav: 'M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z',
+    importArrow: 'M4 12h13m0 0l-5-5m5 5l-5 5M20 4v16',
+    exportArrow: 'M20 12H7m0 0l5-5m-5 5l5 5M4 4v16',
     bolt: 'M13 2L3 14h7v8l10-12h-7V2z',
     download: 'M12 3v12m0 0l-4-4m4 4l4-4M5 21h14',
     folderOpen: 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v1H5a2 2 0 0 0-2 2V7zm0 4l1.5 6a2 2 0 0 0 2 1.5h11A2 2 0 0 0 21 17l-1.5-6H3z',
@@ -12735,7 +12775,11 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
         const _lrq = window.__cwLastReq;
         if (_lrq && _lrq.channel === 'generate(stream)') { _lrq.ok = true; _lrq.respChars = String(finalText).length; }
       } catch (_lrqErr) {}
-      return { text: finalText.trim(), reasoning: _reasoningRaw.trim(), streamed: !!_realStreamed };
+      // ★v3.1.26 修复「思考完只剩正文」：流式实时思考走 _realtimeLast 通道，
+      //   旧逻辑返回值只取 _reasoningRaw（非流式结果提取），导致 _sr.reasoning 为空、
+      //   最终消息不持久化思考行。这里优先提取值、回退实时帧，保证完成后思考行可渲染。
+      const _finalReasoningOut = (_reasoningRaw && String(_reasoningRaw).trim()) ? String(_reasoningRaw).trim() : (_realtimeLast || '').trim();
+      return { text: finalText.trim(), reasoning: _finalReasoningOut, streamed: !!_realStreamed };
     } catch (e) {
       // 流式失败 → 确保监听移除后抛给上层（上层已有完整的错误/中止处理链）
       _removeStreamListener();
@@ -17718,6 +17762,9 @@ function _sendPanelStyle() {
     '.cw-gen-hint.warn{color:var(--terra)}',
     '@keyframes cwSendCardIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}',
     '@media(max-width:900px),(pointer:coarse) and (max-height:600px){.send-content-panel{height:100%;max-height:100%;min-height:0;overflow:hidden}.send-content-panel .cw-send-panel{width:100%;height:100%;max-height:100%;min-height:0;display:flex;flex-direction:column;overflow:hidden}.cw-send-cols{flex:1 1 0;min-height:0;-webkit-overflow-scrolling:touch;overflow-y:auto;overscroll-behavior:contain;padding-bottom:max(18px,env(safe-area-inset-bottom))}.cw-send-cols>.cw-send-col.active{min-height:0}.cw-send-tabs{-webkit-overflow-scrolling:touch}}',
+    // ★v3.1.26 PC 左栏：旧结构只有 .cw-send-cols 内部滚动，鼠标落在生成设置/提示词卡片上滚轮无效。
+    //   PC 改为整个面板单一滚动容器：所有区块随面板滚动，分类 Tab 吸顶、底部操作条吸底，滚轮 anywhere 可用。
+    '@media(min-width:901px){.send-content-panel .cw-send-panel{overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain}.send-content-panel .cw-send-cols{flex:0 0 auto;min-height:0;overflow:visible}.send-content-panel .cw-send-tabs{position:sticky;top:0;z-index:6;background:var(--surface);box-shadow:0 1px 0 var(--hairline)}.send-content-panel .cw-send-foot{position:sticky;bottom:0;z-index:6;background:var(--surface);box-shadow:0 -1px 0 var(--hairline)}.send-content-panel .cw-send-head{background:var(--surface)}}',
     '@media(prefers-reduced-motion:reduce){.cw-send-card,.cw-switch,.cw-switch .cw-knob{transition:none!important;animation:none!important}}'
   ].join('');
   (D.head || D.documentElement).appendChild(st);
@@ -17922,6 +17969,14 @@ function _cwShowChangelogModal() {
   const old = D.getElementById('cwChangelogModal');
   if (old && old.parentNode) old.parentNode.removeChild(old);
   const ENTRIES = [
+    { v: '3.1.26', date: '2026-12-09', items: [
+      '修复 PC 端左侧「生成设置 / 通用提示词」区域鼠标滚轮无法滚动：整个左栏改为单一滚动容器，分类标签吸顶、底部操作条吸底，滚轮停在任意区块都能上下滚动。',
+      '修复「显示思考内容」打开后思考过程仍丢失：流式实时思考现在会随最终消息一起保存，生成完成后可展开回看；切换开关会立即重绘已有消息，不再只对下一轮生效。',
+      '长对话新增消息导航：右侧悬浮按钮组新增「消息目录」（按顺序列出每条消息与摘要，点击跳转并闪烁定位）和上一条 / 下一条相邻跳转；回顶、回底图标换成箭头带横线的语义图标。',
+      '消息内「正文 / 执行结果 / 代码 / 操作块」分区标题改为吸顶悬浮，长消息滚动时标题始终可见、随时可点折叠，与右侧预览区标题栏体验一致。',
+      '导入 / 导出图标集中到右侧预览头部：统一为横箭头出入图标（导入角色卡、导出角色卡），「⋯」菜单内的聊天记录导出也换成同款图标。',
+      '聊天记录补齐导入能力：预览头部「⋯ → 导入聊天记录」选择此前导出的 chatlog JSON，覆盖前二次确认，自动恢复消息、卡片数据与模块进度。'
+    ]},
     { v: '3.1.25', date: '2026-12-09', items: [
       '生成超时可自行调整：生成设置 →「生成超时」提供 2/5/10/15/30/60 分钟选项，默认 10 分钟；旧版固定 5 分钟会把仍在生成（300~400 秒以上）的长任务误判为「模型没回应」强制中断。',
       '新增「出错自动重试」开关（生成设置内，默认开启）：关闭后出现空正文、思考停滞、流式失败时不再自动补发 1~2 次请求，避免额度浪费；同一次调用内部的后端降级不受此开关影响。',
@@ -24930,6 +24985,100 @@ function buildPrompt(cardData, cardGenerated, messages, agentDirective) {
             } catch (_stE) {}
           });
         }
+        // ★v3.1.26 消息导航：相邻消息上下条跳转 + 消息目录弹层（长对话快速定位）
+        function _cwMsgNodes() { return cm ? Array.prototype.slice.call(cm.querySelectorAll('.chat-msg')) : []; }
+        function _cwScrollToMsgNode(node) {
+          if (!node) return;
+          let _navReduced = false;
+          try { _navReduced = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); } catch (_) {}
+          try { node.scrollIntoView({ behavior: _navReduced ? 'auto' : 'smooth', block: 'center' }); }
+          catch (_si) { try { node.scrollIntoView(); } catch (_) {} }
+          try {
+            node.classList.remove('cw-msg-flash');
+            void node.offsetWidth;
+            node.classList.add('cw-msg-flash');
+            setTimeout(function() { node.classList.remove('cw-msg-flash'); }, 1200);
+          } catch (_fl) {}
+        }
+        function _cwCurrentMsgIndex(nodes) {
+          if (!cm || !nodes.length) return -1;
+          const _cy = cm.getBoundingClientRect().top + cm.clientHeight * 0.4;
+          let cur = -1;
+          nodes.forEach(function(n, i) { const r = n.getBoundingClientRect(); if (r.top <= _cy) cur = i; });
+          return cur;
+        }
+        const prevMsgBtn = doc.getElementById('prevMsgBtn');
+        if (prevMsgBtn) {
+          prevMsgBtn.addEventListener('click', function() {
+            const nodes = _cwMsgNodes();
+            if (!nodes.length) return;
+            const cur = _cwCurrentMsgIndex(nodes);
+            _cwScrollToMsgNode(cur > 0 ? nodes[cur - 1] : nodes[0]);
+          });
+        }
+        const nextMsgBtn = doc.getElementById('nextMsgBtn');
+        if (nextMsgBtn) {
+          nextMsgBtn.addEventListener('click', function() {
+            const nodes = _cwMsgNodes();
+            if (!nodes.length) return;
+            const cur = _cwCurrentMsgIndex(nodes);
+            _cwScrollToMsgNode(cur >= 0 && cur < nodes.length - 1 ? nodes[cur + 1] : nodes[nodes.length - 1]);
+          });
+        }
+        const msgNavBtn = doc.getElementById('msgNavBtn');
+        const msgNavPop = doc.getElementById('msgNavPopover');
+        function _cwBuildMsgNav() {
+          if (!msgNavPop || !cm) return;
+          const nodes = _cwMsgNodes();
+          const cur = _cwCurrentMsgIndex(nodes);
+          let html = '<div class="msg-nav-pop-head">' + svgIcon('msgNav', 14) + '<span>消息导航</span><span class="mnp-count">' + nodes.length + ' 条</span></div><div class="msg-nav-pop-list">';
+          nodes.forEach(function(n, i) {
+            const isUser = n.classList.contains('user');
+            const snip = (n.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 60) || '(空消息)';
+            html += '<button class="mnp-item' + (i === cur ? ' is-current' : '') + '" data-idx="' + i + '" type="button" title="' + _escapeHtml(snip) + '">' +
+              '<span class="mnp-idx">#' + (i + 1) + '</span>' +
+              '<span class="mnp-role' + (isUser ? ' user' : '') + '">' + (isUser ? '我' : 'AI') + '</span>' +
+              '<span class="mnp-snip">' + _escapeHtml(snip) + '</span></button>';
+          });
+          html += '</div>';
+          msgNavPop.innerHTML = html;
+          msgNavPop.querySelectorAll('.mnp-item').forEach(function(b) {
+            b.addEventListener('click', function() {
+              const idx = parseInt(b.getAttribute('data-idx'), 10);
+              const nodes2 = _cwMsgNodes();
+              _cwScrollToMsgNode(nodes2[idx]);
+              msgNavPop.hidden = true;
+              if (msgNavBtn) msgNavBtn.classList.remove('is-active');
+            });
+          });
+        }
+        if (msgNavBtn && msgNavPop) {
+          msgNavBtn.addEventListener('click', function(e) {
+            e.stopPropagation();
+            const willOpen = msgNavPop.hidden;
+            if (willOpen) {
+              _cwBuildMsgNav();
+              msgNavPop.hidden = false;
+              msgNavBtn.classList.add('is-active');
+            } else {
+              msgNavPop.hidden = true;
+              msgNavBtn.classList.remove('is-active');
+            }
+          });
+          doc.addEventListener('click', function(e) {
+            if (msgNavPop.hidden) return;
+            if (!msgNavPop.contains(e.target) && !(msgNavBtn && msgNavBtn.contains(e.target))) {
+              msgNavPop.hidden = true;
+              if (msgNavBtn) msgNavBtn.classList.remove('is-active');
+            }
+          });
+          doc.addEventListener('keydown', function(e) {
+            if (e.key === 'Escape' && !msgNavPop.hidden) {
+              msgNavPop.hidden = true;
+              if (msgNavBtn) msgNavBtn.classList.remove('is-active');
+            }
+          });
+        }
       }
 
       // ★v242 bindPreviewControls（从 bindEvents 抽出，依赖同闭包，签名不变）
@@ -24937,6 +25086,14 @@ function buildPrompt(cardData, cardGenerated, messages, agentDirective) {
         const exportLogBtn = doc.getElementById('exportLogBtn');
         if (exportLogBtn) {
           exportLogBtn.addEventListener('click', exportChatLogs);
+        }
+        // ★v3.1.26 导入聊天记录（与导出对称，隐藏 file input 由 importChatLogs 自建）
+        const importLogBtn = doc.getElementById('importLogBtn');
+        if (importLogBtn) {
+          importLogBtn.addEventListener('click', function(e) {
+            if (e) e.stopPropagation();
+            try { importChatLogs(); } catch (_ilErr) { logWarn('importLogBtn', _ilErr); }
+          });
         }
         // ★ 第11轮：刷新预览按钮（强制重建预览面板）
         const refreshPreviewBtn = doc.getElementById('refreshPreviewBtn');
@@ -24955,6 +25112,14 @@ function buildPrompt(cardData, cardGenerated, messages, agentDirective) {
           exportCardJsonBtn.addEventListener('click', function(e) {
             if (e) e.stopPropagation();
             try { exportCardJson(); } catch (_ecErr) { logWarn('exportCardJsonBtn', _ecErr); }
+          });
+        }
+        // ★v3.1.26 预览头部导入角色卡（与导出按钮并排，复用 showImportModal）
+        const importCardJsonBtn = doc.getElementById('importCardJsonBtn');
+        if (importCardJsonBtn) {
+          importCardJsonBtn.addEventListener('click', function(e) {
+            if (e) e.stopPropagation();
+            try { showImportModal(); } catch (_icErr) { logWarn('importCardJsonBtn', _icErr); }
           });
         }
         // ★ 第11轮：预览全部展开/收起开关（统一折叠所有 pv-section）
@@ -25389,7 +25554,13 @@ function buildPrompt(cardData, cardGenerated, messages, agentDirective) {
             _cwShowReasoning = !_cwShowReasoning;
             try { localStorage.setItem('szxq_show_reasoning', _cwShowReasoning ? '1' : '0'); } catch (_srW) {}
             _syncShowReasoningBtn();
-            try { rerenderChatMessages(); } catch (_srR) {}
+            // ★v3.1.26 切换思考显隐时保留当前阅读位置（rerender 默认滚到底部，回看历史时会被打断）
+            try {
+              const _srChat = doc.getElementById('chatMessages');
+              const _srKeep = _srChat ? _srChat.scrollTop : 0;
+              rerenderChatMessages();
+              if (_srChat) _srChat.scrollTop = _srKeep;
+            } catch (_srR) {}
             showToast(_cwShowReasoning ? '💭 已开启：显示思考内容' : '💭 已关闭：隐藏思考内容', 'info', 3200);
           });
         }
@@ -29531,6 +29702,77 @@ function saveToStorage() {
         } catch (err) {
           logError('exportChatLogs', err, '❌ 导出失败：' + (err && err.message ? err.message : '未知错误'));
         }
+      }
+
+      // ★v3.1.26 聊天记录导入（与 exportChatLogs 对称，补齐「只能导出不能导入」缺口）：
+      //   读取导出的 chatlog_*.json → 结构校验 → 覆盖确认 → 恢复消息/卡片/进度 → 存档 + 重渲染。
+      function importChatLogs() {
+        const _inp = doc.createElement('input');
+        _inp.type = 'file';
+        _inp.accept = '.json,application/json';
+        _inp.style.cssText = 'position:fixed;left:-99999px;top:0;opacity:0';
+        let _done = false;
+        const _cleanup = function() { if (_done) return; _done = true; try { if (_inp.parentNode) _inp.parentNode.removeChild(_inp); } catch (_) {} };
+        _inp.addEventListener('change', function() {
+          const file = _inp.files && _inp.files[0];
+          if (!file) { _cleanup(); return; }
+          const reader = new FileReader();
+          reader.onload = function() {
+            let data = null;
+            try { data = JSON.parse(String(reader.result || '')); }
+            catch (e) { showToast('❌ 文件不是有效的 JSON，请选择本扩展导出的聊天记录文件', 'error', 6000); _cleanup(); return; }
+            if (!data || typeof data !== 'object') { showToast('❌ 文件内容为空或格式不正确', 'error', 6000); _cleanup(); return; }
+            const _hasMsgs = Array.isArray(data.cardMessages) || Array.isArray(data.mvuMessages) || Array.isArray(data.frontendMessages);
+            if (!_hasMsgs && !data.cardData) {
+              showToast('❌ 未找到聊天记录或角色卡数据；角色卡请用预览头部的「导入角色卡」按钮', 'error', 7000);
+              _cleanup(); return;
+            }
+            const _normMsgs = function(arr) {
+              if (!Array.isArray(arr)) return null;
+              try {
+                const clean = _sanitizeUntrustedObject(arr);
+                return Array.isArray(clean) ? clean.filter(function(m) { return m && typeof m === 'object' && (typeof m.content === 'string' || m.role); }) : [];
+              } catch (_) { return arr.filter(function(m) { return m && typeof m === 'object'; }); }
+            };
+            const _cardMsgs = _normMsgs(data.cardMessages);
+            const _mvuMsgs = _normMsgs(data.mvuMessages);
+            const _feMsgs = _normMsgs(data.frontendMessages);
+            const _count = (_cardMsgs ? _cardMsgs.length : 0) + (_mvuMsgs ? _mvuMsgs.length : 0) + (_feMsgs ? _feMsgs.length : 0);
+            const _doImport = function() {
+              try {
+                // 1) 消息：Agent 模式以 chatSessions.card.messages 为唯一会话数组
+                if (_cardMsgs) {
+                  try { setCurrentMessages(_cardMsgs); }
+                  catch (_scm) { try { cardMessages = _cardMsgs; messages = _cardMsgs; } catch (_) {} }
+                }
+                if (_mvuMsgs) { try { chatSessions.mvu.messages = _mvuMsgs; mvuMessages = _mvuMsgs; } catch (_) {} }
+                if (_feMsgs) { try { chatSessions.frontend.messages = _feMsgs; frontendMessages = _feMsgs; } catch (_) {} }
+                // 2) 卡片数据 / 模块进度
+                if (data.cardData && typeof data.cardData === 'object') { try { cardData = data.cardData; } catch (_cd) {} }
+                if (data.progress && typeof data.progress === 'object') { try { progress = data.progress; } catch (_p) {} }
+                if (data.moduleProgress && typeof data.moduleProgress === 'object') { try { moduleProgress = data.moduleProgress; } catch (_mp) {} }
+                // 3) 持久化 + 重渲染
+                try { if (typeof saveToStorage === 'function') saveToStorage(); } catch (_sv) {}
+                try { rerenderChatMessages(); } catch (_rr) {}
+                try { _renderPreviewImpl(); } catch (_pv) {}
+                try { if (typeof markDirty === 'function') markDirty('preview'); } catch (_md) {}
+                showToast('✅ 聊天记录已导入（共 ' + _count + ' 条消息），如显示异常可切换会话标签或刷新预览', 'success', 7000);
+              } catch (err) {
+                logError('importChatLogs', err, '❌ 导入失败：' + (err && err.message ? err.message : '未知错误'));
+                showToast('❌ 导入失败：' + (err && err.message ? err.message : '未知错误'), 'error', 7000);
+              } finally { _cleanup(); }
+            };
+            uiConfirm('导入将覆盖当前会话的聊天记录' + (data.cardData ? '与卡片数据' : '') + '（建议先导出当前记录备份）。确定继续？', {
+              title: '导入聊天记录', danger: true, okText: '覆盖导入', cancelText: '取消'
+            }).then(function(ok) { if (ok) _doImport(); else _cleanup(); });
+          };
+          reader.onerror = function() { showToast('❌ 读取文件失败，请重试', 'error'); _cleanup(); };
+          try { reader.readAsText(file); } catch (_) { _cleanup(); }
+        });
+        doc.body.appendChild(_inp);
+        try { _inp.click(); } catch (_) {}
+        // 兜底：60s 后清理未选择的 input
+        setTimeout(_cleanup, 60000);
       }
 
       // ★第18轮：消息时间戳渲染（旧消息无 time 字段时返回空串）

@@ -528,4 +528,40 @@ assert.ok(!v329.includes("pWin.addEventListener('resize', _updateState)"), '不�
   assert.equal(t7 && t7.type, 'tag', '未闭合变量标签应判截断');
 }
 
+// ===== 3.1.26：PC 左栏滚轮 / 思考持久化 / 消息导航 / 分区吸顶 / 导入导出集中 / 聊天记录导入 =====
+// ① PC 左栏单一滚动容器（旧结构只有 .cw-send-cols 内部滚，滚轮落在生成设置上无效）
+assert.match(v329, /@media\(min-width:901px\)\{\.send-content-panel \.cw-send-panel\{overflow-y:auto/, 'PC 左栏应改为面板级滚动');
+assert.match(v329, /\.send-content-panel \.cw-send-cols\{flex:0 0 auto;min-height:0;overflow:visible\}/, 'PC 下内部列应放开高度、不再自滚');
+assert.match(v329, /\.send-content-panel \.cw-send-tabs\{position:sticky;top:0/, 'PC 分类标签应吸顶');
+assert.match(v329, /\.send-content-panel \.cw-send-foot\{position:sticky;bottom:0/, 'PC 底部操作条应吸底');
+// ② 流式思考必须随最终返回值落盘（旧 return 只取 _reasoningRaw，实时 _realtimeLast 被丢）
+assert.match(v329, /const _finalReasoningOut = \(_reasoningRaw && String\(_reasoningRaw\)\.trim\(\)\) \? String\(_reasoningRaw\)\.trim\(\) : \(_realtimeLast \|\| ''\)\.trim\(\);/, '思考返回值应回退实时累积帧');
+assert.match(v329, /return \{ text: finalText\.trim\(\), reasoning: _finalReasoningOut, streamed: !!_realStreamed \};/, 'callAIStream 成功返回应使用兜底后的 reasoning');
+// ③ 消息导航：目录弹层 + 相邻跳转 + 箭头带横线图标
+assert.match(v329, /id="msgNavBtn"/, '应有消息目录按钮');
+assert.match(v329, /id="msgNavPopover"/, '应有消息目录弹层');
+assert.match(v329, /id="prevMsgBtn"/) && assert.match(v329, /id="nextMsgBtn"/, '应有上一条/下一条按钮');
+assert.match(v329, /arrowToTop:/); assert.match(v329, /arrowToBottom:/, '顶/底图标应为箭头带横线语义');
+assert.match(v329, /function _cwBuildMsgNav\(/, '消息目录应由统一 builder 渲染');
+assert.match(v329, /cw-msg-flash/, '跳转后应闪烁定位目标消息');
+// ④ 消息分区标题吸顶（bubble 与 cp-section 的 overflow:hidden 必须放开，否则 sticky 失效）
+assert.match(v329, /\.cp-section-header\{[^}]*position:sticky;top:0;z-index:4/, '分区标题应 sticky 吸顶');
+assert.match(v329, /\.chat-msg\.assistant \.bubble\{overflow:visible\}/, '助手气泡 overflow 应放开以允许 sticky');
+assert.match(v329, /\.cp-section\{margin:2px 0;border-radius:var\(--radius-sm\);overflow:visible\}/, '分区容器 overflow 应放开');
+// ⑤ 导入导出集中到预览头部 + 横箭头出入图标
+assert.match(v329, /id="importCardJsonBtn"/, '预览头部应有导入角色卡按钮');
+assert.match(v329, /id="exportCardJsonBtn"/, '预览头部应有导出角色卡按钮');
+assert.match(v329, /id="importLogBtn"/, '更多菜单应有导入聊天记录入口');
+assert.match(v329, /importArrow:/); assert.match(v329, /exportArrow:/, '应有横箭头出入图标');
+// ⑥ 聊天记录导入：文件读取 + 覆盖确认 + 恢复三数组/卡片/进度 + 重渲染落盘
+assert.match(v329, /function importChatLogs\(/, '应有聊天记录导入函数');
+assert.match(v329, /uiConfirm\('导入将覆盖当前会话的聊天记录/, '导入覆盖前必须二次确认');
+assert.match(v329, /setCurrentMessages\(_cardMsgs\)/, '导入消息应经统一会话写入器恢复');
+assert.match(v329, /rerenderChatMessages\(\)/, '导入后应重渲染消息');
+assert.match(v329, /saveToStorage\(\)/, '导入后应持久化');
+// ⑦ 版本号三处同步
+assert.equal(v329.match(/const CW_EXT_VERSION = '([^']+)'/)[1], '3.1.26');
+assert.equal(index.match(/const VERSION = '([^']+)'/)[1], '3.1.26');
+assert.equal(manifest.version, '3.1.26');
+
 console.log('v329 移植结构检查通过');
