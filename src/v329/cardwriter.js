@@ -1614,6 +1614,14 @@
   //      【独立正文信号】（行首 ::: 操作块 / ``` 围栏 / --- 分隔线 / ✅ / 收到！），信号前的
   //      全部内容当思考——消息[4] 实测思考 82→670 字全部进折叠，正文干净，假操作块消失。
   const CARDER_VERSION = 'v329.59';
+  // ★v3.1.25：扩展自身版本号（index.js 注入 window.__cwBuildTag；兜底常量与 index.js/manifest/package 同步）
+  const CW_EXT_VERSION = '3.1.25';
+  function _cwExtVersion() {
+    try {
+      if (typeof window !== 'undefined' && window.__cwBuildTag) return String(window.__cwBuildTag);
+    } catch (_) {}
+    return CW_EXT_VERSION;
+  }
   // ★★★ deepseek-harness defensive-patterns（#13/#14）移植：代码卫生规范 ★★★
   // ① 单值单事实：一个变量只表达一个事实（流式开关 getStreamMode 是唯一真源；_HARNESS_STATE.observed
   //    是观察记录的唯一真源；goal 状态唯一真源在 localStorage _GOAL_KEY，内存不缓存副本）
@@ -5385,6 +5393,12 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
   .preview-header{height:46px}
   .preview-body{padding:12px}
   .send-content-panel .cw-send-head{padding-top:12px}
+  /* ★v3.1.25 移动端左栏（通用提示词等按钮区）纵向滚动加固：高度链必须逐级约束，
+     否则内容把面板撑高后外层裁切、内部 .cw-send-cols 不出现滚动条 */
+  .send-content-panel{height:100%;max-height:100%;min-height:0;overflow:hidden}
+  .send-content-panel .cw-send-panel{height:100%;max-height:100%;min-height:0;overflow:hidden}
+  .send-content-panel .cw-send-cols{flex:1 1 0;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain}
+  .send-content-panel .cw-send-cols>.cw-send-col.active{min-height:0}
   .compact-checkpoint-msg{padding:0 8px;margin-bottom:16px!important}
   .compact-checkpoint-meta{display:none}
   .compact-checkpoint-time{padding-left:43px}
@@ -6624,6 +6638,20 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
     _cwShowReasoning = _cwSrPref === null ? true : _cwSrPref === '1';
   } catch (_cwPrefErr) {}
 
+  // ★v3.1.25 生成总超时（秒）：旧固定 300s 会误杀 300~400s 的长生成；默认放宽到 600s，用户可在生成设置里调
+  function _cwGenTimeoutSec() {
+    try {
+      const v = parseInt(localStorage.getItem('szxq_gen_timeout_sec'), 10);
+      if (isFinite(v) && v >= 60 && v <= 3600) return v;
+    } catch (_) {}
+    return 600;
+  }
+  function _cwGenTimeoutMs() { return _cwGenTimeoutSec() * 1000; }
+  // ★v3.1.25 出错自动重试开关（默认开，保持旧行为；关闭后空正文/思考停滞/流失败不再自动补发请求，避免浪费额度）
+  function _cwAutoRetryOn() {
+    try { return localStorage.getItem('szxq_auto_retry') !== '0'; } catch (_) { return true; }
+  }
+
   // ★v275 修复（用户实况「有时候思考未折叠」「一个折叠条都没有」）：
   //   _SP_THINK_SVG / _spFirstLine 原来声明在 openEditor 闭包里（110-section-9），
   //   而 renderMessageSections 在 v238 外提到模块级后仍然引用它们 →
@@ -7151,7 +7179,7 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
     '<div class="app">' +
     '<div class="topbar topbar--main">' +
     '<div class="topbar-left">' +
-    '<h1>' + svgIcon('bolt', 18, 'topbar-ic') + ' 我的写卡器<span style="font-weight:700;font-size:.75em;color:var(--accent,#2a6fd1);margin-left:8px">' + CARDER_VERSION + '</span><span style="font-weight:400;font-size:.8em;color:var(--ink-soft)"> · Agent</span></h1>' +
+    '<h1>' + svgIcon('bolt', 18, 'topbar-ic') + ' 我的写卡器<span style="font-weight:700;font-size:.75em;color:var(--accent,#2a6fd1);margin-left:8px">' + CARDER_VERSION + '</span><span style="font-weight:400;font-size:.8em;color:var(--ink-soft)"> · Agent</span><span class="cw-ext-ver" title="写卡器扩展版本（更新后若不变，请强制刷新酒馆页面或清除扩展缓存）" style="font-weight:600;font-size:.72em;color:var(--muted);margin-left:6px;padding:1px 7px;border:1px solid var(--line);border-radius:999px;background:var(--surface-soft)">扩展 ' + _cwExtVersion() + '</span></h1>' +
     // ★v318.8 把「已保存」与「上下文占用」挪到顶部闪电标题旁
     '<div class="topbar-status">' +
     '<span class="save-state" id="saveState" aria-live="polite"></span>' +
@@ -7210,6 +7238,7 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
     '<button class="mm-item preview-switch-btn" id="previewSwitchBtn" aria-label="预览" title="切换预览面板">' + svgIcon('eye', 16) + ' 切换预览</button>' +
     '<div class="mm-sep"></div>' +
     '<button class="mm-item" id="mmHelpBtn" title="查看键盘快捷键">' + svgIcon('key', 16) + ' 键盘快捷键 <span class="mm-item-hint">?</span></button>' +
+    '<button class="mm-item" id="mmChangelogBtn" title="查看本扩展版本更新内容（可滚动）">' + svgIcon('book', 16) + ' 更新日志 <span class="mm-item-hint">v' + _cwExtVersion() + '</span></button>' +
     '<button class="mm-item" id="mmDiagBtn" title="导出诊断报告（版本 / 环境 / 最近错误），遇到问题发给开发者">' + svgIcon('info', 16) + ' 导出诊断信息</button>' +
     '<button class="mm-item" id="exportCorruptBtn" title="导出最近一次损坏存档的原始内容（仅用于排查或外部恢复）">' + svgIcon('fileExport', 16) + ' 导出损坏存档</button>' +
     '</div>' +
@@ -7332,7 +7361,7 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
     '<div class="app">' +
     '<div class="topbar">' +
     '<div class="topbar-left">' +
-    '<h1>' + svgIcon('bolt', 18, 'topbar-ic') + ' 我的写卡器<span style="font-weight:700;color:var(--accent,#2a6fd1)">' + CARDER_VERSION + '</span></h1>' +
+    '<h1>' + svgIcon('bolt', 18, 'topbar-ic') + ' 我的写卡器<span style="font-weight:700;color:var(--accent,#2a6fd1)">' + CARDER_VERSION + '</span><span style="font-weight:600;font-size:.72em;color:var(--muted);margin-left:8px;padding:1px 7px;border:1px solid var(--line);border-radius:999px;background:var(--surface-soft)">扩展 ' + _cwExtVersion() + '</span></h1>' +
     '</div>' +
     '<div class="topbar-right">' +
     '<button class="icon-btn" id="themeToggleBtn" aria-label="切换明暗主题" title="切换明暗主题">' + svgIcon('moon', 16) + ' 主题</button>' +
@@ -11640,7 +11669,8 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
   //   2) 成功阈值 length>0（原先 >5 会把合法回复"本次无修改"当作失败继续降级重试）
   //   3) triggerSlash 兜底路径：prompt 用双引号包裹并转义——原先多行 prompt 裸拼进
   //      STScript 会在首个换行处截断，后续行被当作新命令解析执行（命令注入面）
-  const CALLAI_TIMEOUT_MS = 300000; // 单后端 5 分钟
+  // ★v3.1.25：单后端超时改为用户可配（szxq_gen_timeout_sec，默认 600s；旧固定 300s 会误杀长生成），
+  //   所有运行时引用统一走 _cwGenTimeoutMs()，改设置后下一次调用即生效。
   function withTimeout(promise, ms, label, onTimeout) {
     label = label || 'AI调用';
     return new Promise(function(resolve, reject) {
@@ -11847,7 +11877,7 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
           };
           const result = await withTimeout(
             Promise.resolve().then(invoke),
-            Math.max(10000, Number(timeoutMs) || CALLAI_TIMEOUT_MS),
+            Math.max(10000, Number(timeoutMs) || _cwGenTimeoutMs()),
             '图片视觉生成',
             function() { abortHook(); _cancelCurrentGeneration(); }
           );
@@ -12094,7 +12124,7 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
       }
       let _res = null;
       try {
-        _res = await withTimeout(generate(_args), _bg(CALLAI_TIMEOUT_MS), 'generate', _cancelCurrentGeneration);
+        _res = await withTimeout(generate(_args), _bg(_cwGenTimeoutMs()), 'generate', _cancelCurrentGeneration);
       } catch (_capErr) {
         if (_cwIsTokenLimitError(_capErr) && _i < _ladder.length - 1) {
           logWarn('callAI.capLadder', _capErr);
@@ -12134,12 +12164,12 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
 
   async function callAI(prompt, _opts) {
     const errors = [];
-    // ★修复（流式症状2-卡死）：6 级回退链加总预算——原实现每级固定 CALLAI_TIMEOUT_MS(300s)，
+    // ★修复（流式症状2-卡死）：6 级回退链加总预算——原实现每级固定 _cwGenTimeoutMs()(300s)，
     //   后端无响应时 generate→generateQuietPrompt→parent.generateQuietPrompt→TavernHelper.generate→
     //   generateRaw→triggerSlash 逐级吃满超时，最坏阻塞约 30 分钟，用户感知"卡死"。
-    //   现：总预算默认 CALLAI_TIMEOUT_MS（正常长输出第一级仍可吃满），预算耗尽后其余级仅保留
+    //   现：总预算默认 _cwGenTimeoutMs()（正常长输出第一级仍可吃满），预算耗尽后其余级仅保留
     //   10s 保底快速失败——总最坏 ≈ 300s + 4×10s ≈ 6 分钟，且正常路径（generate 一次成功）零影响。
-    const _budgetMs = (_opts && _opts.timeoutMs) || CALLAI_TIMEOUT_MS;
+    const _budgetMs = (_opts && _opts.timeoutMs) || _cwGenTimeoutMs();
     const _deadline = Date.now() + _budgetMs;
     const _budgeted = function(ms) {
       const rem = _deadline - Date.now();
@@ -12149,7 +12179,7 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
     const _visionImage = (_opts && _opts.imageDataUrl) ? String(_opts.imageDataUrl) : '';
     if (_visionImage) {
       try { window.__cwCurrentGenId = 'szxq-image-' + Date.now() + '-' + Math.floor(Math.random() * 9999); } catch (_vgidErr) {}
-      return await _callImageAwareAI(prompt, _visionImage, _budgeted(CALLAI_TIMEOUT_MS));
+      return await _callImageAwareAI(prompt, _visionImage, _budgeted(_cwGenTimeoutMs()));
     }
     // ===== 【写卡预设】AI生成参数（与写卡.json数值一致） =====
     // ★v310：生成参数统一从 _cwBuildGenParams() 取（输出上限走 custom_api，见该函数注释）
@@ -12211,7 +12241,7 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
         })();
         if (_nq) {
           // _quietOpts 里已经用原始 prompt 作 quietPrompt（native 走 ST 管线，ST 自己会合并 extensionPrompts）
-          const _nr = await withTimeout(_nq(_quietOpts()), _budgeted(CALLAI_TIMEOUT_MS), 'nativeQuietPrompt', _cancelCurrentGeneration);
+          const _nr = await withTimeout(_nq(_quietOpts()), _budgeted(_cwGenTimeoutMs()), 'nativeQuietPrompt', _cancelCurrentGeneration);
           const _nrt = cwExtractAIText(_nr);
           if (_nrt) return _nrt;
         } else {
@@ -12234,7 +12264,7 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
             { role: 'system', content: sysPrompt },
             { role: 'user', content: promptForGen }
           ]
-        }, _cwBuildGenParams({ limit: _prLim, noCap: _prLim <= 0 }))), _budgeted(CALLAI_TIMEOUT_MS), 'generateRaw(preferred)', _cancelCurrentGeneration);
+        }, _cwBuildGenParams({ limit: _prLim, noCap: _prLim <= 0 }))), _budgeted(_cwGenTimeoutMs()), 'generateRaw(preferred)', _cancelCurrentGeneration);
         const _prText = cwExtractAIText(_prRes);
         if (_prText) {
           try { window.__cwLastReq = { at: Date.now(), channel: 'generateRaw(preferred)', capUsed: _prLim, ok: true, respChars: String(_prText).length }; } catch (_prDiagErr) {}
@@ -12266,7 +12296,7 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
     if (!_apiLevelFail) {
       try {
         if (typeof generateQuietPrompt === 'function') {
-          const r6 = await withTimeout(generateQuietPrompt(_quietOpts()), _budgeted(CALLAI_TIMEOUT_MS), 'generateQuietPrompt', _cancelCurrentGeneration);
+          const r6 = await withTimeout(generateQuietPrompt(_quietOpts()), _budgeted(_cwGenTimeoutMs()), 'generateQuietPrompt', _cancelCurrentGeneration);
           const _r6t = cwExtractAIText(r6);
           if (_r6t) return _r6t;
         }
@@ -12275,7 +12305,7 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
       }
       try {
         if (window.parent && typeof window.parent.generateQuietPrompt === 'function') {
-          const r5 = await withTimeout(window.parent.generateQuietPrompt(_quietOpts()), _budgeted(CALLAI_TIMEOUT_MS), 'parent.generateQuietPrompt', _cancelCurrentGeneration);
+          const r5 = await withTimeout(window.parent.generateQuietPrompt(_quietOpts()), _budgeted(_cwGenTimeoutMs()), 'parent.generateQuietPrompt', _cancelCurrentGeneration);
           const _r5t = cwExtractAIText(r5);
           if (_r5t) return _r5t;
         }
@@ -12289,7 +12319,7 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
             should_silence: true,
             max_chat_history: 0,
             generation_id: _genId + '-tb'
-          }, genParams)), _budgeted(CALLAI_TIMEOUT_MS), 'TavernHelper.generate', _cancelCurrentGeneration);
+          }, genParams)), _budgeted(_cwGenTimeoutMs()), 'TavernHelper.generate', _cancelCurrentGeneration);
           const _r2t = cwExtractAIText(r2);
           if (_r2t) return _r2t;
         }
@@ -12313,7 +12343,7 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
               content: promptForGen
             }
           ]
-        }, _rawParams)), _budgeted(CALLAI_TIMEOUT_MS), 'generateRaw', _cancelCurrentGeneration);
+        }, _rawParams)), _budgeted(_cwGenTimeoutMs()), 'generateRaw', _cancelCurrentGeneration);
         const _r3t = cwExtractAIText(r3);
         if (_r3t) { _cwReqDiag.channel = 'generateRaw'; _cwReqDiag.ok = true; _cwReqDiag.capUsed = _rawLim; return _r3t; }
       }
@@ -12328,7 +12358,7 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
         // 现在传递完整 prompt；多行内容用双引号包裹+转义，避免在换行处被 STScript 截断
         // （已知局限：prompt 中的 {{宏}} 仍会被 triggerSlash 替换，此为第5级兜底路径的固有行为）
         const _tsEscaped = String(prompt).replace(/\\/g, '\\\\').replace(/"/g, '\\"');
-        const r4 = await withTimeout(triggerSlash('/generate "' + _tsEscaped + '"'), _budgeted(CALLAI_TIMEOUT_MS), 'triggerSlash', _cancelCurrentGeneration);
+        const r4 = await withTimeout(triggerSlash('/generate "' + _tsEscaped + '"'), _budgeted(_cwGenTimeoutMs()), 'triggerSlash', _cancelCurrentGeneration);
         const _r4t = cwExtractAIText(r4);
         if (_r4t) return _r4t;
       }
@@ -12622,7 +12652,8 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
       //   should_stream:true 下只回了结构不明的对象/流对象）→ 按非流式的方式再取一次。
       //   非流式路径本来就是直接拿 generate 的返回文本，这里复用它，不再逐个猜分片结构。
       const _finalTrim = String(finalText || '').trim();
-      if ((!_finalTrim || /^\[object Object\]$/i.test(_finalTrim) || _finalTrim === 'undefined' || _finalTrim === 'null')
+      // ★v3.1.25：自动重试开关关闭时，不再补发非流式兜底请求（避免额度浪费）
+      if (_cwAutoRetryOn() && (!_finalTrim || /^\[object Object\]$/i.test(_finalTrim) || _finalTrim === 'undefined' || _finalTrim === 'null')
           && !_streamReceivedAny && !_streamFullText.trim()) {
         try {
           if (!window.__cwAbortRequested) {
@@ -12637,7 +12668,8 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
       // ★3.1.17「对话一会儿就只显示思考、正文一句没有」：长上下文时模型把预算耗在思考上，
       //   正文被输出上限直接掐成空。旧逻辑只在「完全没有流事件」时兜底一次，且沿用同一个
       //   小上限 → 同样被掐空。这里改成：正文为空但确实思考过 → 用显式大上限再取一次。
-      if (!String(finalText || '').trim() && !window.__cwAbortRequested) {
+      // ★v3.1.25：受「出错自动重试」开关控制；关闭时不补发，直接走下方错误提示。
+      if (_cwAutoRetryOn() && !String(finalText || '').trim() && !window.__cwAbortRequested) {
         try {
           const _capNow = Math.max(16384, Number(typeof _cwEffectiveMaxTokens === 'function' ? _cwEffectiveMaxTokens() : 0) || 0);
           const _fbDiag = { at: Date.now(), cap: _capNow, reasoningChars: String(_reasoningRaw || '').length, ok: false };
@@ -12658,8 +12690,11 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
         try {
           const _w = window.__cwWireLast || {};
           const _fin = _w.finish || '未知';
+          const _retryHint = _cwAutoRetryOn()
+            ? '已自动放大上限重试一次仍为空，可点「重试」，或新建对话/删减历史后再试'
+            : '自动重试已关闭，可点「重试」手动再发，或新建对话/删减历史后再试';
           showToast('⚠️ 本轮没有正文：模型只产出了思考（请求上限 ' + (_w.maxTokens || '跟随预设') + '，结束原因 ' + _fin +
-            '）。已自动放大上限重试一次仍为空，可点「重试」，或新建对话/删减历史后再试', 'error', 9000);
+            '）。' + _retryHint, 'error', 9000);
         } catch (_emptyToastErr) {}
       }
       // ★v318 思考收尾：实时通道已在正文首字时折叠；此处只补最终帧 / 兜底补放
@@ -12710,9 +12745,10 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
       const _emsg = String((e && e.message) || e);
       // ★v312 流式通道撞输出上限 → 同一通道逐档降档重试（非流式拿全文），
       //   不再落到 callAI 走整条回退链（那是"分多次请求、成果不照提示"的另一半来源）。
-      if (_cwIsTokenLimitError(e)) {
+      // ★v3.1.25：受「出错自动重试」开关控制，关闭时直接抛原始上限错误。
+      if (_cwAutoRetryOn() && _cwIsTokenLimitError(e)) {
         try {
-          const _bud = function(ms) { return Math.max(10000, Math.min(ms, CALLAI_TIMEOUT_MS)); };
+          const _bud = function(ms) { return Math.max(10000, Math.min(ms, _cwGenTimeoutMs())); };
           const _diag = { at: Date.now(), channel: 'generate(stream→ladder)', attempts: 0, capReq: 0, capUsed: 0, promptChars: String(promptForGen).length, learned: _cwLearnedCap() };
           try { window.__cwLastReq = _diag; } catch (_ldErr) {}
           // ★v312.1 传 startIdx=1 + 原始错误：阶梯内部按"物理同值"跳过已失败档位，
@@ -12730,7 +12766,8 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
         } catch (_lErr) { logWarn('streamTokenLadder', _lErr); }
         // 阶梯也没救回来 → 把原始上限错误抛给上层，让用户看到真实原因
       }
-      if (/REASONING_ONLY_STALL/.test(_emsg)) {
+      // ★v3.1.25：思考停滞补发同样受开关控制；关闭时不自动重取，直接抛错给上层提示
+      if (_cwAutoRetryOn() && /REASONING_ONLY_STALL/.test(_emsg)) {
         try { showToast('模型思考超过 5 分钟仍无正文，已中止并用更宽的上限重取一次', 'warning', 5000); } catch (_rosT) {}
         try {
           // 刚才是我们自己中止的生成，清掉中止标志，否则 callAI 入口会直接判 __USER_ABORT__
@@ -12745,7 +12782,8 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
           return { text: String(_rosText || '').trim(), reasoning: String(_rosReasoning || '').trim(), streamed: false };
         } catch (_rosErr) { logWarn('reasoningOnlyStallRetry', _rosErr); }
       }
-      if (!_streamFallbackTried && /pipeThrough|locked stream|ReadableStream/i.test(_emsg)) {
+      // ★v3.1.25：流锁定降级补发也受开关控制（关闭时不自动发非流式请求，仅抛错）
+      if (_cwAutoRetryOn() && !_streamFallbackTried && /pipeThrough|locked stream|ReadableStream/i.test(_emsg)) {
         _streamFallbackTried = true;
         try { window.__cwStreamBroken = true; } catch (_sb) {}
             // 记住本环境的流式不可用：关掉流式开关（用户可在顶栏重新开启），下次直接走非流式
@@ -17679,7 +17717,7 @@ function _sendPanelStyle() {
     '.cw-gen-hint{font-size:10.5px;line-height:1.5;color:var(--muted);padding:2px 0 6px 84px;word-break:break-all}',
     '.cw-gen-hint.warn{color:var(--terra)}',
     '@keyframes cwSendCardIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}',
-    '@media(max-width:900px){.send-content-panel .cw-send-panel{width:100%;max-height:none}.cw-send-cols{padding-bottom:max(18px,env(safe-area-inset-bottom))}}',
+    '@media(max-width:900px),(pointer:coarse) and (max-height:600px){.send-content-panel{height:100%;max-height:100%;min-height:0;overflow:hidden}.send-content-panel .cw-send-panel{width:100%;height:100%;max-height:100%;min-height:0;display:flex;flex-direction:column;overflow:hidden}.cw-send-cols{flex:1 1 0;min-height:0;-webkit-overflow-scrolling:touch;overflow-y:auto;overscroll-behavior:contain;padding-bottom:max(18px,env(safe-area-inset-bottom))}.cw-send-cols>.cw-send-col.active{min-height:0}.cw-send-tabs{-webkit-overflow-scrolling:touch}}',
     '@media(prefers-reduced-motion:reduce){.cw-send-card,.cw-switch,.cw-switch .cw-knob{transition:none!important;animation:none!important}}'
   ].join('');
   (D.head || D.documentElement).appendChild(st);
@@ -17728,6 +17766,13 @@ function _sendGenBoxHtml() {
     '</div>' +
     '<div class="cw-gen-hint" id="cwGenRouteHint">—</div>' +
     '<div class="cw-gen-line">' +
+      '<span class="cw-gen-label">生成超时</span>' +
+      '<select id="cwGenTimeoutSel" class="cw-gen-sel" aria-label="生成超时时间（秒）">' +
+        [120, 300, 600, 900, 1800, 3600].map(function(s) { return '<option value="' + s + '"' + (s === _cwGenTimeoutSec() ? ' selected' : '') + '>' + (s / 60) + ' 分钟</option>'; }).join('') +
+      '</select>' +
+    '</div>' +
+    '<div class="cw-gen-hint" id="cwGenTimeoutHint">—</div>' +
+    '<div class="cw-gen-line">' +
       '<span class="cw-gen-label">插件注入</span>' +
       '<button class="cw-switch ' + (_cwPluginBridgeOn() ? 'on' : '') + '" id="cwPlugBridgeBtn" role="switch" aria-checked="' + (_cwPluginBridgeOn() ? 'true' : 'false') + '" aria-label="插件注入"><span class="cw-knob"></span></button>' +
     '</div>' +
@@ -17737,6 +17782,11 @@ function _sendGenBoxHtml() {
       '<button class="cw-switch ' + (_cwAutoContOn() ? 'on' : '') + '" id="cwAutoContBtn" role="switch" aria-checked="' + (_cwAutoContOn() ? 'true' : 'false') + '" aria-label="自动续写"><span class="cw-knob"></span></button>' +
     '</div>' +
     '<div class="cw-gen-hint" id="cwAutoContHint">—</div>' +
+    '<div class="cw-gen-line">' +
+      '<span class="cw-gen-label">出错自动重试</span>' +
+      '<button class="cw-switch ' + (_cwAutoRetryOn() ? 'on' : '') + '" id="cwAutoRetryBtn" role="switch" aria-checked="' + (_cwAutoRetryOn() ? 'true' : 'false') + '" aria-label="出错自动重试"><span class="cw-knob"></span></button>' +
+    '</div>' +
+    '<div class="cw-gen-hint" id="cwAutoRetryHint">—</div>' +
     '<div class="cw-gen-line">' +
       '<span class="cw-gen-label">提示词</span>' +
       '<button class="cw-preset" id="cwPromptViewBtn" type="button" title="查看这一轮实际发给 AI 的完整提示词，可直接改">查看 / 编辑本轮提示词</button>' +
@@ -17813,6 +17863,13 @@ function _cwShowPromptModal() {
   mask.style.cssText = 'position:fixed;inset:0;z-index:100030;background:rgba(27,27,28,.55);display:flex;align-items:center;justify-content:center;padding:18px';
   const card = D.createElement('div');
   card.style.cssText = 'width:100%;max-width:860px;max-height:86vh;display:flex;flex-direction:column;background:var(--surface);border-radius:14px;box-shadow:0 18px 50px rgba(0,0,0,.28);overflow:hidden';
+  // ★v3.1.25 移动端：遮罩留白收窄、卡片用 94dvh，保证头部/底部按钮可见且正文区可滚
+  try {
+    if (D.defaultView && D.defaultView.matchMedia('(max-width:900px),(pointer:coarse) and (max-height:600px)').matches) {
+      mask.style.padding = '10px';
+      card.style.maxHeight = '94dvh';
+    }
+  } catch (_pmMqErr) {}
   const head = D.createElement('div');
   head.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 16px;border-bottom:1px solid var(--line-soft)';
   head.innerHTML = '<div style="font-weight:600;color:var(--accent-deep)">本轮实际发送的提示词</div>' +
@@ -17821,6 +17878,11 @@ function _cwShowPromptModal() {
   body.style.cssText = 'flex:1;min-height:0;padding:12px 16px;overflow:auto';
   const ta = D.createElement('textarea');
   ta.style.cssText = 'width:100%;height:100%;min-height:320px;box-sizing:border-box;font:12.5px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--ink);background:var(--surface-soft);border:1px solid var(--line);border-radius:10px;padding:10px 12px;resize:vertical';
+  try {
+    if (D.defaultView && D.defaultView.matchMedia('(max-width:900px),(pointer:coarse) and (max-height:600px)').matches) {
+      ta.style.minHeight = '56vh';
+    }
+  } catch (_taMqErr) {}
   ta.value = ov || shot || '';
   ta.placeholder = '这里显示这一轮真正发给 AI 的完整提示词；没有记录时先发一句话再回来查看。';
   body.appendChild(ta);
@@ -17854,6 +17916,71 @@ function _cwShowPromptModal() {
     close();
   });
 }
+// ★v3.1.25 应用内更新日志：解决用户反馈「更新日志全屏才能看到且无法滚动」，弹窗 body 独立滚动、移动端 94dvh
+function _cwShowChangelogModal() {
+  const D = _sendDoc();
+  const old = D.getElementById('cwChangelogModal');
+  if (old && old.parentNode) old.parentNode.removeChild(old);
+  const ENTRIES = [
+    { v: '3.1.25', date: '2026-12-09', items: [
+      '生成超时可自行调整：生成设置 →「生成超时」提供 2/5/10/15/30/60 分钟选项，默认 10 分钟；旧版固定 5 分钟会把仍在生成（300~400 秒以上）的长任务误判为「模型没回应」强制中断。',
+      '新增「出错自动重试」开关（生成设置内，默认开启）：关闭后出现空正文、思考停滞、流式失败时不再自动补发 1~2 次请求，避免额度浪费；同一次调用内部的后端降级不受此开关影响。',
+      '修复移动端左侧栏「通用提示词」等按钮区无法纵向滚动的问题；提示词查看/编辑弹窗在手机上改为 94dvh 并加固滚动。',
+      '顶栏与欢迎页显示扩展版本号（扩展 x.y.z），更新后可直接核对是否生效；「更多」菜单新增「更新日志」入口（本弹窗可滚动）。',
+      '右侧预览面板的世界观、开场白等长段落默认折叠，避免每次对话结束自动展开一大段；手动展开/折叠状态会被记住（刷新页面后仍生效）。'
+    ]},
+    { v: '3.1.24', date: '2026-12-09', items: [
+      '「导入角色卡」外移到顶栏，放在「写入酒馆」旁，青绿渐变按钮，与写入按钮区分。',
+      '「更多」菜单新增「默认展开正文」开关（默认关：仅正文分区默认展开，代码/操作块/思考仍折叠）。',
+      '「检查」改为先弹确认框，计划必须等用户回复「确认」后才执行，不再自动放行。',
+      '新增「显示思考内容」开关（默认开），可完全隐藏 AI 思考过程行。',
+      '收起态悬浮图标新增任务角标（橙红转圈，轮询生成状态）；悬浮按钮边缘距离可记忆，拖动后按同侧同间距重新锚定。'
+    ]}
+  ];
+  const mask = D.createElement('div');
+  mask.id = 'cwChangelogModal';
+  mask.style.cssText = 'position:fixed;inset:0;z-index:100031;background:rgba(27,27,28,.55);display:flex;align-items:center;justify-content:center;padding:18px';
+  const card = D.createElement('div');
+  card.style.cssText = 'width:100%;max-width:720px;max-height:86vh;display:flex;flex-direction:column;background:var(--surface);border-radius:14px;box-shadow:0 18px 50px rgba(0,0,0,.28);overflow:hidden';
+  try {
+    if (D.defaultView && D.defaultView.matchMedia('(max-width:900px),(pointer:coarse) and (max-height:600px)').matches) {
+      mask.style.padding = '10px';
+      card.style.maxHeight = '94dvh';
+    }
+  } catch (_clMqErr) {}
+  const head = D.createElement('div');
+  head.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:10px;padding:13px 18px;border-bottom:1px solid var(--line-soft);flex:0 0 auto';
+  head.innerHTML = '<div style="font-weight:700;color:var(--accent-deep);font-size:15px">更新日志</div>' +
+    '<div style="font-size:.74em;color:var(--muted)">当前扩展版本 v' + _cwExtVersion() + ' · 完整历史见 GitHub README</div>';
+  const body = D.createElement('div');
+  body.style.cssText = 'flex:1;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:14px 18px 18px';
+  let html = '';
+  ENTRIES.forEach(function(en) {
+    html += '<div style="margin-bottom:16px">' +
+      '<div style="display:flex;align-items:baseline;gap:8px;margin-bottom:7px">' +
+        '<span style="font-weight:700;color:var(--accent-deep);font-size:14px">v' + escHtml(en.v) + '</span>' +
+        '<span style="font-size:.72em;color:var(--muted)">' + escHtml(en.date) + '</span>' +
+        (en.v === _cwExtVersion() ? '<span style="font-size:.68em;padding:1px 7px;border-radius:999px;background:var(--accent-soft);color:var(--accent-deep);font-weight:700">当前版本</span>' : '') +
+      '</div><ul style="margin:0;padding-left:18px;display:flex;flex-direction:column;gap:6px">' +
+      en.items.map(function(it) { return '<li style="font-size:12.5px;line-height:1.65;color:var(--ink)">' + escHtml(it) + '</li>'; }).join('') +
+      '</ul></div>';
+  });
+  body.innerHTML = html;
+  const foot = D.createElement('div');
+  foot.style.cssText = 'display:flex;justify-content:flex-end;gap:8px;padding:10px 18px;border-top:1px solid var(--line-soft);flex:0 0 auto';
+  foot.innerHTML = '<button class="btn btn-primary" id="cwChangelogCloseBtn" type="button">知道了</button>';
+  card.appendChild(head); card.appendChild(body); card.appendChild(foot);
+  mask.appendChild(card);
+  D.body.appendChild(mask);
+  const close = function() {
+    try { if (mask.parentNode) mask.parentNode.removeChild(mask); } catch (_e) {}
+    try { D.removeEventListener('keydown', onKey); } catch (_k) {}
+  };
+  const onKey = function(e) { if (e.key === 'Escape') close(); };
+  D.addEventListener('keydown', onKey);
+  mask.addEventListener('click', function(e) { if (e.target === mask) close(); });
+  D.getElementById('cwChangelogCloseBtn').addEventListener('click', close);
+}
 function _sendRefreshGenBox() {
   try {
     const D = _sendDoc();
@@ -17879,6 +18006,21 @@ function _sendRefreshGenBox() {
     if (_acHint) _acHint.textContent = _cwAutoContOn()
       ? '输出被上限截断（未闭合的代码围栏 / ::: 操作块 / 变量标签）时，自动从断点续写并拼接；关掉后只提示不请求。'
       : '已关闭：截断时不会自动续写，长脚本可能只保存到断点为止。';
+    // ★v3.1.25 生成超时下拉 + 出错自动重试开关同步
+    const _toSel = root.querySelector('#cwGenTimeoutSel');
+    if (_toSel) _toSel.value = String(_cwGenTimeoutSec());
+    const _toHint = root.querySelector('#cwGenTimeoutHint');
+    if (_toHint) _toHint.textContent = '单次生成等待上限（当前 ' + _cwGenTimeoutSec() + ' 秒）。模型仍在生成时不会提前判死；若酒馆生成超过该时长才会中断，可按实况调大。';
+    const _arBtn = root.querySelector('#cwAutoRetryBtn');
+    if (_arBtn) {
+      const _arOn = _cwAutoRetryOn();
+      _arBtn.classList.toggle('on', _arOn);
+      _arBtn.setAttribute('aria-checked', _arOn ? 'true' : 'false');
+    }
+    const _arHint = root.querySelector('#cwAutoRetryHint');
+    if (_arHint) _arHint.textContent = _cwAutoRetryOn()
+      ? '开启：空正文 / 思考停滞 / 流式失败时自动补发 1~2 次请求兜底（同一次调用内的后端降级不受此开关影响）。'
+      : '已关闭：出现「模型没回应」、空正文或流式错误时不再自动补发请求，只提示，避免浪费额度；可手动点重试。';
     const _povHint = root.querySelector('#cwPromptOvHint');
     if (_povHint) {
       const _ov = _cwPromptOverrideGet();
@@ -18209,6 +18351,17 @@ function _bindEmbeddedSendPanel() {
         try { showToast(on ? '自动续写已开启：检测到截断会自动从断点续写' : '自动续写已关闭：截断时只提示、不再自动请求', 'info', 2600); } catch (_acToast) {}
         return;
       }
+      // ★v3.1.25 出错自动重试开关
+      const retryBtn = e.target.closest && e.target.closest('#cwAutoRetryBtn');
+      if (retryBtn) {
+        const on = !_cwAutoRetryOn();
+        _cwLsWrite('szxq_auto_retry', on ? '1' : '0');
+        retryBtn.classList.toggle('on', on);
+        retryBtn.setAttribute('aria-checked', on ? 'true' : 'false');
+        _sendRefreshGenBox();
+        try { showToast(on ? '出错自动重试已开启：空正文/停滞/流失败会自动补发兜底请求' : '出错自动重试已关闭：失败后只提示，不再自动补发请求', 'info', 2800); } catch (_arToast) {}
+        return;
+      }
       const povBtn = e.target.closest && e.target.closest('#cwPromptViewBtn');
       if (povBtn) {
         try { _cwShowPromptModal(); } catch (_povErr) { console.warn('[prompt-view]', _povErr); }
@@ -18240,6 +18393,17 @@ function _bindEmbeddedSendPanel() {
       }
       const sel = e.target && e.target.closest && e.target.closest('#cwOutTokensSel');
       const route = e.target && e.target.closest && e.target.closest('#cwGenRouteSel');
+      const timeoutSel = e.target && e.target.closest && e.target.closest('#cwGenTimeoutSel');
+      // ★v3.1.25 生成超时下拉
+      if (timeoutSel) {
+        const _sec = parseInt(timeoutSel.value, 10);
+        if (isFinite(_sec) && _sec >= 60 && _sec <= 3600) {
+          _cwLsWrite('szxq_gen_timeout_sec', String(_sec));
+          _sendRefreshGenBox();
+          try { showToast('生成超时已设为 ' + _sec + ' 秒（' + (_sec / 60) + ' 分钟），下一次生成生效', 'info', 2800); } catch (_toErr) {}
+        }
+        return;
+      }
       if (!sel && !route) return;
       if (route) {
         _cwLsWrite(CW_GEN_ROUTE_KEY, route.value === 'native' ? 'native' : 'direct');
@@ -24160,6 +24324,10 @@ function buildPrompt(cardData, cardGenerated, messages, agentDirective) {
         const _help = doc.getElementById('mmHelpBtn');
         if (_help) _help.addEventListener('click', function() {
           try { showShortcutHelp(); } catch (_helpErr) { logWarn('moreMenu.help', _helpErr); }
+        });
+        const _changelog = doc.getElementById('mmChangelogBtn');
+        if (_changelog) _changelog.addEventListener('click', function() {
+          try { _cwShowChangelogModal(); } catch (_clErr) { logWarn('moreMenu.changelog', _clErr); }
         });
         const _diag = doc.getElementById('mmDiagBtn');
         if (_diag) _diag.addEventListener('click', function() {
@@ -40569,6 +40737,18 @@ async function clearSnapshotsAfter(msgIndex) {
       // ★v3.1.12：预览段落（tabs 分隔）折叠态持久化——重建后仍是用户上次的样子，
       //   不再"一对话就把开场白/世界观这些长段落重新展开"
       const _pvSectionCollapsed = (window.__cwPvSectionCollapsed = window.__cwPvSectionCollapsed || {});
+      // ★v3.1.25：折叠态持久化到 localStorage（刷新/重开扩展后仍记住用户手动展开/折叠）
+      try {
+        const _pvSaved = JSON.parse(localStorage.getItem('szxq_pv_sec_collapsed_v1') || '{}');
+        if (_pvSaved && typeof _pvSaved === 'object') {
+          Object.keys(_pvSaved).forEach(function(_k) {
+            if (_pvSectionCollapsed[_k] === undefined) _pvSectionCollapsed[_k] = !!_pvSaved[_k];
+          });
+        }
+      } catch (_pvLoadErr) {}
+      function _pvPersistSectionCollapsed() {
+        try { localStorage.setItem('szxq_pv_sec_collapsed_v1', JSON.stringify(_pvSectionCollapsed)); } catch (_pErr) {}
+      }
       function _pvSectionKey(container, secEl) {
         try {
           const lbl = secEl.querySelector('h3 .sec-left');
@@ -40580,7 +40760,32 @@ async function clearSnapshotsAfter(msgIndex) {
         try {
           if (!secEl) return;
           _pvSectionCollapsed[_pvSectionKey(null, secEl)] = secEl.classList.contains('collapsed');
+          _pvPersistSectionCollapsed();
         } catch (_rErr) {}
+      }
+      // ★v3.1.25：所有 Tab 渲染后统一套用折叠态。
+      //   ① 用户手动操作过（记忆 true/false）→ 严格恢复；
+      //   ② 首次见到的长段落（世界观/开场白/长脚本等，正文文本 >400 字）→ 默认折叠，
+      //      解决「右侧世界观和开场白每次都自动展开一大段」；短标题行保持展开。
+      function _pvApplySectionCollapse(body) {
+        if (!body) return;
+        const _secs = body.querySelectorAll('.pv-section');
+        for (let _pi = 0; _pi < _secs.length; _pi++) {
+          const _se = _secs[_pi];
+          const _key = _pvSectionKey(body, _se);
+          const _rec = _pvSectionCollapsed[_key];
+          if (_rec === true) { _se.classList.add('collapsed'); }
+          else if (_rec === false) { _se.classList.remove('collapsed'); }
+          else {
+            const _c = _se.querySelector('.pv-content,.pv-entry-list,.pv-sub');
+            const _len = _c ? String(_c.textContent || '').length : 0;
+            if (_len > 400) {
+              _se.classList.add('collapsed');
+              _pvSectionCollapsed[_key] = true;
+              _pvPersistSectionCollapsed();
+            }
+          }
+        }
       }
       let _pvSearchHadFocus = false;
       let _pvSearchTimer = 0;   // ★3.0.14 搜索防抖（每敲一个字整块重渲染会丢滚动位置、打断输入法）
@@ -40841,23 +41046,8 @@ async function clearSnapshotsAfter(msgIndex) {
           h += '<div class="pv-section"><h3><span class="sec-left"><span class="dot ' + (cardData.name ? 'full' : 'empty') + '"></span>' + svgIcon('mask', 14) + ' 关联角色卡</span><span class="pv-toggle"></span></h3><div class="pv-content">' + escHtml(cardData.name || '(未命名)') + (cardData.description ? ' · 描述' + cardData.description.length + '字' : '') + '</div></div>';
 
           body.innerHTML = h;
-        // ★v3.1.12：套用用户上次的折叠状态；第一次见到的长段落（开场白/世界观等）默认收起，
-        //   避免每轮对话结束就被自动展开一大段
-        try {
-          const _secs = body.querySelectorAll('.pv-section');
-          for (let _pi = 0; _pi < _secs.length; _pi++) {
-            const _se = _secs[_pi];
-            const _key = _pvSectionKey(body, _se);
-            const _rec = _pvSectionCollapsed[_key];
-            if (_rec === true) { _se.classList.add('collapsed'); }
-            else if (_rec === false) { _se.classList.remove('collapsed'); }
-            else {
-              const _c = _se.querySelector('.pv-content');
-              const _len = _c ? String(_c.textContent || '').length : 0;
-              if (_len > 400) { _se.classList.add('collapsed'); _pvSectionCollapsed[_key] = true; }
-            }
-          }
-        } catch (_pvColErr) { logWarn('pvCollapsed', _pvColErr); }
+        // ★v3.1.25：折叠态统一由 _pvApplySectionCollapse 处理（localStorage 记忆 + 长段落默认折叠，三个 Tab 共用）
+        try { _pvApplySectionCollapse(body); } catch (_pvColErr) { logWarn('pvCollapsed', _pvColErr); }
         _pvRestoreScroll();
           _pvRestoreScroll();
           bindPreviewInteractions();
@@ -40932,6 +41122,7 @@ async function clearSnapshotsAfter(msgIndex) {
           // ⑤ 关联角色卡信息（只读，紧凑）
           h += '<div class="pv-section"><h3><span class="sec-left"><span class="dot ' + (cardData.name ? 'full' : 'empty') + '"></span>' + svgIcon('mask', 14) + ' 关联角色卡</span><span class="pv-toggle"></span></h3><div class="pv-content">' + escHtml(cardData.name || '(未命名)') + (cardData.description ? ' · 描述' + cardData.description.length + '字' : '') + '</div></div>';
           body.innerHTML = h;
+        try { _pvApplySectionCollapse(body); } catch (_pvColErr) { logWarn('pvCollapsed', _pvColErr); }
         _pvRestoreScroll();
           _pvRestoreScroll();
           bindPreviewInteractions();
@@ -41274,6 +41465,8 @@ async function clearSnapshotsAfter(msgIndex) {
         } catch (_pebErr) { logWarn('pvEmptyBanner', _pebErr); }
 
         body.innerHTML = h;
+        // ★v3.1.25：角色卡 Tab（世界观/开场白等）同样套用折叠记忆与长段落默认折叠
+        try { _pvApplySectionCollapse(body); } catch (_pvColErr) { logWarn('pvCollapsed', _pvColErr); }
         _pvRestoreScroll();
         // 绑定折叠/按钮事件（每次重渲染后重新绑定）
         bindPreviewInteractions();

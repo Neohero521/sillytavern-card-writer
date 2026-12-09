@@ -263,6 +263,15 @@ assert.match(v329, /const _ctxN = _cwGenCtx\(\);/, '原生管线应经 ST 上下
 assert.match(v329, /_cwBuildGenParams\(\{ limit: _cwOutputTokenLimit\(\), noCap: false \}\)/, '图片视觉通道也应走统一上限策略');
 assert.ok(v329.includes('capReq: _streamCap'), '流式诊断应记录实际请求上限（capReq），与阶梯分支字段对齐');
 assert.ok(v329.includes('_lrq.ok = true'), '流式成功应把 ok 写进 __cwLastReq，不再是 ok:null');
+// ★v3.1.25 反馈批次：超时可调 / 重试开关 / 更新日志 / 预览默认折叠
+assert.ok(v329.includes('szxq_gen_timeout_sec'), '生成超时应可配并持久化');
+assert.ok(v329.includes('szxq_auto_retry'), '出错自动重试开关应持久化');
+assert.match(v329, /id="cwGenTimeoutSel"/, '生成设置应有超时下拉');
+assert.match(v329, /id="cwAutoRetryBtn"/, '生成设置应有出错自动重试开关');
+assert.match(v329, /function _cwShowChangelogModal/, '应有应用内更新日志弹窗');
+assert.match(v329, /function _pvApplySectionCollapse/, '预览折叠应统一由 helper 应用');
+assert.ok(v329.includes('szxq_pv_sec_collapsed_v1'), '预览段落折叠态应持久化');
+assert.match(v329, /扩展 ' \+ _cwExtVersion\(\)/, '顶栏应显示扩展版本徽标');
 assert.ok(!/if \(_cand > 0\) _cwLearnCap\(_cand\); else _cwLearnCap/.test(v329), '跟随预设成功不得写入 learned（否则 raw 兜底会被砍到预设值）');
 {
   // ★v312 行为断言：共用阶梯真实执行——第一枪 8192 撞上限，第二枪 4096 成功，并记住上限
@@ -277,7 +286,7 @@ assert.ok(!/if \(_cand > 0\) _cwLearnCap\(_cand\); else _cwLearnCap/.test(v329),
     const fn = new Function(
       'TAVERN_GENERATION_PARAMS', 'CW_OUTPUT_AUTO_FLOOR', 'CW_OUTPUT_TOKENS_KEY', 'CW_MODEL_CAP_KEY', 'CW_CAP_LADDER_MIN',
       'CW_TOKEN_LIMIT_ERR_RE', 'CW_PREFER_RAW_KEY', 'withTimeout', 'CALLAI_TIMEOUT_MS', 'generate',
-      'cwExtractAIText', 'cwExtractAIReasoning', 'logWarn', '_cancelCurrentGeneration', 'window', 'localStorage', '_tavern',
+      'cwExtractAIText', 'cwExtractAIReasoning', 'logWarn', '_cancelCurrentGeneration', 'window', 'localStorage', '_tavern', '_cwGenTimeoutMs',
       body + '\nreturn { _cwGenerateWithLadder, _cwCapLadder, _cwBuildGenParams, _cwBuildLadder, _cwStreamFirstLimit, _cwLearnedCap };'
     );
     return fn(
@@ -287,6 +296,7 @@ assert.ok(!/if \(_cand > 0\) _cwLearnCap\(_cand\); else _cwLearnCap/.test(v329),
       (r) => (typeof r === 'string' ? r : (r && (r.content || r.text)) || ''),
       () => '', () => {}, () => {}, { __cwAbortRequested: false }, ls,
       () => ({ getContext: () => ({ chatCompletionSettings: { openai_max_tokens: typeof preset === 'number' ? preset : 300 } }) }),
+      () => 300000,
     );
   };
   // ★3.1.15：follow 档不再写 learned（避免一次撞墙后全局限死），这里用显式档位验证学习逻辑
