@@ -3683,6 +3683,17 @@ svg.ic{display:inline-block;vertical-align:-.18em;flex-shrink:0;transition:color
 @keyframes cwSaveIconBounce{0%,100%{transform:translateY(0) scale(1)}30%{transform:translateY(-2.5px) scale(1.15)}60%{transform:translateY(1px) scale(.96)}}
 @media (prefers-reduced-motion:reduce){#saveBtn.topbar-save,#saveBtn.topbar-save::before,#saveBtn.topbar-save:hover svg{animation:none!important;transition:none!important}}
 @media (max-width:760px){#saveBtn.topbar-save .topbar-save-label{display:none}#saveBtn.topbar-save{padding:0 9px;height:30px}}
+/* ★v3.1.23 顶栏「导入角色卡」：青绿渐变，与蓝紫「写入酒馆」区分；同样用 ID 提权压过 .icon-btn 基类 */
+#importCardTopBtn.topbar-import{position:relative;display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 14px;border-radius:999px;border:1px solid rgba(255,255,255,.28);background:linear-gradient(135deg,#0ea5e9 0%,#10b981 55%,#22c55e 100%);color:#fff;font-size:.82em;font-weight:700;letter-spacing:.4px;cursor:pointer;flex-shrink:0;white-space:nowrap;overflow:hidden;box-shadow:0 4px 14px rgba(16,185,129,.38),inset 0 1px 0 rgba(255,255,255,.30);transition:transform .16s cubic-bezier(.34,1.56,.64,1),box-shadow .2s ease,filter .2s ease}
+#importCardTopBtn.topbar-import::before{content:'';position:absolute;top:0;bottom:0;left:-65%;width:42%;pointer-events:none;background:linear-gradient(100deg,transparent,rgba(255,255,255,.45),transparent);transform:skewX(-18deg);animation:cwImportShine 4.2s ease-in-out infinite}
+#importCardTopBtn.topbar-import svg{flex-shrink:0;filter:drop-shadow(0 1px 1px rgba(0,0,0,.18))}
+#importCardTopBtn.topbar-import:hover{transform:translateY(-1px) scale(1.04);filter:saturate(1.12);box-shadow:0 9px 24px rgba(16,185,129,.52),0 0 0 4px rgba(16,185,129,.14),inset 0 1px 0 rgba(255,255,255,.38)}
+#importCardTopBtn.topbar-import:active{transform:translateY(0) scale(.97);box-shadow:0 3px 10px rgba(16,185,129,.38)}
+#importCardTopBtn.topbar-import:focus-visible{outline:2px solid #6ee7b7;outline-offset:2px}
+#importCardTopBtn.topbar-import:disabled{opacity:.78;cursor:wait;filter:none;box-shadow:0 2px 8px rgba(16,185,129,.22)}
+@keyframes cwImportShine{0%,55%{left:-65%}85%,100%{left:130%}}
+@media (prefers-reduced-motion:reduce){#importCardTopBtn.topbar-import,#importCardTopBtn.topbar-import::before{animation:none!important;transition:none!important}}
+@media (max-width:760px){#importCardTopBtn.topbar-import .topbar-save-label{display:none}#importCardTopBtn.topbar-import{padding:0 9px;height:30px}}
 .pv-section .pv-toggle{cursor:pointer;font-size:.82em;color:var(--muted);user-select:none;flex-shrink:0;padding:0 4px;transition:color .2s}
 .pv-section:hover .pv-toggle{color:var(--accent-deep)}
 .pv-section .pv-toggle::before{content:'▾';display:inline-block;transition:transform .25s cubic-bezier(.4,0,.2,1)}
@@ -4699,6 +4710,10 @@ body{background:var(--canvas);font-size:var(--fs-base);letter-spacing:.005em}
 .mm-item:hover{background:var(--surface-soft);color:var(--ink)}
 .mm-item .mm-item-hint{margin-left:auto;font-size:var(--fs-xs);color:var(--muted)}
 .mm-item svg{width:16px;height:16px;opacity:.8}
+/* ★v3.1.24 菜单开关激活态（默认展开正文 / 显示思考内容 / 流式传输共用） */
+.mm-item[aria-pressed="true"],.mm-item.is-active{background:var(--accent-soft);color:var(--accent-deep);font-weight:600}
+.mm-item[aria-pressed="true"] svg,.mm-item.is-active svg{opacity:1;color:var(--accent-deep)}
+.mm-item[aria-pressed="true"]::after,.mm-item.is-active::after{content:'✓';margin-left:auto;font-size:13px;font-weight:800;color:var(--accent-deep)}
 .mm-field{display:flex;align-items:center;gap:8px;padding:2px 10px 6px}
 .mm-field-label{font-size:var(--fs-sm);color:var(--ink-soft);white-space:nowrap}
 .mm-field input{flex:1;min-width:0;height:30px;padding:0 8px;border:1px solid var(--hairline);border-radius:var(--rd-sm);
@@ -6599,6 +6614,16 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
   // ★v238：消息分区 HTML 组装（外提，保持同名）
   const cpSectionStates = {};
 
+  // ★v3.1.23 两个显示偏好（模块级，供 renderMessageSections 等顶层渲染函数读取；
+  //   openEditor 内的开关绑定负责写 localStorage 并同步这两个变量）
+  let _cwDefaultExpandBody = false; // 默认展开 AI 正文分区（默认关=回答后折叠，保持旧行为）
+  let _cwShowReasoning = true;       // 是否显示思考内容行（默认开：有思考就展示）
+  try {
+    _cwDefaultExpandBody = localStorage.getItem('szxq_default_expand_body') === '1';
+    const _cwSrPref = localStorage.getItem('szxq_show_reasoning');
+    _cwShowReasoning = _cwSrPref === null ? true : _cwSrPref === '1';
+  } catch (_cwPrefErr) {}
+
   // ★v275 修复（用户实况「有时候思考未折叠」「一个折叠条都没有」）：
   //   _SP_THINK_SVG / _spFirstLine 原来声明在 openEditor 闭包里（110-section-9），
   //   而 renderMessageSections 在 v238 外提到模块级后仍然引用它们 →
@@ -6874,7 +6899,7 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
     if (msgIdx != null && typeof msgIdx === 'number') {
       try { _cwReasoningByMsg['m' + msgIdx] = _reasoning; } catch (_rcErr) {}
     }
-    if (_reasoning.trim()) {
+    if (_cwShowReasoning && _reasoning.trim()) {
       // ★v317：重渲染恢复展开状态（dsh 测试：保留已展开的思考行）
       let _thinkOpen = false;
       if (msgIdx != null && typeof msgIdx === 'number') _thinkOpen = !!_cwThinkOpenByMsg['m' + msgIdx];
@@ -6901,6 +6926,8 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
     const _hasThinkSec = sections.some(function(s) { return s && s.type === 'think'; });
     let html = _thinkHtml;
     sections.forEach(function(sec, idx) {
+      // ★v3.1.23：关闭「显示思考内容」时，旧 <thinking> 解析出的 think 分区也不渲染
+      if (sec.type === 'think' && !_cwShowReasoning) return;
       if (_hasThinkSec && sec.type === 'content' && String(sec.content || '').length <= 500) {
         try { html += '<div class="cp-inline-text">' + fmtBubble(sec.content) + '</div>'; } catch (_inlErr) {}
         return;
@@ -6912,7 +6939,10 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
       // ========== 默认折叠（★v283 用户要求：回答结束后全部自动折叠，不要展开态）==========
       //   所有分段初次渲染都收起，只显示标题/预览行；点击标题展开。
       //   cpSectionStates[key]: undefined=默认(折叠), true=用户展开, false=用户收起
-      const isCollapsed = (cpSectionStates[stateKey] === undefined) ? true : (cpSectionStates[stateKey] !== true);
+      // ★v3.1.23：默认展开正文开关开启时，仅「正文」分区默认展开；代码/操作块/思考仍保持折叠
+      const _isBodySec = !sec.type || sec.type === 'content';
+      const _defaultCollapsed = (_cwDefaultExpandBody && _isBodySec) ? false : true;
+      const isCollapsed = (cpSectionStates[stateKey] === undefined) ? _defaultCollapsed : (cpSectionStates[stateKey] !== true);
       let icon, label, cls;
       if (sec.type === 'code' && sec.lang === 'execnotes') {
         icon = '📋';
@@ -7134,6 +7164,8 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
     // ★v3.1.12：写入酒馆从「更多」提到顶栏，作为右上角主操作；「更多」紧随其后
     '<button class="icon-btn cw-send-expand-btn" id="sendExpandBtn" aria-label="打开发送内容" title="打开发送内容栏（决定这一轮发给 AI 的内容）">' + svgIcon('sliders', 15) + '<span class="topbar-save-label">发送内容</span></button>' +
     '<button class="icon-btn topbar-save" id="saveBtn" aria-label="写入酒馆" title="把当前卡片装配并写入酒馆角色卡（Ctrl/Cmd+S）">' + svgIcon('save', 15) + '<span class="topbar-save-label">写入酒馆</span></button>' +
+    // ★v3.1.23：导入角色卡外移到顶栏，紧挨「写入酒馆」，用青绿渐变与蓝紫主按钮区分
+    '<button class="icon-btn topbar-import" id="importCardTopBtn" aria-label="导入角色卡" title="从 PNG / JSON 导入角色卡（与「工作区 → 导入角色卡」相同）">' + svgIcon('download', 15) + '<span class="topbar-save-label">导入角色卡</span></button>' +
     '<div class="more-wrap" id="moreWrap">' +
     '<button class="icon-btn" id="moreBtn" aria-label="更多设置" aria-expanded="false" title="更多：工作区 / 权限 / 风格 / 流式 / 压缩 / 回溯 / 主题">' + svgIcon('menu', 15) + ' 更多</button>' +
     '<div class="more-menu" id="moreMenu" role="menu">' +
@@ -7165,6 +7197,8 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
     '<span>写卡风格</span><span id="personaLabel">默认</span>' +
     '</div>' +
     '<button class="mm-item" id="streamToggleBtn" aria-label="流式传输" title="流式传输：开=打字机流式输出，关=一次性输出">' + svgIcon('bolt', 16) + ' 流式传输</button>' +
+    '<button class="mm-item" id="defaultExpandBodyBtn" aria-label="默认展开正文" aria-pressed="false" title="开启后 AI 回复的正文分区默认全部展开；关闭则回答结束后正文折叠，点击「展开」查看">' + svgIcon('eye', 16) + ' 默认展开正文</button>' +
+    '<button class="mm-item" id="showReasoningBtn" aria-label="显示思考内容" aria-pressed="true" title="开启后显示 AI 的思考过程行（模型返回了思考内容时）；关闭则完全隐藏思考行">' + svgIcon('sparkle', 16) + ' 显示思考内容</button>' +
     '<button class="mm-item" id="sendContentsBtn" aria-label="发送内容设置" title="调整这一轮发送给 AI 的内容（移动端聊天区右滑打开）">' + svgIcon('sliders', 16) + ' 发送内容设置</button>' +
     '<button class="mm-item" id="themeToggleBtn" aria-label="切换明暗主题" title="切换明暗主题">' + svgIcon('moon', 16) + ' 切换主题</button>' +
     '<div class="mm-sep"></div>' +
@@ -25151,6 +25185,46 @@ function buildPrompt(cardData, cardGenerated, messages, agentDirective) {
             // ★v318.6 用户要求：点一下亮/灭即可，不弹提示
           });
         }
+        // ★v3.1.23 默认展开正文开关（持久化 szxq_default_expand_body）
+        const _expandBodyBtn = doc.getElementById('defaultExpandBodyBtn');
+        const _syncExpandBodyBtn = function() {
+          if (!_expandBodyBtn) return;
+          _expandBodyBtn.classList.toggle('is-active', !!_cwDefaultExpandBody);
+          _expandBodyBtn.setAttribute('aria-pressed', _cwDefaultExpandBody ? 'true' : 'false');
+          _expandBodyBtn.title = _cwDefaultExpandBody
+            ? '默认展开正文：开（AI 回复的正文分区默认全部展开）'
+            : '默认展开正文：关（回答结束后正文默认折叠，点「展开」查看）';
+        };
+        _syncExpandBodyBtn();
+        if (_expandBodyBtn) {
+          _expandBodyBtn.addEventListener('click', function() {
+            _cwDefaultExpandBody = !_cwDefaultExpandBody;
+            try { localStorage.setItem('szxq_default_expand_body', _cwDefaultExpandBody ? '1' : '0'); } catch (_ebW) {}
+            _syncExpandBodyBtn();
+            try { rerenderChatMessages(); } catch (_ebR) {}
+            showToast(_cwDefaultExpandBody ? '📖 已开启：以后 AI 回复的正文默认展开' : '📖 已关闭：AI 回复正文回答后默认折叠', 'info', 3200);
+          });
+        }
+        // ★v3.1.23 显示思考内容开关（持久化 szxq_show_reasoning）
+        const _showReasoningBtn = doc.getElementById('showReasoningBtn');
+        const _syncShowReasoningBtn = function() {
+          if (!_showReasoningBtn) return;
+          _showReasoningBtn.classList.toggle('is-active', !!_cwShowReasoning);
+          _showReasoningBtn.setAttribute('aria-pressed', _cwShowReasoning ? 'true' : 'false');
+          _showReasoningBtn.title = _cwShowReasoning
+            ? '显示思考内容：开（模型返回思考过程时展示「思考」行）'
+            : '显示思考内容：关（完全隐藏思考行，只看正文）';
+        };
+        _syncShowReasoningBtn();
+        if (_showReasoningBtn) {
+          _showReasoningBtn.addEventListener('click', function() {
+            _cwShowReasoning = !_cwShowReasoning;
+            try { localStorage.setItem('szxq_show_reasoning', _cwShowReasoning ? '1' : '0'); } catch (_srW) {}
+            _syncShowReasoningBtn();
+            try { rerenderChatMessages(); } catch (_srR) {}
+            showToast(_cwShowReasoning ? '💭 已开启：显示思考内容' : '💭 已关闭：隐藏思考内容', 'info', 3200);
+          });
+        }
         // 拖拽：拖到输入区/聊天区都能接收
         const _dropTargets = [doc.getElementById('composer'), doc.getElementById('chatMessages')];
         _dropTargets.forEach(function(t) {
@@ -28566,6 +28640,14 @@ function saveToStorage() {
             try { saveCharacter(); } catch (err) { logError('topbar.save', err, '写入酒馆失败：' + (err && err.message ? err.message : '未知错误')); }
           });
         }
+        // ★v3.1.23 顶栏「导入角色卡」：复用工作区下拉里的同一个 showImportModal
+        const importTopBtn = doc.getElementById('importCardTopBtn');
+        if (importTopBtn && !importTopBtn.__cwImportBound) {
+          importTopBtn.__cwImportBound = true;
+          importTopBtn.addEventListener('click', function() {
+            try { showImportModal(); } catch (err) { logError('topbar.import', err, '打开导入角色卡失败：' + (err && err.message ? err.message : '未知错误')); }
+          });
+        }
         const clearChatBtn = doc.getElementById('clearChatBtn');
         if (clearChatBtn) {
           clearChatBtn.addEventListener('click', async function() {
@@ -31024,7 +31106,7 @@ async function clearSnapshotsAfter(msgIndex) {
         // ★v317.5 dsh block-start 语义：思考行在生成一开始就以 running 态出现（shimmer 空转），
         //   不再隐藏等 reasoning 到达——正文流式与思考行并行存在，视觉对齐 deepseek-harness。
         //   （无思考模型时生成结束后预览整体移除，思考行随之消失，等价 dsh「无 reasoning 块不渲染」）
-        if (thinkRoot) { try { thinkRoot.style.display = ''; } catch (_tbE) {} }
+        if (thinkRoot) { try { thinkRoot.style.display = _cwShowReasoning ? '' : 'none'; } catch (_tbE) {} }
         // ★v318.2 流式预览专用：思考进行中自动展开一小段（限高见 CSS [data-live]）
         if (thinkRoot) { try { thinkRoot.setAttribute('data-live', 'true'); } catch (_tlE) {} }
         const thinkRow = thinkRoot ? thinkRoot.querySelector('.dsh-think-row') : null;
@@ -31066,6 +31148,8 @@ async function clearSnapshotsAfter(msgIndex) {
       // reasoning 通道数据驱动（dsh ReasoningRow：running/ok、流式摘要、TextShimmer 扫光、自动折叠）
       function _spSetReasoning(st, text, complete) {
         if (!st || !st.think) return;
+        // ★v3.1.23：关闭「显示思考内容」时，流式思考行直接隐藏，不做任何渲染
+        if (!_cwShowReasoning) { try { st.think.style.display = 'none'; } catch (_hrE) {} return; }
         // ★v317.6 dsh reasoning-text：流式/回放每帧都先剥离 <signature> 前缀再驱动思考行
         st.reasoning = _spReasoningText(String(text == null ? '' : text));
         st.reasoningComplete = !!complete;
@@ -31310,7 +31394,7 @@ async function clearSnapshotsAfter(msgIndex) {
         const div = doc.createElement('div');
         div.className = 'chat-msg assistant';
         div.id = 'typingInd';
-        div.innerHTML = buildAvatarHtml('assistant') + '<div class="msg-body"><div class="bubble typing"><span>●</span><span>●</span><span>●</span> 思考中...</div></div>';
+        div.innerHTML = buildAvatarHtml('assistant') + '<div class="msg-body"><div class="bubble typing"><span>●</span><span>●</span><span>●</span> ' + (_cwShowReasoning ? '思考中...' : '正在生成...') + '</div></div>';
         // 打字指示器不需要铅笔编辑按钮
         const typingEditBtn = div.querySelector('.msg-edit-btn');
         if (typingEditBtn) typingEditBtn.style.display = 'none';
@@ -31899,10 +31983,18 @@ async function clearSnapshotsAfter(msgIndex) {
       }
 
       // ===== 检查入口：全面检查创作进度，输出待办计划 → agentLoop 自动执行 =====
-      function startCheckFlow() {
+      async function startCheckFlow() {
         if (isGenerating || agentLoopActive) return;
         const input = doc.getElementById('chatInput');
         if (!input) return;
+        // ★v3.1.23 修复：点「检查」不再直接发送并自动执行——先弹确认，
+        //   且不再预置 __cwAllowAgentPlan（旧逻辑会把计划当作已确认，报告一出来就自动跑 Agent 循环）。
+        //   现在流程：确认启动 → AI 出检查报告+计划 → 用户在对话里回复「确认」→ 才开始逐步执行。
+        const _ok = await uiConfirm(
+          '将发送「全面检查」指令：AI 先输出检查报告与待办计划，本轮不会自动执行；你回复「确认」后才会开始逐步修改。是否继续？',
+          { title: '启动全面检查', okText: '开始检查', cancelText: '取消' }
+        );
+        if (!_ok) return;
         input.value =
           '请作为写卡Agent执行一次全面检查。\n\n' +
           '【检查范围 · 逐项核对「当前创作进度总览」】\n' +
@@ -31920,7 +32012,7 @@ async function clearSnapshotsAfter(msgIndex) {
           '   🔧 优先级安排：一句话\n\n' +
           '★ 报告末尾以"请回复「确认」开始执行，或指出需要调整的地方。"收尾，然后停止。\n' +
           '★ 用户回复"确认"后，写卡器会自动调用 Agent 循环逐步执行你列出的计划——所以你**必须**在报告末尾输出 <agent_plan>…</agent_plan>。';
-        try { window.__cwAllowAgentPlan = true; } catch (_) {}
+        // ★v3.1.23：不再预置 __cwAllowAgentPlan——计划必须等用户明确回复「确认」才启动 Agent 循环
         handleSend();
       }
 
@@ -43409,6 +43501,7 @@ async function clearSnapshotsAfter(msgIndex) {
         animEnabled: true,
         dock: null,
         edge: null, // ★3.1.14 贴边锚定：'left'/'right'——窗口尺寸变化时按当前视口重新贴边，不再留在旧坐标
+        edgeGap: null, // ★v3.1.23 贴边锚定距离：记住离左/右边缘的像素间距（如留 24px），最大化/缩放时按同侧保持
         iconData: null // 自定义图标 dataURL（为空则用内置默认图标；图片本体只进 IndexedDB）
       };
       let legacyIconData = null;
@@ -43423,6 +43516,7 @@ async function clearSnapshotsAfter(msgIndex) {
             if (typeof dFi.posY === 'number') st.posY = dFi.posY;
             if (dFi.dock === 'left' || dFi.dock === 'right') st.dock = dFi.dock;
             if (dFi.edge === 'left' || dFi.edge === 'right') st.edge = dFi.edge;
+            if (typeof dFi.edgeGap === 'number' && isFinite(dFi.edgeGap)) st.edgeGap = Math.max(0, Math.round(dFi.edgeGap));
             // 兼容旧版：先用于本次首屏显示，随后异步迁移到 IndexedDB。
             if (typeof dFi.icon === 'string' && dFi.icon.indexOf('data:image/') === 0) {
               legacyIconData = dFi.icon;
@@ -43440,7 +43534,8 @@ async function clearSnapshotsAfter(msgIndex) {
             scale: st.scale,
             animEnabled: st.animEnabled,
             dock: st.dock,
-            edge: st.edge || null
+            edge: st.edge || null,
+            edgeGap: (st.edgeGap != null ? st.edgeGap : null)
           }));
           return true;
         } catch (_) {
@@ -43464,6 +43559,12 @@ async function clearSnapshotsAfter(msgIndex) {
 #${SID}-float-icon.szxq-fi-dragging .szxq-fi-anim{transform:scale(1.04);}
 #${SID}-float-icon.szxq-fi-holding .szxq-fi-anim{transform:scale(.92);filter:drop-shadow(0 0 22px rgba(166,142,220,.7));}
 #${SID}-float-icon .szxq-fi-ring{position:absolute;left:-8px;top:-8px;right:-8px;bottom:-8px;border-radius:50%;pointer-events:none;opacity:0;background:conic-gradient(from -90deg,#a88fdf calc(var(--p,0)*1turn),rgba(168,143,223,0) 0);-webkit-mask:radial-gradient(farthest-side,transparent calc(100% - 4px),#000 calc(100% - 3.6px));mask:radial-gradient(farthest-side,transparent calc(100% - 4px),#000 calc(100% - 3.6px));transition:opacity .16s ease;}
+/* ★v3.1.23 收起态任务角标：面板隐藏且后台仍在生成/写入时，右上角转圈红点 */
+#${SID}-float-icon .szxq-fi-badge{position:absolute;top:-6px;right:-6px;min-width:18px;height:18px;padding:0 4px;border-radius:999px;background:linear-gradient(135deg,#f59e0b 0%,#ef4444 100%);color:#fff;font-size:10px;font-weight:800;line-height:18px;text-align:center;display:none;align-items:center;justify-content:center;box-shadow:0 2px 8px rgba(239,68,68,.55),0 0 0 2px rgba(255,255,255,.85);z-index:3;pointer-events:none;box-sizing:border-box;}
+#${SID}-float-icon.szxq-fi-busy .szxq-fi-badge{display:inline-flex;animation:szxq-fi-badge-pop .28s cubic-bezier(.34,1.56,.64,1);}
+#${SID}-float-icon .szxq-fi-badge-spin{width:10px;height:10px;border:2px solid rgba(255,255,255,.35);border-top-color:#fff;border-radius:50%;animation:szxq-fi-badge-rot .7s linear infinite;}
+@keyframes szxq-fi-badge-rot{to{transform:rotate(360deg)}}
+@keyframes szxq-fi-badge-pop{0%{transform:scale(.3);opacity:0}100%{transform:scale(1);opacity:1}}
 #${SID}-float-icon.szxq-fi-holding .szxq-fi-ring{opacity:1;}
 @keyframes szxq-fi-breath{0%,100%{transform:translateY(0) scale(1)}50%{transform:translateY(-3px) scale(1.045)}}
 #${SID}-float-icon.szxq-fi-tap .szxq-fi-anim{animation:szxq-fi-tap .62s linear both;}
@@ -43540,6 +43641,12 @@ async function clearSnapshotsAfter(msgIndex) {
       animLayer.appendChild(chev);
       wrap.appendChild(ring);
       wrap.appendChild(animLayer);
+      // ★v3.1.23 任务角标（面板收起 + 后台任务进行中时显示转圈）
+      const badge = pDoc.createElement('span');
+      badge.className = 'szxq-fi-badge';
+      badge.setAttribute('aria-hidden', 'true');
+      badge.innerHTML = '<span class="szxq-fi-badge-spin"></span>';
+      wrap.appendChild(badge);
 
       // ---- 长按快捷面板（与头像配套的淡紫圆角卡片：返回上次 / 新卡创作 / 隐藏图标）----
       const ICO_RESUME = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 2.6-6.4"/><path d="M3 4v5h5"/></svg>';
@@ -43588,8 +43695,10 @@ async function clearSnapshotsAfter(msgIndex) {
         // ★3.1.14：窗口尺寸变化（全屏/还原/分屏）——贴过边的图标按当前视口重新贴边。
         //   原实现只在停靠（dock）状态下重算，普通拖到边缘的图标保存的是绝对像素，
         //   窗口一变宽就停在旧的“右边”，视觉上跑到屏幕中间。
-        if (!st.dock && st.edge === 'right') st.posX = w - bw - 4;
-        else if (!st.dock && st.edge === 'left') st.posX = 4;
+        // ★v3.1.23：非贴边收起（dock=null）但靠近左/右边缘时，记住并保持离边距离 edgeGap，
+        //   靠左锚左、靠右锚右；最大化/还原/分屏都按同侧同间距重算，不再跳到中间。
+        if (!st.dock && st.edge === 'right') st.posX = w - bw - (st.edgeGap != null ? st.edgeGap : 4);
+        else if (!st.dock && st.edge === 'left') st.posX = (st.edgeGap != null ? st.edgeGap : 4);
         const _edge0 = st.dock ? 0 : 4;
         st.posX = Math.max(_edge0, Math.min(w - bw - _edge0, st.posX));
         st.posY = Math.max(4, Math.min(h - bh - 4, st.posY));
@@ -43612,6 +43721,56 @@ async function clearSnapshotsAfter(msgIndex) {
         if (st.animEnabled) wrap.classList.add('szxq-fi-anim-on');
         else wrap.classList.remove('szxq-fi-anim-on');
       }
+
+      // ---- ★v3.1.23 收起态任务角标：轮询 iframe 内的忙碌状态（生成 / Agent 循环 / 写入酒馆）----
+      let _fiBadgeTimer = null;
+      function _cwUpdateFloatBadge() {
+        try {
+          const m = (typeof _cwModalEl === 'function') ? _cwModalEl() : null;
+          // 面板不存在（从未打开/已销毁）或处于收起态才显示角标；打开时界面内已有状态，不重复打扰
+          const _hidden = !m || m.__cwHidden || m.__cwDetached;
+          let busy = false;
+          let kind = '';
+          if (m && m.contentWindow && m.contentWindow.document) {
+            const idoc = m.contentWindow.document;
+            // ① 优先用 iframe 暴露的忙碌查询（若可用）
+            try {
+              if (typeof m.contentWindow.__cwIsBusy === 'function' && m.contentWindow.__cwIsBusy()) {
+                busy = true; kind = 'AI 任务执行中';
+              }
+            } catch (_b1) {}
+            // ② DOM 信号兜底：composer 忙碌态 / 发送键等待态 / 流式预览 / 打字中指示
+            if (!busy) {
+              try {
+                const _cmp = idoc.getElementById('composer');
+                if (_cmp && _cmp.classList.contains('is-busy')) { busy = true; kind = 'AI 任务执行中'; }
+              } catch (_b2a) {}
+              try {
+                const _sb = idoc.getElementById('sendBtn');
+                if (_sb && _sb.classList.contains('is-waiting')) { busy = true; kind = 'AI 任务执行中'; }
+              } catch (_b2b) {}
+              try { if (idoc.getElementById('streamPreview')) { busy = true; kind = 'AI 任务执行中'; } } catch (_b2c) {}
+              try { if (idoc.querySelector('.chat-msg .typing')) { busy = true; kind = 'AI 任务执行中'; } } catch (_b2d) {}
+            }
+            // ③ 写入酒馆：保存按钮禁用（生成中也会禁用，所以仅在没有 AI 忙碌信号时归类为写入）
+            if (!busy) {
+              try {
+                const _save = idoc.getElementById('saveBtn');
+                if (_save && _save.disabled) { busy = true; kind = '写入酒馆中'; }
+              } catch (_b3) {}
+            }
+          }
+          const show = !!(busy && _hidden);
+          wrap.classList.toggle('szxq-fi-busy', show);
+          if (show) {
+            wrap.title = '我的写卡器 · ' + kind + '（面板已收起，任务仍在后台运行）· 单击打开 / 长按快捷菜单 / 拖拽移动';
+          } else {
+            wrap.title = '我的写卡器 · 单击打开/关闭 / 长按快捷菜单 / 拖拽移动 / 拖到屏幕边缘可收起 / 滚轮缩放';
+          }
+        } catch (_be) {}
+      }
+      _fiBadgeTimer = setInterval(_cwUpdateFloatBadge, 500);
+      try { _cwUpdateFloatBadge(); } catch (_be0) {}
 
       // ★v329.46：点一下图标就抖一下——不规则斜向抖动（rotate + skew + 位移），只作用在内层图块上，
       //   不碰 wrap 的吸附 transform，所以拖到边缘后也不会和 dock 样式打架。
@@ -43641,6 +43800,7 @@ async function clearSnapshotsAfter(msgIndex) {
         if (!side) return;
         st.dock = side;
         st.edge = null;
+        st.edgeGap = null;
         st.posX = dockPosition(side);
         applyPosition(); // 锁边 + 加 dock class → transform 过渡滑出
         saveFi();
@@ -43651,6 +43811,7 @@ async function clearSnapshotsAfter(msgIndex) {
         const side = st.dock;
         st.dock = null;
         st.edge = side;
+        st.edgeGap = 4; // 从贴边收起态呼出：默认留 4px 边距，之后可再拖动调整并记忆
         st.posX = side === 'left' ? 4 : Math.max(4, (pWin.innerWidth || 0) - (wrap.offsetWidth || FLOAT_ICON_BASE) - 4);
         if (instant) {
           const oldT = wrap.style.transition;
@@ -43891,9 +44052,13 @@ async function clearSnapshotsAfter(msgIndex) {
             if (st.posX <= 18) dockIcon('left');
             else if (st.posX + bw >= vw - 18) dockIcon('right');
             else {
-              // ★3.1.14：没吸附隐藏、但贴到了边缘附近 → 记成贴边锚定，
-              //   下次窗口变大/全屏时按新宽度重新贴边（例如留 24px 内边距时贴右）
-              st.edge = (st.posX + bw >= vw - 64) ? 'right' : (st.posX <= 64 ? 'left' : null);
+              // ★v3.1.23：没吸附隐藏、但靠近某一侧边缘 → 记住同侧与实际边距 edgeGap，
+              //   下次窗口最大化/缩放时按同侧同间距重锚，不会因旧绝对坐标停在屏幕中间。
+              const _dl = st.posX;
+              const _dr = vw - (st.posX + bw);
+              if (_dl <= 96 && _dl <= _dr) { st.edge = 'left'; st.edgeGap = Math.max(0, Math.round(_dl)); }
+              else if (_dr <= 96) { st.edge = 'right'; st.edgeGap = Math.max(0, Math.round(_dr)); }
+              else { st.edge = null; st.edgeGap = null; }
               applyPosition();
               saveFi();
             }
@@ -45989,6 +46154,7 @@ html[data-theme="dark"] .szxq-sl-empty{color:rgba(235,235,245,.55);}`;
           _slOpenItem = null;
           if (_slEnterTimer) { clearTimeout(_slEnterTimer); _slEnterTimer = 0; }
           if (_resizeThrottleTimer) { clearTimeout(_resizeThrottleTimer); _resizeThrottleTimer = null; }
+          if (_fiBadgeTimer) { clearInterval(_fiBadgeTimer); _fiBadgeTimer = null; }
           _editorReadyTimers.forEach(function(timer) { clearTimeout(timer); });
           _editorReadyTimers.clear();
           if (_menuCloseTimer) { clearTimeout(_menuCloseTimer); _menuCloseTimer = null; }
