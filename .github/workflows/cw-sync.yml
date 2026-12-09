@@ -1,0 +1,34 @@
+name: cw-sync
+on:
+  push:
+    paths:
+      - '.github/workflows/cw-sync.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Download release tarball
+        run: |
+          curl -fL --retry 3 -o /tmp/cw.tar.gz "https://aka.doubaocdn.com/s/W5rbCzVgkh"
+          mkdir -p /tmp/cwx
+          tar xzf /tmp/cw.tar.gz -C /tmp/cwx
+      - name: Copy tracked files into repo
+        run: |
+          cp -a /tmp/cwx/. ./
+          git status --short
+      - name: Remove one-shot workflow
+        run: git rm -f .github/workflows/cw-sync.yml
+      - name: Commit and push main + dev
+        run: |
+          git config user.name "cw-sync"
+          git config user.email "cw-sync@users.noreply.github.com"
+          git add -A
+          git commit -m "[cw-sync] 3.1.25 超时可调/出错不自动重试/移动端滚动/版本号与更新日志/预览默认折叠" || true
+          git push origin HEAD:refs/heads/main
+          git push --force origin HEAD:refs/heads/dev/3.1.0-longoutput-plugins
