@@ -560,9 +560,9 @@ assert.match(v329, /setCurrentMessages\(_cardMsgs\)/, '导入消息应经统一�
 assert.match(v329, /rerenderChatMessages\(\)/, '导入后应重渲染消息');
 assert.match(v329, /saveToStorage\(\)/, '导入后应持久化');
 // ⑦ 版本号三处同步
-assert.equal(v329.match(/const CW_EXT_VERSION = '([^']+)'/)[1], '3.1.31');
-assert.equal(index.match(/const VERSION = '([^']+)'/)[1], '3.1.31');
-assert.equal(manifest.version, '3.1.31');
+assert.equal(v329.match(/const CW_EXT_VERSION = '([^']+)'/)[1], '3.1.32');
+assert.equal(index.match(/const VERSION = '([^']+)'/)[1], '3.1.32');
+assert.equal(manifest.version, '3.1.32');
 
 // ===== 3.1.27：备用开场白误报截断修复 + 续写上游故障快速失败 + 断点续写协议感知 =====
 // ① 检测器：自闭合占位标签 / 围栏内标签示例不得误报；真未闭合标签与断在宏中间仍要检出
@@ -620,10 +620,14 @@ assert.match(v329, /v: '3\.1\.27'/, '应用内更新日志应有 3.1.27 条目')
 assert.match(v329, /const _normMetaKey = function/, 'meta 键应有归一化函数');
 assert.match(v329, /keysecondary: 'secondary_keys', disable: 'enabled'/, '应有异形别名映射');
 assert.ok(v329.includes('_metaInvert ? !/^(true|1|yes|是)$/i.test(v)'), 'disable 别名应布尔反转');
-// ③ 通用提示词 PC 横向滚动：卡片行容器 + 滚轮方向转换
+// ③ 通用提示词 PC 横向滚动（3.1.32 纠正对象）：开关卡片恢复纵向，顶部四分类 tab 滚轮+拖拽横滚
 assert.match(v329, /class="cw-send-cards"/, '左栏卡片应包进 .cw-send-cards 容器');
-assert.match(v329, /\.cw-send-cards\{display:flex;flex-direction:row/, 'PC 端卡片行应为横向 flex');
-assert.match(v329, /row\.scrollLeft \+= dy/, '滚轮纵向 deltaY 应转为横向 scrollLeft');
+assert.match(v329, /\.cw-send-cards\{display:flex;flex-direction:column/, '3.1.32 开关卡片行应恢复纵向堆叠（撤销 3.1.28 误横排）');
+assert.match(v329, /_cwBindSendTabsHScroll/, '四分类 tab 条应有滚轮横滚+拖拽绑定');
+assert.match(v329, /\.cw-send-tabs\{[^}]*flex-wrap:nowrap/, '分类 tab 条应不换行并横向溢出');
+assert.match(v329, /\.cw-send-tabs\{[^}]*flex:0 0 auto/, 'tab 条应禁止在 flex 纵向面板中被压缩塌陷');
+assert.match(v329, /\.cw-send-tab\{[^}]*min-height:28px/, '分类 tab 应为 28px 胶囊按钮（对标聊天区快捷条）');
+assert.match(v329, /t\.scrollLeft \+= d/, 'tab 条滚轮 deltaY/deltaX 应转为 scrollLeft');
 // ④ 备用开场白预览逐条编辑 + 新增
 assert.ok(v329.includes("data-edit-index=\"' + escHtml(String(editIndex))"), 'sec() 应支持数组索引属性');
 assert.match(v329, /data-pv-action="add-alt-greeting"/, '应有新增备用开场白按钮');
@@ -663,5 +667,18 @@ assert.ok(v329.includes('svg.cw-topbar-ic{width:15px;height:15px'), 'PC 顶栏 S
 assert.ok(v329.includes('svg.cw-topbar-ic{width:16px;height:16px'), '移动端顶栏 SVG 图标应为 16px');
 assert.match(v329, /v: '3\.1\.31'/, '应用内更新日志应有 3.1.31 条目');
 assert.match(v329, /v: '3\.1\.30'/, '应保留 3.1.30 历史更新日志');
+// ⑪ 3.1.32：四分类 tab 横滚纠正 / 模式记忆 / 修改并重试 / 正则编辑器 / 思考诊断导出
+assert.match(v329, /v: '3\.1\.32'/, '应用内更新日志应有 3.1.32 条目');
+assert.match(v329, /_cwLsRead\('cw_agent_auto_mode', '1'\)/, 'Agent/正常模式初始化应读本地持久化（默认 Agent）');
+assert.match(v329, /_cwLsWrite\('cw_agent_auto_mode', agentAutoMode \? '1' : '0'\)/, '切换模式应写入 localStorage');
+assert.ok(v329.includes('id="editMsgInlineRetry"'), '消息编辑弹窗应有「修改并重试」按钮');
+assert.match(v329, /regenerateAnswerBelow\(msgIdx, \{ silent: true \}\)/, '用户消息修改并重试应走 regenerateAnswerBelow(silent)');
+assert.match(v329, /regenerateAIMessage\(msgIdx, \{ silent: true \}\)/, 'AI 消息修改并重试应走 regenerateAIMessage(silent)');
+assert.match(v329, /function openRegexManager\(/, '应有正则脚本管理模态函数');
+assert.ok(v329.includes('id="cwRegexMgrBtn"'), '专项规范列应有正则管理入口按钮');
+assert.match(v329, /function _cwStripRegexMarkdown\(/, '应有 markdown 外壳剥除函数');
+assert.match(v329, /_tavernWriteCustomRegexes\(name, normalized\)/, '正则保存并同步应复用酒馆自定义正则写入链路');
+assert.match(v329, /## 思考内容通道/, '诊断报告应新增思考内容通道节');
+assert.match(v329, /window\.__cwReasoningDiag/, '诊断导出应能读取思考通道埋点');
 
 console.log('v329 移植结构检查通过');

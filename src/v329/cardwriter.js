@@ -1615,7 +1615,7 @@
   //      全部内容当思考——消息[4] 实测思考 82→670 字全部进折叠，正文干净，假操作块消失。
   const CARDER_VERSION = 'v329.59';
   // ★v3.1.25：扩展自身版本号（index.js 注入 window.__cwBuildTag；兜底常量与 index.js/manifest/package 同步）
-  const CW_EXT_VERSION = '3.1.31';
+  const CW_EXT_VERSION = '3.1.32';
   function _cwExtVersion() {
     try {
       if (typeof window !== 'undefined' && window.__cwBuildTag) return String(window.__cwBuildTag);
@@ -17783,8 +17783,8 @@ function _sendPanelStyle() {
     '.cw-send-x:hover{background:var(--surface-soft);border-color:var(--line)}',
     '.cw-send-x:active{transform:scale(.9)}',
     '.cw-send-stats{display:flex;flex-wrap:wrap;gap:6px 12px;padding:8px 14px;font-size:10.5px;color:var(--muted);border-bottom:1px solid var(--hairline-soft,var(--hairline))}',
-    '.cw-send-tabs{display:flex;gap:5px;padding:8px 12px;overflow-x:auto;border-bottom:1px solid var(--hairline);scrollbar-width:none}',
-    '.cw-send-tab{flex:0 0 auto;border:1px solid var(--hairline);background:var(--surface);color:var(--ink-soft);font-size:11px;padding:5px 9px;border-radius:999px;cursor:pointer;transition:all .18s}',
+    '.cw-send-tabs{display:flex;flex-wrap:nowrap;align-items:center;flex:0 0 auto;gap:6px;padding:8px 12px;overflow-x:auto;overflow-y:hidden;overscroll-behavior-x:contain;border-bottom:1px solid var(--hairline);scrollbar-width:none}',
+    '.cw-send-tab{flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;min-height:28px;height:auto;line-height:1;white-space:nowrap;border:1px solid var(--hairline);background:var(--surface);color:var(--ink-soft);font-size:12px;padding:6px 13px;border-radius:999px;cursor:pointer;transition:all .18s}',
     '.cw-send-tab.on{background:var(--accent-soft);border-color:var(--accent-border);color:var(--accent-deep);font-weight:600}',
     '.cw-send-cols{flex:1;min-height:0;display:block;padding:8px 12px 12px;overflow:auto;overscroll-behavior:contain}',
     '.cw-send-col{min-width:0;display:flex;flex-direction:column;gap:8px}',
@@ -17840,9 +17840,31 @@ function _sendPanelStyle() {
     // ★v3.1.26 PC 左栏：旧结构只有 .cw-send-cols 内部滚动，鼠标落在生成设置/提示词卡片上滚轮无效。
     //   PC 改为整个面板单一滚动容器：所有区块随面板滚动，分类 Tab 吸顶、底部操作条吸底，滚轮 anywhere 可用。
     '@media(min-width:901px){.send-content-panel .cw-send-panel{overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain}.send-content-panel .cw-send-cols{flex:0 0 auto;min-height:0;overflow:visible}.send-content-panel .cw-send-tabs{position:sticky;top:0;z-index:6;background:var(--surface);box-shadow:0 1px 0 var(--hairline)}.send-content-panel .cw-send-foot{position:sticky;bottom:0;z-index:6;background:var(--surface);box-shadow:0 -1px 0 var(--hairline)}.send-content-panel .cw-send-head{background:var(--surface)}}',
-    // ★3.1.28（Andy 反馈：通用提示词按钮要像聊天区顶部 chip 条一样横向滚动，而非纵向堆列）：
-    //   PC 端卡片行改为横向 flex + 溢出横滚，卡片固定宽度、scroll-snap 对齐；移动端仍保持纵向堆叠。
-    '@media(min-width:901px){.send-content-panel .cw-send-cards{display:flex;flex-direction:row;gap:8px;overflow-x:auto;overflow-y:hidden;padding:2px 2px 10px;scroll-snap-type:x proximity;scrollbar-width:thin;overscroll-behavior-x:contain;-webkit-overflow-scrolling:touch}.send-content-panel .cw-send-cards>.cw-send-card{flex:0 0 252px;min-width:252px;max-width:252px;scroll-snap-align:start;margin:0}.send-content-panel .cw-send-cards .cw-send-desc{display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}.send-content-panel .cw-send-cards .cw-send-card-main{min-width:0}}',
+    // ★3.1.32（Andy PC 反馈纠正 3.1.28 做错对象）：要横滚的是顶部【通用提示词/写作内容/发送数据/专项规范】
+    //   四个分类 tab（.cw-send-tabs），对标聊天区顶部 #ctxActions：PC 鼠标滚轮横向滚动 + 按住拖拽；
+    //   3.1.28 误把分类面板里带开关的发送项卡片（.cw-send-cards）横排成 252px 卡片行，现恢复纵向堆叠。
+    '@media(min-width:901px){.send-content-panel .cw-send-cards{display:flex;flex-direction:column;gap:8px;overflow:visible;padding:0}.send-content-panel .cw-send-tabs{flex:0 0 auto;align-items:center;height:auto;min-height:0;flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain}.send-content-panel .cw-send-tabs.is-scrollable{cursor:grab}.send-content-panel .cw-send-tabs.is-dragging{cursor:grabbing}.send-content-panel .cw-send-tabs.is-dragging *{pointer-events:none}}',
+    '.cw-rx-mgr-btn{display:flex;align-items:center;gap:6px;width:100%;margin:2px 0 8px;padding:8px 10px;border:1px dashed var(--accent-border);background:var(--accent-soft);color:var(--accent-deep);font-size:11.5px;font-weight:600;border-radius:10px;cursor:pointer;transition:background .18s,border-color .18s}',
+    '.cw-rx-mgr-btn:hover{border-style:solid;background:var(--accent-soft)}',
+    '.cw-rx-modal .modal-content{max-width:780px;width:calc(100vw - 32px);max-height:88vh;display:flex;flex-direction:column}',
+    '.cw-rx-modal .cw-rx-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;margin-bottom:6px}',
+    '.cw-rx-modal .cw-rx-head h3{margin:0;font-size:15px;color:var(--accent-deep);display:flex;align-items:center;gap:7px}',
+    '.cw-rx-modal .cw-rx-sub{font-size:11.5px;line-height:1.6;color:var(--muted);margin:0 0 10px}',
+    '.cw-rx-list{flex:1;min-height:120px;overflow-y:auto;display:flex;flex-direction:column;gap:10px;padding-right:4px}',
+    '.cw-rx-item{border:1px solid var(--hairline);border-radius:12px;padding:10px;background:var(--surface);display:flex;flex-direction:column;gap:8px}',
+    '.cw-rx-item-head{display:flex;align-items:center;gap:8px}',
+    '.cw-rx-item-head input[type=text]{flex:1;min-width:0;font-size:12.5px;padding:6px 9px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink)}',
+    '.cw-rx-item-head label{display:inline-flex;align-items:center;gap:4px;font-size:11px;color:var(--ink-soft);white-space:nowrap;cursor:pointer}',
+    '.cw-rx-item-head .cw-rx-del{border:1px solid var(--terra-border);background:var(--terra-soft);color:var(--terra-text);font-size:11px;padding:5px 9px;border-radius:8px;cursor:pointer;white-space:nowrap}',
+    '.cw-rx-field{display:flex;flex-direction:column;gap:3px}',
+    '.cw-rx-field label{font-size:10.5px;font-weight:700;color:var(--muted)}',
+    '.cw-rx-field textarea{width:100%;min-height:62px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11px;line-height:1.55;padding:7px 9px;border:1px solid var(--line);border-radius:8px;background:var(--surface-soft);color:var(--ink);resize:vertical;box-sizing:border-box}',
+    '.cw-rx-item-tools{display:flex;gap:6px;flex-wrap:wrap}',
+    '.cw-rx-mini{border:1px solid var(--hairline);background:var(--surface);color:var(--ink-soft);font-size:10.5px;padding:4px 9px;border-radius:7px;cursor:pointer}',
+    '.cw-rx-mini:hover{border-color:var(--accent-border);color:var(--accent-deep)}',
+    '.cw-rx-foot{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding-top:10px;margin-top:10px;border-top:1px solid var(--hairline)}',
+    '.cw-rx-foot .cw-rx-spacer{flex:1}',
+    '.cw-rx-empty{padding:22px 10px;text-align:center;color:var(--muted);font-size:12px;border:1px dashed var(--hairline);border-radius:12px}',
     '@media(prefers-reduced-motion:reduce){.cw-send-card,.cw-switch,.cw-switch .cw-knob{transition:none!important;animation:none!important}}'
   ].join('');
   (D.head || D.documentElement).appendChild(st);
@@ -18047,6 +18069,13 @@ function _cwShowChangelogModal() {
   const old = D.getElementById('cwChangelogModal');
   if (old && old.parentNode) old.parentNode.removeChild(old);
   const ENTRIES = [
+    { v: '3.1.32', date: '2026-12-10', items: [
+      '修正 PC 端「通用提示词 / 写作内容 / 发送数据 / 专项规范」四个分类按钮的横向滚动：3.1.28 误把分类面板里带开关的发送项卡片横排成卡片行，现恢复为纵向列表；顶部四个分类标签改为对标聊天区快捷条，支持鼠标滚轮横向滚动与按住拖拽，到达边界自动交还给整栏纵向滚动，移动端仍保持触摸滑动。',
+      'Agent / 正常（聊天）模式选择现在会被记住：切换后写入本地存储，刷新页面不再回到默认的 Agent 模式。',
+      '消息「修改」弹窗新增「修改并重试」：保存修改后立即重新生成（用户消息以新内容重发并重生下方 AI 回复；AI 回复按既有重试规则重新生成），一次完成，无需先保存再手动点重试。',
+      '新增正则脚本可视化管理：「发送内容 → 专项规范」顶部提供「正则脚本管理」入口，可直接查看 / 修改每条正则的名称、查找正则、替换字符串与停用状态，一键剥除 AI 误加的 markdown 代码外壳，支持新增 / 删除，保存到当前卡并可直接同步到酒馆正则面板。',
+      '「更多 → 导出诊断信息」新增「思考内容通道」一节：导出显示思考开关状态与最近一次 reasoning 通道的实时 / 原始 / 最终字数，便于区分「开关未开」与「模型 / 中转站未返回思考内容」。'
+    ]},
     { v: '3.1.31', date: '2026-12-10', items: [
       '顶栏「写入酒馆」「导入角色卡」改为无底色描边按钮：去掉蓝紫 / 青绿渐变实心底，透明背景配主题变量描边与文字，图标换回随主题变色的线性 SVG，浅色 / 深色主题下都清爽统一；hover 仅给次级面淡底与轻微上浮，移动端仍为 36px 圆形描边钮。'
     ]},
@@ -18302,11 +18331,174 @@ function _sendCardHtml(def) {
     '<button class="cw-switch ' + (on ? 'on' : '') + '" role="switch" aria-checked="' + (on ? 'true' : 'false') + '" aria-label="' + _sendEsc(def.title) + '"><span class="cw-knob"></span></button>' +
   '</div>';
 }
+// ★3.1.32 正则脚本可视化管理（Andy 反馈：AI 常给正则外层包 markdown 代码块导致失效，需能在写卡器内手动改）
+function _cwRegexCount() {
+  try { return (cardData && cardData.extensions && Array.isArray(cardData.extensions.regex_scripts)) ? cardData.extensions.regex_scripts.length : 0; } catch (_e) { return 0; }
+}
+function _cwRegexMgrEntryHtml() {
+  return '<button type="button" class="cw-rx-mgr-btn" id="cwRegexMgrBtn" title="在写卡器内查看/编辑本卡正则脚本，可去除 AI 误加的 markdown 外壳">' + svgIcon('code', 13) + ' 正则脚本管理（' + _cwRegexCount() + '）</button>';
+}
+function _cwStripRegexMarkdown(s) {
+  let t = String(s == null ? '' : s);
+  // 去掉首尾 ```regex / ```js / ``` 代码围栏（允许语言标识与首尾空白）
+  t = t.replace(/^\s*```[a-zA-Z0-9_-]*[ \t]*\r?\n?/, '').replace(/\r?\n?[ \t]*```\s*$/, '');
+  return t.trim();
+}
+function openRegexManager() {
+  try {
+    const D = _sendDoc();
+    if (!D) return;
+    if (typeof cardData === 'undefined' || !cardData) { showToast('当前没有可编辑的角色卡数据', 'warning'); return; }
+    if (!cardData.extensions) cardData.extensions = {};
+    if (!Array.isArray(cardData.extensions.regex_scripts)) cardData.extensions.regex_scripts = [];
+    const draft = JSON.parse(JSON.stringify(cardData.extensions.regex_scripts || []));
+    const esc = _sendEsc;
+    const mask = D.createElement('div');
+    mask.className = 'modal cw-rx-modal';
+    mask.innerHTML =
+      '<div class="modal-content">' +
+        '<div class="cw-rx-head"><h3>' + svgIcon('code', 16) + ' 正则脚本管理</h3>' +
+        '<button class="cw-rx-mini" id="cwRxCloseX" title="关闭">✕</button></div>' +
+        '<p class="cw-rx-sub">直接查看/修改本卡正则的「查找 / 替换」。若 AI 在正则外层包了 ```markdown 代码块导致失效，可点单条或全部「剥外壳」。「保存到卡」后点顶栏「写入酒馆」生效；也可直接「保存并同步酒馆」。</p>' +
+        '<div class="cw-rx-list" id="cwRxList"></div>' +
+        '<div class="cw-rx-foot">' +
+          '<button class="btn" id="cwRxAdd" style="background:var(--surface-soft);color:var(--ink-soft);border:1px solid var(--line)">＋新增正则</button>' +
+          '<button class="btn" id="cwRxCleanAll" style="background:var(--surface-soft);color:var(--ink-soft);border:1px solid var(--line)">一键剥外壳</button>' +
+          '<span class="cw-rx-spacer"></span>' +
+          '<button class="btn" id="cwRxCancel" style="background:var(--surface-soft);color:var(--ink-soft);border:1px solid var(--line)">取消</button>' +
+          '<button class="btn" id="cwRxSave" style="background:var(--accent);color:#fff">保存到卡</button>' +
+          '<button class="btn" id="cwRxSync" style="background:var(--accent);color:#fff">保存并同步酒馆</button>' +
+        '</div>' +
+      '</div>';
+    D.body.appendChild(mask);
+    try { D.body.classList.add('modal-open'); } catch (_) {}
+    const listEl = mask.querySelector('#cwRxList');
+    const close = function() {
+      try { D.body.classList.remove('modal-open'); } catch (_) {}
+      if (mask.parentNode) mask.parentNode.removeChild(mask);
+    };
+    const render = function() {
+      if (!draft.length) {
+        listEl.innerHTML = '<div class="cw-rx-empty">暂无正则脚本。点「＋新增正则」手动添加，或让 AI 生成后在此编辑。</div>';
+        return;
+      }
+      listEl.innerHTML = draft.map(function(rx, i) {
+        rx = rx || {};
+        const name = rx.scriptName || rx.script_name || rx.name || ('正则 ' + (i + 1));
+        const find = rx.findRegex || rx.find_regex || rx.find || '';
+        const rep = rx.replaceString || rx.replace_string || rx.replace || '';
+        const disabled = !!rx.disabled;
+        return '<div class="cw-rx-item" data-idx="' + i + '">' +
+          '<div class="cw-rx-item-head">' +
+            '<input type="text" data-field="name" value="' + esc(name) + '" placeholder="正则名称">' +
+            '<label><input type="checkbox" data-field="disabled" ' + (disabled ? 'checked' : '') + '> 停用</label>' +
+            '<button class="cw-rx-del" data-act="del" title="删除该条">删除</button>' +
+          '</div>' +
+          '<div class="cw-rx-field"><label>查找正则 findRegex</label><textarea data-field="find" spellcheck="false">' + esc(find) + '</textarea></div>' +
+          '<div class="cw-rx-field"><label>替换字符串 replaceString</label><textarea data-field="rep" spellcheck="false">' + esc(rep) + '</textarea></div>' +
+          '<div class="cw-rx-item-tools"><button class="cw-rx-mini" data-act="clean">剥掉 markdown 外壳</button></div>' +
+        '</div>';
+      }).join('');
+    };
+    const onField = function(e) {
+      const item = e.target.closest && e.target.closest('.cw-rx-item');
+      if (!item) return;
+      const i = +item.getAttribute('data-idx');
+      const f = e.target.getAttribute('data-field');
+      if (!draft[i]) draft[i] = {};
+      if (f === 'name') draft[i].scriptName = e.target.value;
+      else if (f === 'find') draft[i].findRegex = e.target.value;
+      else if (f === 'rep') draft[i].replaceString = e.target.value;
+      else if (f === 'disabled') draft[i].disabled = e.target.checked;
+    };
+    listEl.addEventListener('input', onField);
+    listEl.addEventListener('change', onField);
+    listEl.addEventListener('click', function(e) {
+      const btn = e.target.closest && e.target.closest('[data-act]');
+      if (!btn) return;
+      const item = btn.closest('.cw-rx-item');
+      const i = item ? +item.getAttribute('data-idx') : -1;
+      const act = btn.getAttribute('data-act');
+      if (act === 'del' && i >= 0) { draft.splice(i, 1); render(); }
+      else if (act === 'clean' && i >= 0) {
+        draft[i].findRegex = _cwStripRegexMarkdown(draft[i].findRegex);
+        draft[i].replaceString = _cwStripRegexMarkdown(draft[i].replaceString);
+        render();
+      }
+    });
+    mask.querySelector('#cwRxAdd').addEventListener('click', function() {
+      draft.push({ id: 'regex_script_' + Date.now() + '_' + Math.floor(Math.random() * 1e6), scriptName: '新正则', findRegex: '', replaceString: '', placement: [2], disabled: false, markdownOnly: false, promptOnly: false });
+      render();
+      const items = listEl.querySelectorAll('.cw-rx-item');
+      const last = items[items.length - 1];
+      if (last) { const ta = last.querySelector('textarea'); if (ta) ta.focus(); }
+    });
+    mask.querySelector('#cwRxCleanAll').addEventListener('click', function() {
+      let n = 0;
+      draft.forEach(function(r) {
+        if (!r) return;
+        const a = _cwStripRegexMarkdown(r.findRegex);
+        const b = _cwStripRegexMarkdown(r.replaceString);
+        if (a !== (r.findRegex || '') || b !== (r.replaceString || '')) n++;
+        r.findRegex = a; r.replaceString = b;
+      });
+      render();
+      showToast(n ? ('已清洗 ' + n + ' 条正则的 markdown 外壳') : '没有发现 markdown 外壳', n ? 'success' : 'info', 2600);
+    });
+    const collect = function() { return normalizeRegexScripts(draft.map(function(r) { return r || {}; })); };
+    const refreshEntry = function() {
+      try {
+        const b = D.getElementById('cwRegexMgrBtn');
+        if (b) b.innerHTML = svgIcon('code', 13) + ' 正则脚本管理（' + cardData.extensions.regex_scripts.length + '）';
+      } catch (_) {}
+    };
+    const saveToCard = function() {
+      const normalized = collect();
+      cardData.extensions.regex_scripts = normalized;
+      refreshEntry();
+      return normalized;
+    };
+    mask.querySelector('#cwRxSave').addEventListener('click', function() {
+      saveToCard();
+      try { showToast('✅ 已保存到当前角色卡（点顶栏「写入酒馆」后在酒馆生效）', 'success', 3200); } catch (_) {}
+      close();
+    });
+    mask.querySelector('#cwRxSync').addEventListener('click', async function() {
+      const normalized = saveToCard();
+      let name = null;
+      try { const g = _tavernFn('getCurrentCharacterName'); name = g ? g() : null; } catch (_) {}
+      name = name || (cardData && cardData.name) || '';
+      if (!name) {
+        showToast('未取到当前角色名，已保存到卡；请点顶栏「写入酒馆」同步', 'warning', 4200);
+        close();
+        return;
+      }
+      try {
+        await _tavernWriteCustomRegexes(name, normalized);
+        showToast('✅ 已保存并提交同步到酒馆正则面板（若角色不一致会提示切换）', 'success', 3400);
+      } catch (err) {
+        logWarn('regexSync', err);
+        showToast('已保存到卡；同步酒馆失败：' + (err && err.message ? err.message : '') + '，可点顶栏「写入酒馆」', 'warning', 5200);
+      }
+      close();
+    });
+    mask.querySelector('#cwRxCancel').addEventListener('click', close);
+    mask.querySelector('#cwRxCloseX').addEventListener('click', close);
+    mask.addEventListener('click', function(e) { if (e.target === mask) close(); });
+    render();
+  } catch (err) {
+    logWarn('openRegexManager', err);
+    try { showToast('打开正则管理器失败：' + (err && err.message ? err.message : err), 'error', 4200); } catch (_) {}
+  }
+}
+
 function _sendPanelHtml() {
   const cols = _SEND_COLS.map(function(c) {
     const defs = SEND_TOGGLE_DEFS.filter(function(d) { return d.col === c.k; });
+    const mgr = c.k === 'domain' ? _cwRegexMgrEntryHtml() : '';
     return '<div class="cw-send-col" data-col="' + c.k + '">' +
       '<div class="cw-send-col-head">' + c.label + ' <em>' + c.hint + '</em></div>' +
+      mgr +
       '<div class="cw-send-cards">' + defs.map(_sendCardHtml).join('') + '</div>' +
     '</div>';
   }).join('');
@@ -18528,8 +18720,12 @@ function _bindEmbeddedSendPanel() {
       }
       const x = e.target.closest && (e.target.closest('.cw-send-x') || e.target.closest('.cw-send-done'));
       if (x) { _closeSendPanel(); return; }
+      const rxMgrBtn = e.target.closest && e.target.closest('#cwRegexMgrBtn');
+      if (rxMgrBtn) { openRegexManager(); return; }
       const tab = e.target.closest && e.target.closest('.cw-send-tab');
       if (tab) {
+        // ★3.1.32 拖拽 tab 条结束时系统补发的 click 不切换分类
+        if (root.__cwTabsDragGuard && Date.now() - root.__cwTabsDragGuard < 260) return;
         root.querySelectorAll('.cw-send-tab').forEach(function(b) { b.classList.toggle('on', b === tab); });
         root.querySelectorAll('.cw-send-col').forEach(function(c) { c.classList.toggle('active', c.getAttribute('data-col') === tab.getAttribute('data-col')); });
         return;
@@ -18539,20 +18735,55 @@ function _bindEmbeddedSendPanel() {
       const card = e.target.closest && e.target.closest('.cw-send-card');
       if (card) { _sendToggleKey(card.getAttribute('data-k')); }
     });
-    // ★3.1.28 PC：提示词卡片行横向溢出时，鼠标滚轮纵向 deltaY 转成横向 scrollLeft（像聊天区顶部 chip 条）；
-    //   到达左右边界后不拦截，交还给外层面板纵向滚动。
-    root.addEventListener('wheel', function(e) {
-      const row = e.target && e.target.closest && e.target.closest('.cw-send-cards');
-      if (!row) return;
-      if (row.scrollWidth <= row.clientWidth + 2) return;
-      const dy = e.deltaY || 0;
-      const canRight = row.scrollLeft + row.clientWidth < row.scrollWidth - 1;
-      const canLeft = row.scrollLeft > 0;
-      if ((dy > 0 && canRight) || (dy < 0 && canLeft)) {
+    // ★3.1.32（Andy PC 反馈纠正）：顶部四个分类 tab（.cw-send-tabs）对标聊天区 #ctxActions——
+    //   鼠标滚轮 deltaY/deltaX 转横向 scrollLeft（到边界放行给外层纵向滚动），并支持按住拖拽；
+    //   拖拽结束补发的 click 不触发 tab 切换。3.1.28 误绑 .cw-send-cards（开关卡片行），已移除。
+    (function _cwBindSendTabsHScroll() {
+      if (root.__cwTabsHScrollBound) return;
+      root.__cwTabsHScrollBound = true;
+      const _tabsOf = function(e) { return e.target && e.target.closest && e.target.closest('.cw-send-tabs'); };
+      const _canScroll = function(t) { return !!t && t.scrollWidth > t.clientWidth + 2; };
+      const _syncState = function(t) { try { t.classList.toggle('is-scrollable', _canScroll(t)); } catch (_e) {} };
+      root.addEventListener('wheel', function(e) {
+        const t = _tabsOf(e);
+        if (!t || !_canScroll(t)) return;
+        const d = (e.deltaY || 0) + (e.deltaX || 0);
+        if (!d) return;
+        const canRight = t.scrollLeft + t.clientWidth < t.scrollWidth - 1;
+        const canLeft = t.scrollLeft > 0;
+        if ((d > 0 && canRight) || (d < 0 && canLeft)) {
+          e.preventDefault();
+          t.scrollLeft += d;
+        }
+      }, { passive: false });
+      let _drag = null;
+      root.addEventListener('pointerdown', function(e) {
+        const t = _tabsOf(e);
+        if (!t || e.button !== 0 || !_canScroll(t)) return;
+        _drag = { t: t, id: (typeof e.pointerId === 'number') ? e.pointerId : null, x: e.clientX, left: t.scrollLeft, moved: false };
+      });
+      root.addEventListener('pointermove', function(e) {
+        if (!_drag) return;
+        if (_drag.id != null && typeof e.pointerId === 'number' && e.pointerId !== _drag.id) return;
+        const dx = e.clientX - _drag.x;
+        if (!_drag.moved && Math.abs(dx) > 4) { _drag.moved = true; _drag.t.classList.add('is-dragging'); }
+        if (!_drag.moved) return;
+        _drag.t.scrollLeft = _drag.left - dx;
         e.preventDefault();
-        row.scrollLeft += dy;
-      }
-    }, { passive: false });
+      });
+      const _endDrag = function() {
+        if (!_drag) return;
+        if (_drag.moved) { _drag.t.__cwDragGuard = Date.now(); root.__cwTabsDragGuard = Date.now(); }
+        _drag.t.classList.remove('is-dragging');
+        _drag = null;
+      };
+      root.addEventListener('pointerup', _endDrag);
+      root.addEventListener('pointercancel', _endDrag);
+      root.addEventListener('pointerleave', function(e) { if (_drag && e.buttons === 0) _endDrag(); });
+      const _init = function() { const t = root.querySelector('.cw-send-tabs'); if (t) _syncState(t); };
+      _init();
+      setTimeout(_init, 260);
+    })();
     const col0 = root.querySelector('.cw-send-col');
     if (col0) col0.classList.add('active');
     // ★v310 生成设置：单次输出上限下拉（change 冒泡到 root，绑定一次即可）
@@ -23375,7 +23606,8 @@ function buildPrompt(cardData, cardGenerated, messages, agentDirective) {
       // chatSessions.mvu / chatSessions.frontend 仅作旧存档迁移兼容保留（loadFromStorage 会把历史消息合并进 card）
       let activeTab = 'card'; // Agent模式：恒为 'card'（顶层函数 calcProgress/getModuleProgress 等按此过滤MVU条目统计，行为正确）
       // ===== Agent 模式开关（true=Agent模式：先理解+选项+确认；false=正常模式：直接生成）=====
-      let agentAutoMode = true;
+      // ★3.1.32 持久化 Agent/正常模式（Andy：刷新后总回默认 Agent）；默认仍为 Agent（'1'）
+      let agentAutoMode = _cwLsRead('cw_agent_auto_mode', '1') !== '0';
       // 待用户选择的选项列表（AI 输出 <agent_options> 后填充，用户选择/取消后清空）
       let _pendingAgentOptions = null;
       if (typeof window !== 'undefined') {
@@ -23969,6 +24201,26 @@ function buildPrompt(cardData, cardGenerated, messages, agentDirective) {
           }
         } catch (_dbgExpErr) {
           _lines.push('（读取诊断埋点失败：' + (_dbgExpErr && _dbgExpErr.message ? _dbgExpErr.message : _dbgExpErr) + '）');
+        }
+        _lines.push('');
+        // ★3.1.32 思考内容通道诊断（Andy 多次反馈「思考没有」）：导出开关状态 + 最近一次 reasoning 通道埋点，
+        //   区分「开关没开」与「模型/中转站未返回 reasoning」，避免被误认为开关失效。
+        _lines.push('## 思考内容通道');
+        try {
+          _lines.push('- 显示思考开关：' + (_cwShowReasoning ? '开' : '关'));
+          const _rd = window.__cwReasoningDiag;
+          if (!_rd) {
+            _lines.push('- 最近一次生成：（本次会话尚无生成记录）');
+          } else {
+            _lines.push('- 时间：' + new Date(_rd.at).toLocaleString('zh-CN') + ' / 通道：' + (_rd.channel || '-'));
+            if (_rd.agentTurn) _lines.push('- Agent 轮次：toggle=' + _rd.agentTurn.toggle + ' / finalChars=' + _rd.agentTurn.finalChars);
+            _lines.push('- 实时流收到：' + (_rd.realtimeGot ? '是' : '否') + '（' + (_rd.realtimeChars || 0) + ' 字）/ 原始提取：' + (_rd.rawChars || 0) + ' 字 / 最终：' + (_rd.finalChars || 0) + ' 字 / 流式：' + (_rd.streamed ? '是' : '否'));
+            if (!_rd.finalChars && !(_rd.agentTurn && _rd.agentTurn.finalChars)) {
+              _lines.push('- 结论：本轮 reasoning 通道为空——通常是模型/中转站未返回思考内容；「显示思考」开关只控制显示，无法凭空生成。若模型支持深度思考，请确认中转站已开启 reasoning，并把本报告发给开发者排查。');
+            }
+          }
+        } catch (_rdExpErr) {
+          _lines.push('（读取思考诊断失败：' + (_rdExpErr && _rdExpErr.message ? _rdExpErr.message : _rdExpErr) + '）');
         }
         _lines.push('');
         const _fname = '写卡器诊断-' + _now.getFullYear() + String(_now.getMonth() + 1).padStart(2, '0') + String(_now.getDate()).padStart(2, '0') + '-' + String(_now.getHours()).padStart(2, '0') + String(_now.getMinutes()).padStart(2, '0') + '.md';
@@ -29148,6 +29400,7 @@ function saveToStorage() {
         if (action === 'toggle_mode') {
           agentAutoMode = !agentAutoMode;
           if (typeof window !== 'undefined') window.__agentAutoMode = agentAutoMode;
+          try { _cwLsWrite('cw_agent_auto_mode', agentAutoMode ? '1' : '0'); } catch (_modeLsErr) {} // ★3.1.32 记忆模式选择，刷新不回退
           updateQuickActions();
           showToast(
             agentAutoMode
@@ -31353,7 +31606,7 @@ async function clearSnapshotsAfter(msgIndex) {
       }
 
       // ===== 重新生成：用户消息下面的AI回答 =====
-      async function regenerateAnswerBelow(userIdx) {
+      async function regenerateAnswerBelow(userIdx, opts) { // ★3.1.32 opts.silent：编辑态「修改并重试」跳过截断二次确认
         const msgs = getCurrentMessages();
         if (userIdx < 0 || userIdx >= msgs.length || msgs[userIdx].role !== 'user') {
           showToast('无法重新生成：该消息不是用户消息', 'warning');
@@ -31372,15 +31625,17 @@ async function clearSnapshotsAfter(msgIndex) {
           if (msgs[_bai].role === 'user') userCountAfter++;
           else aiCountAfter++;
         }
-        // 后面还有用户消息：提示将被一并删除（★v292 截断语义）
-        if (userCountAfter > 0) {
-          if (!(await uiConfirm('该用户消息之后还有 ' + userCountAfter + ' 条用户消息 + ' + aiCountAfter + ' 条AI回复。\n\n重新生成将删除下方AI回答及上述后续消息，并回滚它们对角色卡的修改（此前已确认的内容保留）；新回答顶替原位置生成。确定继续？', {
-            title: '重新生成', okText: '继续', danger: true
-          }))) return;
-        } else if (aiCountAfter > 1) {
-          if (!(await uiConfirm('该用户消息之后还有 ' + aiCountAfter + ' 条AI回复。\n\n重新生成将删除下方AI回答及上述后续消息，并回滚它们对角色卡的修改（此前已确认的内容保留）；新回答顶替原位置生成。确定继续？', {
-            title: '重新生成', okText: '继续', danger: true
-          }))) return;
+        // 后面还有用户消息：提示将被一并删除（★v292 截断语义）；★3.1.32 编辑态「修改并重试」传 silent 跳过二次确认
+        if (!(opts && opts.silent)) {
+          if (userCountAfter > 0) {
+            if (!(await uiConfirm('该用户消息之后还有 ' + userCountAfter + ' 条用户消息 + ' + aiCountAfter + ' 条AI回复。\n\n重新生成将删除下方AI回答及上述后续消息，并回滚它们对角色卡的修改（此前已确认的内容保留）；新回答顶替原位置生成。确定继续？', {
+              title: '重新生成', okText: '继续', danger: true
+            }))) return;
+          } else if (aiCountAfter > 1) {
+            if (!(await uiConfirm('该用户消息之后还有 ' + aiCountAfter + ' 条AI回复。\n\n重新生成将删除下方AI回答及上述后续消息，并回滚它们对角色卡的修改（此前已确认的内容保留）；新回答顶替原位置生成。确定继续？', {
+              title: '重新生成', okText: '继续', danger: true
+            }))) return;
+          }
         }
         // 该用户消息下的AI回答索引 = userIdx+1
         const aiIdx = userIdx + 1;
@@ -31543,14 +31798,15 @@ async function clearSnapshotsAfter(msgIndex) {
         const editableText = isAI ? origText : _stripInlineImagePayload(origText, '[图片]');
         const titleText = isAI ? '编辑AI消息' : '编辑用户消息';
         const hint = isAI ?
-          '直接修改AI的回复文本。保存后仅更新本条消息的显示内容，不会重新生成或撤回后续消息。' :
-          '直接修改本条消息文本。保存后仅更新显示内容，不会截断后续消息或重新生成。如需重新生成，请点气泡下方「重试」。';
+          '直接修改AI的回复文本。「保存」仅更新显示内容；点「修改并重试」会保存后按既有重试规则重新生成该回复。' :
+          '直接修改本条消息文本。「保存」仅更新显示内容；点「修改并重试」将以新内容重发并重新生成下方AI回复（下方消息按重试规则处理）。';
         const html = '<div class="modal-content" style="max-width:640px">' +
           '<h3 style="margin:0 0 8px;color:var(--accent-deep)">' + svgIcon('edit', 16) + ' ' + titleText + '</h3>' +
           '<div style="font-size:.78em;color:var(--muted);margin-bottom:8px">' + hint + '</div>' +
           '<textarea id="editMsgTextInline" style="width:100%;min-height:200px;font-size:.88em;padding:10px;border:1px solid var(--line);border-radius:var(--radius);font-family:inherit;resize:vertical;box-sizing:border-box">' + escHtml(editableText) + '</textarea>' +
           '<div class="modal-actions">' +
           '<button class="btn" id="editMsgInlineCancel" style="background:var(--surface-soft);color:var(--ink-soft);border:1px solid var(--line)">取消</button>' +
+          '<button class="btn" id="editMsgInlineRetry" title="保存修改并立即重新生成（一次完成）" style="background:var(--accent-soft);color:var(--accent-deep);border:1px solid var(--accent-border)">修改并重试</button>' +
           '<button class="btn" id="editMsgInlineOk" style="background:var(--accent);color:#fff">保存</button>' +
           '</div></div>';
         const mask = doc.createElement('div');
@@ -31574,11 +31830,12 @@ async function clearSnapshotsAfter(msgIndex) {
         mask.addEventListener('click', function(e) {
           if (e.target === mask) close();
         });
-        doc.getElementById('editMsgInlineOk').addEventListener('click', function() {
+        // ★3.1.32 抽出提交逻辑：「保存」与「修改并重试」共用，避免两份保存代码漂移
+        const commitEdit = function() {
           const newText = ta ? ta.value : '';
           if (!newText || !newText.trim()) {
             showToast('消息内容不能为空', 'warning');
-            return;
+            return false;
           }
           // ★反馈语料：AI 消息被人工修改 → 记录"AI原产出 vs 用户改成"的 diff
           if (isAI && origText && origText !== newText) {
@@ -31596,9 +31853,29 @@ async function clearSnapshotsAfter(msgIndex) {
           msgs[msgIdx].content = _storedEditedText || newText;
           saveToStorage();
           rerenderChatMessages();
+          return true;
+        };
+        doc.getElementById('editMsgInlineOk').addEventListener('click', function() {
+          if (!commitEdit()) return;
           close();
           showToast('✅ 消息已更新', 'success');
         });
+        // ★3.1.32 Andy 反馈：编辑后直接「修改并重试」，一次完成。
+        //   用户消息：保留被改消息，regenerateAnswerBelow 删下方 AI/后续并重新生成；
+        //   AI 消息：按既有重试语义 regenerateAIMessage 重新生成（silent 跳过二次确认，编辑态即明确意图）。
+        const retryBtn = doc.getElementById('editMsgInlineRetry');
+        if (retryBtn) {
+          retryBtn.addEventListener('click', function() {
+            if (!commitEdit()) return;
+            close();
+            try {
+              const rg = isAI
+                ? regenerateAIMessage(msgIdx, { silent: true })
+                : regenerateAnswerBelow(msgIdx, { silent: true });
+              if (rg && rg.catch) rg.catch(function(err) { logWarn('editRetry', err); });
+            } catch (_retryErr) { logWarn('editRetry', _retryErr); }
+          });
+        }
       }
 
       // ===== ★v317 流式预览（deepseek-harness ReasoningRow 1:1：💭思考 + 流式摘要 + shimmer + 折叠）=====
