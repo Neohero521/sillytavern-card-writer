@@ -560,9 +560,9 @@ assert.match(v329, /setCurrentMessages\(_cardMsgs\)/, '导入消息应经统一�
 assert.match(v329, /rerenderChatMessages\(\)/, '导入后应重渲染消息');
 assert.match(v329, /saveToStorage\(\)/, '导入后应持久化');
 // ⑦ 版本号三处同步
-assert.equal(v329.match(/const CW_EXT_VERSION = '([^']+)'/)[1], '3.1.29');
-assert.equal(index.match(/const VERSION = '([^']+)'/)[1], '3.1.29');
-assert.equal(manifest.version, '3.1.29');
+assert.equal(v329.match(/const CW_EXT_VERSION = '([^']+)'/)[1], '3.1.30');
+assert.equal(index.match(/const VERSION = '([^']+)'/)[1], '3.1.30');
+assert.equal(manifest.version, '3.1.30');
 
 // ===== 3.1.27：备用开场白误报截断修复 + 续写上游故障快速失败 + 断点续写协议感知 =====
 // ① 检测器：自闭合占位标签 / 围栏内标签示例不得误报；真未闭合标签与断在宏中间仍要检出
@@ -653,5 +653,13 @@ assert.match(v329, /v: '3\.1\.28'/, '应用内更新日志应有 3.1.28 条目')
 // ⑨ 更新日志含 3.1.29（顶栏双钮克制化重设计 + 导入钮恢复）
 assert.match(v329, /v: '3\.1\.29'/, '应用内更新日志应有 3.1.29 条目');
 assert.match(v329, /恢复顶栏「导入角色卡」按钮/, '3.1.29 日志应说明导入钮恢复');
+// ⑩ 3.1.30：AI 生成图标 base64 内嵌并用于顶栏双钮
+assert.ok(v329.includes("const CW_ICON_SAVE_B64 = 'data:image/png;base64,"), '应有写入图标 base64 常量');
+assert.ok(v329.includes("const CW_ICON_IMPORT_B64 = 'data:image/png;base64,"), '应有导入图标 base64 常量');
+assert.match(v329, /id="saveBtn"[\s\S]{0,500}?CW_ICON_SAVE_B64/, '写入酒馆钮应引用内嵌保存图标');
+assert.match(v329, /id="importCardTopBtn"[\s\S]{0,500}?CW_ICON_IMPORT_B64/, '导入角色卡钮应引用内嵌导入图标');
+assert.ok(v329.includes('img.cw-topbar-ic{width:16px;height:16px'), 'PC 顶栏图标应为 16px');
+assert.ok(v329.includes('img.cw-topbar-ic{width:18px;height:18px'), '移动端顶栏图标应为 18px');
+assert.match(v329, /v: '3\.1\.30'/, '应用内更新日志应有 3.1.30 条目');
 
 console.log('v329 移植结构检查通过');
