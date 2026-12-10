@@ -1615,7 +1615,7 @@
   //      全部内容当思考——消息[4] 实测思考 82→670 字全部进折叠，正文干净，假操作块消失。
   const CARDER_VERSION = 'v329.59';
   // ★v3.1.25：扩展自身版本号（index.js 注入 window.__cwBuildTag；兜底常量与 index.js/manifest/package 同步）
-  const CW_EXT_VERSION = '3.1.28';
+  const CW_EXT_VERSION = '3.1.29';
   function _cwExtVersion() {
     try {
       if (typeof window !== 'undefined' && window.__cwBuildTag) return String(window.__cwBuildTag);
@@ -3680,18 +3680,28 @@ svg.ic{display:inline-block;vertical-align:-.18em;flex-shrink:0;transition:color
 .pv-sticky-bar .pv-sb-toggle:hover{border-color:var(--accent-soft);color:var(--accent-deep)}
 .pv-section > h3{position:sticky;top:0;z-index:8;background:var(--surface);border-radius:6px;padding-top:6px;margin-top:-6px}
 /* ★v3.1.12：顶栏「写入酒馆」主操作（PC 带字，窄屏只留图标，紧跟其后的就是「更多」） */
-/* ★3.1.28（Andy 反馈「按钮太闪」+ 玩家心理学）：主 CTA 去掉常驻呼吸光晕/周期扫光/图标弹跳——
-   无限循环动效在工具类产品里持续抢夺注意力、制造焦虑感；改为静态品牌渐变 + 克制的悬停提亮上浮 +
-   明确按压反馈，只在用户交互时回应；prefers-reduced-motion 下完全无动效。 */
-#saveBtn.topbar-save{position:relative;display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 15px;border-radius:999px;border:1px solid rgba(255,255,255,.22);background:linear-gradient(135deg,#3b82f6 0%,#6366f1 52%,#8b5cf6 100%);color:#fff;font-size:.82em;font-weight:700;letter-spacing:.4px;cursor:pointer;flex-shrink:0;white-space:nowrap;overflow:hidden;box-shadow:0 2px 10px rgba(79,108,255,.30),inset 0 1px 0 rgba(255,255,255,.22);transition:transform .16s ease,box-shadow .2s ease,filter .2s ease}
-#saveBtn.topbar-save svg{flex-shrink:0}
-#saveBtn.topbar-save:hover{transform:translateY(-1px);filter:brightness(1.06);box-shadow:0 6px 18px rgba(99,102,241,.40),inset 0 1px 0 rgba(255,255,255,.28)}
-#saveBtn.topbar-save:active{transform:translateY(0) scale(.98);box-shadow:0 2px 8px rgba(79,108,255,.32)}
+/* ★3.1.29（开发者复核 Andy 反馈「不要那么闪和特效，但也不要极简」）：
+   「写入酒馆」（蓝紫）与「导入角色卡」（青绿）两个顶栏主钮统一克制化重设计——
+   保留品牌双色渐变、细描边、柔和静态投影与轻微顶部高光（有质感、不极简扁平），
+   但彻底移除常驻呼吸光晕、周期扫光、图标弹跳、hover 放大与霓虹外扩光环等炫技动效；
+   仅在 hover/active 时给轻微上浮提亮与按压反馈，prefers-reduced-motion 下完全无过渡。
+   PC 为带文字胶囊；≤760px 统一收为 36px 圆形图标钮（与移动端截图一致）。 */
+#saveBtn.topbar-save,#importCardTopBtn.topbar-import{position:relative;display:inline-flex;align-items:center;justify-content:center;gap:6px;height:32px;padding:0 15px;border-radius:999px;border:1px solid rgba(255,255,255,.20);color:#fff;font-size:.82em;font-weight:700;letter-spacing:.4px;cursor:pointer;flex-shrink:0;white-space:nowrap;overflow:hidden;transition:transform .16s ease,box-shadow .2s ease,filter .2s ease}
+#saveBtn.topbar-save svg,#importCardTopBtn.topbar-import svg{flex-shrink:0}
+#saveBtn.topbar-save{background:linear-gradient(135deg,#5b8def 0%,#6366f1 100%);box-shadow:0 2px 8px rgba(79,108,255,.22),inset 0 1px 0 rgba(255,255,255,.14)}
+#importCardTopBtn.topbar-import{background:linear-gradient(135deg,#2dd4bf 0%,#10b981 100%);box-shadow:0 2px 8px rgba(16,185,129,.22),inset 0 1px 0 rgba(255,255,255,.14)}
+#saveBtn.topbar-save:hover{transform:translateY(-1px);filter:brightness(1.05);box-shadow:0 4px 14px rgba(79,108,255,.32),inset 0 1px 0 rgba(255,255,255,.18)}
+#importCardTopBtn.topbar-import:hover{transform:translateY(-1px);filter:brightness(1.05);box-shadow:0 4px 14px rgba(16,185,129,.32),inset 0 1px 0 rgba(255,255,255,.18)}
+#saveBtn.topbar-save:active,#importCardTopBtn.topbar-import:active{transform:translateY(0) scale(.98);box-shadow:0 1px 5px rgba(30,41,59,.18)}
 #saveBtn.topbar-save:focus-visible{outline:2px solid #93c5fd;outline-offset:2px}
-#saveBtn.topbar-save:disabled{opacity:.72;cursor:wait;filter:none;box-shadow:0 2px 8px rgba(79,108,255,.20)}
-@media (prefers-reduced-motion:reduce){#saveBtn.topbar-save{transition:none!important}}
-@media (max-width:760px){#saveBtn.topbar-save .topbar-save-label{display:none}#saveBtn.topbar-save{padding:0 9px;height:30px}}
-/* ★3.1.28：顶栏「导入角色卡」大按钮已移除（Andy 反馈），入口保留在预览头部与「更多 → 工作区」；以下旧样式随按钮一并清理 */
+#importCardTopBtn.topbar-import:focus-visible{outline:2px solid #6ee7b7;outline-offset:2px}
+#saveBtn.topbar-save:disabled,#importCardTopBtn.topbar-import:disabled{opacity:.66;cursor:wait;filter:none;transform:none;box-shadow:0 1px 4px rgba(30,41,59,.12)}
+@media (prefers-reduced-motion:reduce){#saveBtn.topbar-save,#importCardTopBtn.topbar-import{transition:none!important}}
+@media (max-width:760px){
+  #saveBtn.topbar-save,#importCardTopBtn.topbar-import{width:36px;height:36px;padding:0;border-radius:50%;gap:0}
+  #saveBtn.topbar-save .topbar-save-label,#importCardTopBtn.topbar-import .topbar-save-label{display:none}
+  #saveBtn.topbar-save svg,#importCardTopBtn.topbar-import svg{width:17px;height:17px}
+}
 .pv-section .pv-toggle{cursor:pointer;font-size:.82em;color:var(--muted);user-select:none;flex-shrink:0;padding:0 4px;transition:color .2s}
 .pv-section:hover .pv-toggle{color:var(--accent-deep)}
 .pv-section .pv-toggle::before{content:'▾';display:inline-block;transition:transform .25s cubic-bezier(.4,0,.2,1)}
@@ -7212,7 +7222,9 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
     // ★v3.1.12：写入酒馆从「更多」提到顶栏，作为右上角主操作；「更多」紧随其后
     '<button class="icon-btn cw-send-expand-btn" id="sendExpandBtn" aria-label="打开发送内容" title="打开发送内容栏（决定这一轮发给 AI 的内容）">' + svgIcon('sliders', 15) + '<span class="topbar-save-label">发送内容</span></button>' +
     '<button class="icon-btn topbar-save" id="saveBtn" aria-label="写入酒馆" title="把当前卡片装配并写入酒馆角色卡（Ctrl/Cmd+S）">' + svgIcon('save', 15) + '<span class="topbar-save-label">写入酒馆</span></button>' +
-    // ★3.1.28（Andy 反馈）：移除顶栏「导入角色卡」大按钮，导入入口保留在右侧预览头部（#importCardJsonBtn）与「更多 → 工作区」
+    // ★3.1.29（开发者复核）：恢复顶栏「导入角色卡」按钮，与「写入酒馆」组成双主钮；
+    //   3.1.28 曾按反馈移除，现按开发者要求保留并做克制化重设计（去闪烁/重光晕，保留渐变与质感）
+    '<button class="icon-btn topbar-import" id="importCardTopBtn" aria-label="导入角色卡" title="从 PNG / JSON 导入角色卡（与「工作区 → 导入角色卡」相同）">' + svgIcon('download', 15) + '<span class="topbar-save-label">导入角色卡</span></button>' +
     '<div class="more-wrap" id="moreWrap">' +
     '<button class="icon-btn" id="moreBtn" aria-label="更多设置" aria-expanded="false" title="更多：工作区 / 权限 / 风格 / 流式 / 压缩 / 回溯 / 主题">' + svgIcon('menu', 15) + ' 更多</button>' +
     '<div class="more-menu" id="moreMenu" role="menu">' +
@@ -18040,6 +18052,10 @@ function _cwShowChangelogModal() {
   const old = D.getElementById('cwChangelogModal');
   if (old && old.parentNode) old.parentNode.removeChild(old);
   const ENTRIES = [
+    { v: '3.1.29', date: '2026-12-10', items: [
+      '顶栏「写入酒馆」（蓝紫）与「导入角色卡」（青绿）两个主按钮统一克制化重设计：保留品牌渐变、细描边、柔和投影与清晰图标（不做极简扁平），但移除常驻呼吸光晕、周期扫光、图标弹跳、hover 放大与霓虹外扩光环等炫技动效，只在悬停/按压时给出轻微反馈；PC 为带文字胶囊，手机端统一为 36px 圆形图标钮。',
+      '恢复顶栏「导入角色卡」按钮：3.1.28 曾按反馈移除，现按复核意见保留在「写入酒馆」旁，点击仍打开同一个导入角色卡弹窗；预览头部与「更多 → 工作区」的导入入口保持不变。'
+    ]},
     { v: '3.1.28', date: '2026-12-10', items: [
       '修复写世界书条目时正文被污染：AI 输出的驼峰元信息（ignoreBudget=true、matchWholeWords=false 等）现在与蛇形写法等价识别并从正文剥离，不再残留在条目第一、二行；同时自动清除 AI 自创的 <铁律_id10>、<写作提示词_id3> 这类包裹标签（保留内部正文，合法的 <StatusPlaceHolderImpl/>、<UpdateVariable> 等标签不受影响）。',
       '左侧「通用提示词」等按钮区在 PC 端改为横向滑动卡片行（类似聊天区顶部的快捷按钮条），鼠标滚轮在卡片行上直接横向滚动，到达边界后恢复整栏纵向滚动；手机端仍保持纵向堆叠。',
@@ -29079,7 +29095,14 @@ function saveToStorage() {
             try { saveCharacter(); } catch (err) { logError('topbar.save', err, '写入酒馆失败：' + (err && err.message ? err.message : '未知错误')); }
           });
         }
-        // ★3.1.28：顶栏「导入角色卡」大按钮已按反馈移除（入口在预览头部与更多菜单），此处不再绑定
+        // ★3.1.29：恢复顶栏「导入角色卡」按钮绑定（复用工作区同一个 showImportModal）
+        const importTopBtn = doc.getElementById('importCardTopBtn');
+        if (importTopBtn && !importTopBtn.__cwImportBound) {
+          importTopBtn.__cwImportBound = true;
+          importTopBtn.addEventListener('click', function() {
+            try { showImportModal(); } catch (err) { logError('topbar.import', err, '打开导入角色卡失败：' + (err && err.message ? err.message : '未知错误')); }
+          });
+        }
         const clearChatBtn = doc.getElementById('clearChatBtn');
         if (clearChatBtn) {
           clearChatBtn.addEventListener('click', async function() {

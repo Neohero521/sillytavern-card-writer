@@ -560,9 +560,9 @@ assert.match(v329, /setCurrentMessages\(_cardMsgs\)/, '导入消息应经统一�
 assert.match(v329, /rerenderChatMessages\(\)/, '导入后应重渲染消息');
 assert.match(v329, /saveToStorage\(\)/, '导入后应持久化');
 // ⑦ 版本号三处同步
-assert.equal(v329.match(/const CW_EXT_VERSION = '([^']+)'/)[1], '3.1.28');
-assert.equal(index.match(/const VERSION = '([^']+)'/)[1], '3.1.28');
-assert.equal(manifest.version, '3.1.28');
+assert.equal(v329.match(/const CW_EXT_VERSION = '([^']+)'/)[1], '3.1.29');
+assert.equal(index.match(/const VERSION = '([^']+)'/)[1], '3.1.29');
+assert.equal(manifest.version, '3.1.29');
 
 // ===== 3.1.27：备用开场白误报截断修复 + 续写上游故障快速失败 + 断点续写协议感知 =====
 // ① 检测器：自闭合占位标签 / 围栏内标签示例不得误报；真未闭合标签与断在宏中间仍要检出
@@ -629,10 +629,14 @@ assert.ok(v329.includes("data-edit-index=\"' + escHtml(String(editIndex))"), 'se
 assert.match(v329, /data-pv-action="add-alt-greeting"/, '应有新增备用开场白按钮');
 assert.ok(v329.includes('cardData[key][_fiSave] = newVal;'), '数组字段保存应按索引写回');
 assert.ok(v329.includes('cardData[key][_fi] != null ? String(cardData[key][_fi])'), '数组字段读取应按索引取值');
-// ⑤ 顶栏导入大按钮移除 + 写入酒馆去闪烁
-assert.ok(!/id="importCardTopBtn"/.test(v329), '顶栏导入角色卡大按钮应已移除');
-assert.ok(!/topbar-import/.test(v329), '顶栏导入按钮旧样式应清理');
+// ⑤ 顶栏双主钮：导入钮恢复 + 写入/导入去闪烁但保留渐变质感（3.1.29 复核）
+assert.ok(/id="importCardTopBtn"/.test(v329), '顶栏导入角色卡按钮应恢复');
+assert.match(v329, /#importCardTopBtn\.topbar-import\{background:linear-gradient\(135deg,#2dd4bf 0%,#10b981 100%\)/, '导入钮应保留青绿渐变质感（非极简扁平）');
+assert.match(v329, /#saveBtn\.topbar-save\{background:linear-gradient\(135deg,#5b8def 0%,#6366f1 100%\)/, '写入钮应保留蓝紫渐变质感');
+assert.ok(v329.includes('#saveBtn.topbar-save,#importCardTopBtn.topbar-import{width:36px;height:36px;padding:0;border-radius:50%'), '移动端双钮应统一为 36px 圆形图标钮');
+assert.ok(/importTopBtn\.__cwImportBound/.test(v329), '恢复的导入钮应有事件绑定');
 assert.ok(!/cwSavePulse/.test(v329), '写入酒馆常驻呼吸动画应移除');
+assert.ok(!/cwImportShine/.test(v329), '导入钮周期扫光关键帧应移除');
 assert.ok(!/animation:cwSaveShine/.test(v329), '写入酒馆周期扫光应移除');
 assert.match(v329, /#saveBtn\.topbar-save:hover\{transform:translateY\(-1px\)/, '写入酒馆应保留克制悬停反馈');
 // ⑥ 导入导出图标换托盘语义图标
@@ -646,5 +650,8 @@ assert.match(v329, /reasoning 通道为空/, '无思考通道时应有明确用�
 assert.match(v329, /_streamReasoningAccum = reasoningText \|\| ''/, 'Agent 流式应累积 reasoning 快照兜底');
 // ⑧ 更新日志含 3.1.28
 assert.match(v329, /v: '3\.1\.28'/, '应用内更新日志应有 3.1.28 条目');
+// ⑨ 更新日志含 3.1.29（顶栏双钮克制化重设计 + 导入钮恢复）
+assert.match(v329, /v: '3\.1\.29'/, '应用内更新日志应有 3.1.29 条目');
+assert.match(v329, /恢复顶栏「导入角色卡」按钮/, '3.1.29 日志应说明导入钮恢复');
 
 console.log('v329 移植结构检查通过');
