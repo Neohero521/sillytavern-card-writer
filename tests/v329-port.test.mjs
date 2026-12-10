@@ -560,9 +560,9 @@ assert.match(v329, /setCurrentMessages\(_cardMsgs\)/, '导入消息应经统一�
 assert.match(v329, /rerenderChatMessages\(\)/, '导入后应重渲染消息');
 assert.match(v329, /saveToStorage\(\)/, '导入后应持久化');
 // ⑦ 版本号三处同步
-assert.equal(v329.match(/const CW_EXT_VERSION = '([^']+)'/)[1], '3.1.27');
-assert.equal(index.match(/const VERSION = '([^']+)'/)[1], '3.1.27');
-assert.equal(manifest.version, '3.1.27');
+assert.equal(v329.match(/const CW_EXT_VERSION = '([^']+)'/)[1], '3.1.28');
+assert.equal(index.match(/const VERSION = '([^']+)'/)[1], '3.1.28');
+assert.equal(manifest.version, '3.1.28');
 
 // ===== 3.1.27：备用开场白误报截断修复 + 续写上游故障快速失败 + 断点续写协议感知 =====
 // ① 检测器：自闭合占位标签 / 围栏内标签示例不得误报；真未闭合标签与断在宏中间仍要检出
@@ -602,5 +602,49 @@ assert.match(v329, /不要手写<StatusPlaceHolderImpl\/>等系统占位标签/,
 assert.match(v329, /所有\{\{宏\}\}必须成对闭合/, '开场白提示词应要求宏成对闭合');
 // ⑦ 更新日志含 3.1.27
 assert.match(v329, /v: '3\.1\.27'/, '应用内更新日志应有 3.1.27 条目');
+
+// ===== 3.1.28：世界书污染修复 / 横向滚动 / 备用开场白编辑 / 图标动效 / 思考链路 =====
+// ① 自创 _id 包裹标签清洗：只剥标签保留正文，合法酒馆标签不受影响
+{
+  const body = v329.slice(v329.indexOf('function _stripModelIdWrapperTags('), v329.indexOf('function applyEntryOp(')) +
+    '\nreturn _stripModelIdWrapperTags;';
+  const strip = new Function(body)();
+  assert.equal(strip('<铁律_id10>第一条铁律正文</铁律_id10>'), '第一条铁律正文', '中文 _id 包裹标签应剥离并保留正文');
+  assert.equal(strip('<写作提示词_id3>提示词内容</写作提示词_id3>'), '提示词内容', '英文前缀 _id 包裹标签应剥离');
+  assert.equal(strip('前缀\n<铁律_id10>包裹正文</铁律_id10>\n后缀'), '前缀\n包裹正文\n后缀', '多行包裹应保留前后正文');
+  assert.equal(strip('<StatusPlaceHolderImpl/>'), '<StatusPlaceHolderImpl/>', '自闭合占位标签不得被误剥');
+  assert.equal(strip('<UpdateVariable><Analysis>x</Analysis></UpdateVariable>'), '<UpdateVariable><Analysis>x</Analysis></UpdateVariable>', '无 _id 后缀的合法配对标签不得被误剥');
+  assert.equal(strip('普通正文没有标签'), '普通正文没有标签', '无标签正文原样返回');
+}
+// ② 元信息键归一化：驼峰/蛇形等价 + disable 别名反转 + keysecondary 别名
+assert.match(v329, /const _normMetaKey = function/, 'meta 键应有归一化函数');
+assert.match(v329, /keysecondary: 'secondary_keys', disable: 'enabled'/, '应有异形别名映射');
+assert.ok(v329.includes('_metaInvert ? !/^(true|1|yes|是)$/i.test(v)'), 'disable 别名应布尔反转');
+// ③ 通用提示词 PC 横向滚动：卡片行容器 + 滚轮方向转换
+assert.match(v329, /class="cw-send-cards"/, '左栏卡片应包进 .cw-send-cards 容器');
+assert.match(v329, /\.cw-send-cards\{display:flex;flex-direction:row/, 'PC 端卡片行应为横向 flex');
+assert.match(v329, /row\.scrollLeft \+= dy/, '滚轮纵向 deltaY 应转为横向 scrollLeft');
+// ④ 备用开场白预览逐条编辑 + 新增
+assert.ok(v329.includes("data-edit-index=\"' + escHtml(String(editIndex))"), 'sec() 应支持数组索引属性');
+assert.match(v329, /data-pv-action="add-alt-greeting"/, '应有新增备用开场白按钮');
+assert.ok(v329.includes('cardData[key][_fiSave] = newVal;'), '数组字段保存应按索引写回');
+assert.ok(v329.includes('cardData[key][_fi] != null ? String(cardData[key][_fi])'), '数组字段读取应按索引取值');
+// ⑤ 顶栏导入大按钮移除 + 写入酒馆去闪烁
+assert.ok(!/id="importCardTopBtn"/.test(v329), '顶栏导入角色卡大按钮应已移除');
+assert.ok(!/topbar-import/.test(v329), '顶栏导入按钮旧样式应清理');
+assert.ok(!/cwSavePulse/.test(v329), '写入酒馆常驻呼吸动画应移除');
+assert.ok(!/animation:cwSaveShine/.test(v329), '写入酒馆周期扫光应移除');
+assert.match(v329, /#saveBtn\.topbar-save:hover\{transform:translateY\(-1px\)/, '写入酒馆应保留克制悬停反馈');
+// ⑥ 导入导出图标换托盘语义图标
+assert.match(v329, /importArrow: 'M12 3v11m0 0l-4-4m4 4l4-4M4 17v2/, '导入图标应为托盘下载形态');
+assert.match(v329, /exportArrow: 'M12 15V4m0 0L8 8m4-4l4 4M4 17v2/, '导出图标应为托盘上传形态');
+// ⑦ 思考链路：摘要重绘带 reasoning + 缓存回退 + 无通道诊断
+assert.match(v329, /_sumReasoning = curTabMessages\[_lastIdx\]\.reasoning/, '摘要合并重绘应携带 reasoning');
+assert.match(v329, /_cwReasoningByMsg\['m' \+ msgIdx\]\) \? String\(_cwReasoningByMsg/, 'renderMessageSections 应回退缓存 reasoning');
+assert.match(v329, /window\.__cwReasoningDiag = \{/, '流式结束应落思考通道诊断');
+assert.match(v329, /reasoning 通道为空/, '无思考通道时应有明确用户提示');
+assert.match(v329, /_streamReasoningAccum = reasoningText \|\| ''/, 'Agent 流式应累积 reasoning 快照兜底');
+// ⑧ 更新日志含 3.1.28
+assert.match(v329, /v: '3\.1\.28'/, '应用内更新日志应有 3.1.28 条目');
 
 console.log('v329 移植结构检查通过');
