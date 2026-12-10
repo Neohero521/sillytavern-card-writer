@@ -1615,7 +1615,7 @@
   //      全部内容当思考——消息[4] 实测思考 82→670 字全部进折叠，正文干净，假操作块消失。
   const CARDER_VERSION = 'v329.59';
   // ★v3.1.25：扩展自身版本号（index.js 注入 window.__cwBuildTag；兜底常量与 index.js/manifest/package 同步）
-  const CW_EXT_VERSION = '3.1.26';
+  const CW_EXT_VERSION = '3.1.27';
   function _cwExtVersion() {
     try {
       if (typeof window !== 'undefined' && window.__cwBuildTag) return String(window.__cwBuildTag);
@@ -9745,7 +9745,7 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
     '【世界观描述与开场白生成（参考 chara_card_v3 模板字段结构）】\n' +
     '- 世界观描述：::: set description\n（完整世界观描述正文，覆盖世界核心设定：地理/历史/势力/规则/种族等，用分段+要点列出）\n:::\n' +
     '- 开场白1：::: set first_mes\n（开场白正文，尽量详细，结构：场景描写→动作驱动→内心独白→自然对话→结尾留钩；开场白决定角色的交流风格，越长后续回复越不容易过短）\n:::\n' +
-    '- 开场白2/3（以此类推，多条用---分割）：::: set alternate_greetings\n（开场白2正文）\n---分割---\n（开场白3正文）\n:::\n' +
+    '- 开场白2/3（以此类推，多条用---分割）：::: set alternate_greetings\n（开场白2正文，每条300-500字；不要手写<StatusPlaceHolderImpl/>占位标签，保存时自动补；{{宏}}成对闭合）\n---分割---\n（开场白3正文）\n:::\n' +
     '- 性格总结：::: set personality\n（自由描述世界/角色性格特征，如"沉稳睿智、外冷内热"，长短不限，按需展开）\n:::\n' +
     '- 场景：::: set scenario\n（互动发生的环境与背景设定，包括地点、氛围、当前状态）\n:::\n' +
     '- 对话示例：::: set mes_example\n（1-2组示例对话，每组前用<START>标签分隔，{{user}}代表用户、{{char}}代表角色，示范角色的说话风格与语气）\n:::\n' +
@@ -12948,7 +12948,7 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
     if (lastColonIdx >= 0 && lastColonIdx === lastOpenerIdx && !_inFence[lastOpenerIdx]) {
       const body = lines.slice(lastOpenerIdx + 1).join('\n');
       if (body.trim().length >= 20 || lines.length - lastOpenerIdx > 2) {
-        return { type: 'opblock', tail: t.split('\n').slice(-IDE_CONT_TAIL_LINES).join('\n') };
+        return { type: 'opblock', opener: lines[lastOpenerIdx], tail: t.split('\n').slice(-IDE_CONT_TAIL_LINES).join('\n') };
       }
     }
     // ② 未闭合代码围栏：扫到最后仍然"在围栏里"才算
@@ -12956,6 +12956,14 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
       return { type: 'fence', tail: t.split('\n').slice(-IDE_CONT_TAIL_LINES).join('\n') };
     }
     // ③ 未闭合的变量/标签块（MVU 的 <UpdateVariable>、<JSONPatch>、状态栏占位等）
+    // ★3.1.27（Arua 实况：一写备用开场白就跳"变量/标签块未闭合"并反复续写失败）：
+    //   a) 标签扫描必须排除代码围栏内部——```html 示例里的 <StatusPlaceHolderImpl/> 不是截断；
+    //   b) 自闭合标签（<StatusPlaceHolderImpl/> 是开场白/MVU 的标准写法，保存时还会自动补）
+    //      天然闭合，不能按"有开标签、无闭标签"误判；
+    //   c) 新增酒馆宏 {{...}} 断在中间的检测（开场白宏密集，旧版只认 XML 标签，宏截断无信号）。
+    const _scanLines = lines.map(function(l, i) { return _inFence[i] ? '' : l; });
+    const _scan = _scanLines.join('\n');
+    const _scanNoSelfClose = _scan.replace(/<([A-Za-z][\w:.-]*)\b[^>]*?\/>/g, '');
     const _tagPairs = [
       ['<UpdateVariable', '</UpdateVariable>'],
       ['<JSONPatch', '</JSONPatch>'],
@@ -12966,15 +12974,23 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
     for (let i = 0; i < _tagPairs.length; i++) {
       // ★3.1.15：计数法（open>close）会把"正文里顺口提一句 <UpdateVariable>"判成截断，
       //   改成位置法：只有"最后一次出现的开标签晚于最后一次闭标签"才算真没闭合。
-      const _lo = String(t).lastIndexOf(_tagPairs[i][0]);
+      const _lo = _scanNoSelfClose.lastIndexOf(_tagPairs[i][0]);
       if (_lo < 0) continue;
-      const _lc = String(t).lastIndexOf(_tagPairs[i][1]);
+      const _lc = _scanNoSelfClose.lastIndexOf(_tagPairs[i][1]);
       if (_lo > _lc) {
-        return { type: 'tag', closeTag: _tagPairs[i][1], tail: t.split('\n').slice(-IDE_CONT_TAIL_LINES).join('\n') };
+        return { type: 'tag', closeTag: _tagPairs[i][1], opener: _tagPairs[i][0], tail: t.split('\n').slice(-IDE_CONT_TAIL_LINES).join('\n') };
       }
+    }
+    // ④ 未闭合酒馆宏 {{...}}：最后一个 {{ 晚于最后一个 }} 即断在宏内部（围栏内已被掩码排除）
+    const _macroLo = _scan.lastIndexOf('{{');
+    const _macroCl = _scan.lastIndexOf('}}');
+    if (_macroLo >= 0 && _macroLo > _macroCl) {
+      return { type: 'macro', tail: t.split('\n').slice(-IDE_CONT_TAIL_LINES).join('\n') };
     }
     return null;
   }
+  // ★3.1.27 调试钩子：真机控制台可直接 window.__cwDetectTruncation(文本) 验证误报修复
+  try { window.__cwDetectTruncation = detectTruncation; } catch (_dtHookErr) {}
 
   // ===== 兜底打捞：为仍未闭合的围栏/操作块追加闭合符，保住已生成部分 =====
   function salvageUnclosedBlocks(text) {
@@ -12986,6 +13002,9 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
       if (trunc.type === 'tag') {
         // ★v310：标签类按"配对闭合"补上正确结尾（补 ::: 会把变量块彻底弄坏）
         t = t + '\n' + (trunc.closeTag || '');
+      } else if (trunc.type === 'macro') {
+        // ★3.1.27：断在 {{宏}} 中间 → 补 }} 闭合，保住已生成的宏文本
+        t = t + '}}';
       } else {
         t = t + (trunc.type === 'fence' ? '\n```\n' : '\n:::\n');
       }
@@ -13045,18 +13064,37 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
   // ===== 续写提示词：自包含（generate 每次调用独立），只带断点锚 =====
   function buildContinuationPrompt(prevText, trunc) {
     const tail = (trunc && trunc.tail) || String(prevText || '').split('\n').slice(-IDE_CONT_TAIL_LINES).join('\n');
+    // ★3.1.27：按断点类型给精确续写规则——旧版统一提示"输出被截断"，
+    //   模型在 ::: set alternate_greetings 块内常重发块头/重复开场白，导致拼接后仍未闭合、反复续写失败。
+    let _typeHint = '';
+    if (trunc && trunc.type === 'opblock') {
+      _typeHint = '【断点类型：::: 操作块未闭合】\n' +
+        '断点位于操作块「' + String(trunc.opener || '').slice(0, 120) + '」内部。\n' +
+        '· 禁止重发该操作块的开头行（::: set/upsert/update ...），第一个字符直接续写块内正文；\n' +
+        '· 若为 ::: set alternate_greetings：直接续写当前这条备选开场白正文；多条开场白之间用单独一行 `---分割---` 分隔，全部写完后另起一行输出单独的 `:::` 收尾；\n' +
+        '· 若为 ::: set first_mes：直接续写开场白正文，最后单独一行 `:::` 收尾；\n' +
+        '· 若为 ::: upsert script:/regex:：续写剩余代码/正则，最后单独一行 `:::` 收尾。\n\n';
+    } else if (trunc && trunc.type === 'tag') {
+      _typeHint = '【断点类型：XML 风格标签未闭合】\n断点位于 ' + (trunc.closeTag || '对应闭合标签') + ' 内部，续写内容后必须补上对应的闭合标签（单独成行或紧跟结尾均可）。\n\n';
+    } else if (trunc && trunc.type === 'macro') {
+      _typeHint = '【断点类型：酒馆宏未闭合】\n断点位于 {{...}} 宏内部：补全宏名与参数并以 }} 收尾，不要重写已输出的宏开头。\n\n';
+    } else if (trunc && trunc.type === 'fence') {
+      _typeHint = '【断点类型：代码围栏未闭合】\n续写剩余代码后，用单独一行 ``` 闭合围栏。\n\n';
+    }
     return '⚠️【系统检测：你的上一次输出在长度上限处被截断了】\n\n' +
       '你刚才正在为「我的写卡器」（SillyTavern角色卡生成器）输出内容，输出被截断了。' +
       '已输出部分的最后 ' + IDE_CONT_TAIL_LINES + ' 行如下（供你定位断点；若行首带"数字: "行号前缀，那不是代码的一部分）：\n\n' +
       '──────── 已输出部分的末尾 ────────\n' +
       tail + '\n' +
       '──────── 断点（下一行从这里继续）────────\n\n' +
+      _typeHint +
       '【续写铁律】\n' +
       '1. 直接输出剩余内容：第一个字符起就是续写本体，从断点的下一行继续写。\n' +
       '2. 禁止任何解释/道歉/开场白（如"好的，继续"），禁止重复上面已输出的任何一行。\n' +
       '3. 保持与已输出部分完全一致的代码风格、缩进、命名。\n' +
-      '4. 写完后按原协议正常收尾：代码围栏用单独一行 ``` 闭合；:::操作块用单独一行 ::: 闭合。\n' +
-      '5. 若你改为重新输出 `::: upsert script:同名` 操作块，块内第一行必须写 `_action: append`（已有部分已保存，只追加剩余代码，不要重抄已输出的部分）。\n';
+      '4. 写完后按原协议正常收尾：代码围栏用单独一行 ``` 闭合；:::操作块用单独一行 ::: 闭合；XML 标签与 {{宏}} 必须成对闭合。\n' +
+      '5. 若你改为重新输出 `::: upsert script:同名` 操作块，块内第一行必须写 `_action: append`（已有部分已保存，只追加剩余代码，不要重抄已输出的部分）。\n' +
+      '6. 若断点在 `::: set alternate_greetings` 块内，续写的是开场白正文本身：不要重新输出 `::: set alternate_greetings` 开头，不要重复已写过的开场白，只从断点继续。\n';
   }
 
   // ===== 自动续写主循环：检测截断 → 续写 → 拼接 → 直至闭合 =====
@@ -13132,6 +13170,7 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
       const _contStreamOn = (function() {
         try { return (typeof getStreamMode === 'function') ? (getStreamMode() !== 'off') : true; } catch (_gsmErr) { return true; }
       })();
+      let _streamErr = null;
       try {
         let _contDiag = { at: Date.now(), round: round, stream: false, streamed: false, fallback: '' };
         if (_contStreamOn && typeof CwAI.stream === 'function') {
@@ -13141,11 +13180,25 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
             // ★v310 同语义：续写只补"断点后那几行"，不需要再拼一遍插件注入（省 token、避免被注入内容带偏）
             _sr = await CwAI.stream(_contPrompt, { noPlugins: true });
           } catch (_cStreamErr) {
+            _streamErr = _cStreamErr;
             logWarn('ideContinue.stream', _cStreamErr);
           }
           cont = _sr && _sr.text ? String(_sr.text) : '';
           _contDiag.streamed = !!(_sr && _sr.streamed);
           if (!cont.trim() && !(opts.isAborted && opts.isAborted())) {
+            // ★3.1.27：流式失败若已被归类为上游故障（502/503/连接重置/配额），不再用非流式补枪——
+            //   同一中转站大概率同样失败，连开两枪只会让用户看到"第4/8段一直写失败"并多耗额度；
+            //   直接记录结构化错误并跳出，由调用方提示"上游暂不可用、内容已保留、恢复后回复继续"。
+            const _clsS = _streamErr ? (function() { try { return classifyError(_streamErr); } catch (_ce) { return null; } })() : null;
+            if (_clsS && (_clsS.code === 'upstream-down' || _clsS.code === 'ai-quota')) {
+              info.upstreamError = {
+                code: _clsS.code, title: _clsS.title, message: _clsS.message,
+                detail: _clsS.detail || String((_streamErr && _streamErr.message) || _streamErr)
+              };
+              _contDiag.fallback = 'skipped-upstream';
+              try { window.__cwContinueReq = _contDiag; } catch (_ccdErr) {}
+              break;
+            }
             _contDiag.fallback = 'callAI';
             cont = await CwAI.call(_contPrompt, { noPlugins: true });
           }
@@ -13155,6 +13208,17 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
         try { window.__cwContinueReq = _contDiag; } catch (_ccdErr) {}
       } catch (e) {
         logWarn('ideContinue.callAI', e);
+        // ★3.1.27：上游故障/配额 → 记录结构化错误再停止（旧逻辑静默 break，调用方只看到"没写完"，
+        //   用户无法区分"模型输出截断"还是"中转站挂了"，误以为写卡器在开场白上反复出错）
+        try {
+          const _clsE = classifyError(e);
+          if (_clsE && (_clsE.code === 'upstream-down' || _clsE.code === 'ai-quota')) {
+            info.upstreamError = {
+              code: _clsE.code, title: _clsE.title, message: _clsE.message,
+              detail: _clsE.detail || String((e && e.message) || e)
+            };
+          }
+        } catch (_ce2) {}
         break; // 续写调用失败（超时/后端异常）→ 带着已有内容走兜底
       }
       if (opts.isAborted && opts.isAborted()) break;
@@ -13191,6 +13255,7 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
       cur = salvageUnclosedBlocks(cur);
       info.salvaged = true;
     }
+    info.interrupted = !!info.upstreamError;   // ★3.1.27：供调用方区分"写完/兜底闭合/上游中断"
     return { text: cur, info: info };
   }
 
@@ -17969,6 +18034,13 @@ function _cwShowChangelogModal() {
   const old = D.getElementById('cwChangelogModal');
   if (old && old.parentNode) old.parentNode.removeChild(old);
   const ENTRIES = [
+    { v: '3.1.27', date: '2026-12-10', items: [
+      '修复「一写备用开场白就提示变量/标签块未闭合、触发自动续写却反复失败」：自闭合状态栏占位标签（<StatusPlaceHolderImpl/>，开场白与 MVU 的标准写法）以及代码围栏内的标签示例不再被误判为输出截断；同时新增酒馆宏 {{...}} 断在中间的检测与自动补全。',
+      '自动续写遇到中转站 502/503/连接重置或额度不足时立即停止，不再连续补发请求撞墙、多耗额度；改为明确提示「上游 AI 服务暂时不可用，已保留已生成内容，恢复后回复『继续』即可从断点续写」，不再只显示一直写失败。',
+      '续写提示词按断点类型（操作块 / XML 标签 / 酒馆宏 / 代码围栏）给出精确规则：在备用开场白操作块内续写时不重发块头、不重复已写内容，块尾正确闭合，减少接缝重复与无效续写轮数。',
+      '开场白生成提示词优化：备选开场白每条控制在 300-500 字、多条用分割线分隔、块尾单独闭合；正文不手写系统占位标签（保存时自动补全）、宏成对闭合，从源头降低单轮输出过长被截断的概率。',
+      '续写中断或兜底闭合时，已生成的部分仍会保留，回复「继续」即可从断点补全，无需整段重新生成。'
+    ]},
     { v: '3.1.26', date: '2026-12-09', items: [
       '修复 PC 端左侧「生成设置 / 通用提示词」区域鼠标滚轮无法滚动：整个左栏改为单一滚动容器，分类标签吸顶、底部操作条吸底，滚轮停在任意区块都能上下滚动。',
       '修复「显示思考内容」打开后思考过程仍丢失：流式实时思考现在会随最终消息一起保存，生成完成后可展开回看；切换开关会立即重绘已有消息，不再只对下一轮生效。',
@@ -29239,7 +29311,7 @@ function saveToStorage() {
         const prompts = {
           next: '下一步我该做什么？请根据「当前创作进度总览」分析三大领域缺口（角色卡主体/世界书条目；MVU 8步工作流：' + MVU_8STEPS_SHORT + '；前端界面正则），给出2-3条具体可执行的建议，并说明每条建议会丰富哪个方向。用简洁列表呈现。',
           summary: '帮我作为写卡Agent梳理当前创作进度：\n1) 角色卡主体：名称/世界观描述/开场白/世界书条目现状\n2) MVU变量系统：按8条顺序检查完成情况（' + MVU_8STEPS_SHORT + '）\n3) 前端界面：正文美化正则与结构化数据面板状态\n4) 还缺什么、推荐的下一步。用简洁列表呈现。',
-          opening: '请根据现有世界观设定生成开场白。开场白1用 ::: set first_mes（500-800字：场景描写→主角出场→冲突/悬念→结尾留钩；用 {{char}}/{{user}} 代角色与玩家名，可结合 {{time}}/{{date}}/{{random}}/{{pick}}/{{idleDuration}}/{{roll}} 等酒馆宏增强真实感，但禁止占位符/未定文案）；同时生成2条以上备选开场白用 ::: set alternate_greetings（多条用---分割，与开场白1不同的场景/视角/时机；酒馆聊天界面可切换，{{charFirstMessage::N}} 可取第N条）。全部用:::操作块输出。',
+          opening: '请根据现有世界观设定生成开场白。开场白1用 ::: set first_mes（500-800字：场景描写→主角出场→冲突/悬念→结尾留钩；用 {{char}}/{{user}} 代角色与玩家名，可结合 {{time}}/{{date}}/{{random}}/{{pick}}/{{idleDuration}}/{{roll}} 等酒馆宏增强真实感，但禁止占位符/未定文案）；同时生成2条以上备选开场白用 ::: set alternate_greetings（每条300-500字、多条用单独一行---分割，与开场白1不同的场景/视角/时机；酒馆聊天界面可切换，{{charFirstMessage::N}} 可取第N条；开场白正文不要手写<StatusPlaceHolderImpl/>等系统占位标签，保存时自动补全；所有{{宏}}必须成对闭合，块尾单独一行:::收尾）。全部用:::操作块输出。',
           generate_entry: '请帮我自由生成世界书条目（不限制标签前缀，用户要什么就生成什么）。只用:::upsert操作块输出，生成/修改条目时按需填写会影响生效的字段（触发型必填 keys/constant=false，常驻型 constant=true，需要自定义位置的写 position/depth/order/selectiveLogic/probability 等），其余保持默认；正文用YAML中文格式。★优先级智能分配：按条目类型选 position 与 constant——世界观/底层规则/人设总纲/系统条目→constant=true 常驻(position=0或4,order 60~120)；人物/NPC/地点档案→position=1(人物档案区,order 100~150)；当前剧情/任务/实时状态→position=4(at_depth,低depth,order 150~250,常驻)；示例→position=5~6；作者注→2~3；注入点→7。同一张卡体现层级差异，严禁全部堆在 position=1 且非常驻。',
           init_var: '请帮我设计MVU变量系统（注意：变量相关内容一律走MVU体系，不要做成普通条目）：先收集我的变量需求（角色/世界观/场景/需要追踪什么状态）；若我已说清需求或让你看着办，则按8条固定顺序**一次回复批量生成全部条目**（第1条zod脚本→第7条占位提醒连续输出，前7条完成后可继续生成第8条状态栏HTML）。\n' +
             '★条目命名铁律：第2条 [InitVar]初始变量、第3条 [mvu_update]变量更新规则、第4条 变量列表（无前缀）、第5条 [mvu_update]变量输出格式、第6条 [mvu_update]变量输出格式强调、第7条 <状态栏>占位符提醒——comment 必须逐字使用这些标准名，**严禁 [MVU] 或任何其他自创前缀**（否则写卡器无法自动归类、会重复堆积、mvu_update 分流失效）。\n' +
@@ -31943,6 +32015,7 @@ async function clearSnapshotsAfter(msgIndex) {
         } else if (/开场白|first_mes|greeting|问候/i.test(_sd)) {
           // ★v194.3：实测 AI 把开场白正文裸输出（叙事散文不带操作块）→ 不会写入卡片 → 判"无产出"打回
           d += '📏 本步产物要求：开场白正文**完整写进 `::: set first_mes` 操作块**（备选开场白逐条 `::: set alternate_greetings`），禁止裸输出叙事正文——裸正文不会写入卡片\n';
+          d += '📏 开场白防截断：备选开场白每条控制在300-500字、多条之间用单独一行 `---分割---` 分隔，`::: set alternate_greetings` 块尾必须单独一行 `:::` 闭合；开场白正文不要手写 `<StatusPlaceHolderImpl/>` 占位标签（保存时自动追加），`{{宏}}` 必须成对闭合，避免单轮输出过长被截断后反复自动续写。\n';
         } else {
           d += '📏 本步产物要求：条目正文充分展开（每条≥100字、多维度「维度：内容」结构化，禁止占位符/一句话糊弄）\n';
         }
@@ -38161,7 +38234,7 @@ async function clearSnapshotsAfter(msgIndex) {
                 try { pushWorkToast(msg, 'working'); } catch (_) {}
               }
             });
-            if (_ideRes && _ideRes.info && (_ideRes.info.rounds > 0 || _ideRes.info.salvaged)) {
+            if (_ideRes && _ideRes.info && (_ideRes.info.rounds > 0 || _ideRes.info.salvaged || _ideRes.info.upstreamError)) {
               aiResponse = _ideRes.text;
               _ideContInfo = _ideRes.info;
             }
@@ -38232,6 +38305,21 @@ async function clearSnapshotsAfter(msgIndex) {
             }
             if (_ideContInfo.salvaged) {
               _execNotes.push('⚠️ 续写后仍有未闭合的代码块，已自动闭合保存部分内容——内容可能不完整，可回复"继续补全"让AI用 _action: append 追加剩余部分');
+            }
+            // ★3.1.27 续写被上游故障打断：明确区分"中转站挂了"与"模型输出截断"，
+            //   并给出可恢复动作（回复「继续」从断点续写），避免用户误以为写卡器在开场白上反复出错。
+            if (_ideContInfo.upstreamError) {
+              const _ue = _ideContInfo.upstreamError;
+              _execNotes.push('⚠️ IDE式续写在第 ' + ((_ideContInfo.rounds || 0) + 1) + ' 段因上游服务故障中断（' + _ue.code + '：' + _ue.message + '）。已保留续写前的 ' + aiResponse.length + ' 字内容（未写入卡片）；等中转站/模型恢复后，直接回复「继续」即可从断点续写，无需重新生成。');
+              try {
+                showToast('续写中断：上游 AI 服务暂时不可用（' + _ue.code + '）。已保留已生成内容，恢复后回复「继续」即可', 'error', 8000, { detail: _ue.detail });
+              } catch (_ueT) {}
+              try {
+                window.__cwLastTruncation = {
+                  at: Date.now(), rounds: _ideContInfo.rounds || 0, salvaged: !!_ideContInfo.salvaged,
+                  cap: _cwEffectiveMaxTokens() || 0, upstreamError: _ue, cont: window.__cwContinueReq || null
+                };
+              } catch (_ueW) {}
             }
             // ★v310 截断明示：把"被上限切过"这件事直接告诉用户（以及下轮 AI），
             //   并在悬浮提示里给出可执行动作，避免用户把"续写漂移/幻觉"当成模型坏了

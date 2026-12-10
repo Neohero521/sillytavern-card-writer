@@ -560,8 +560,47 @@ assert.match(v329, /setCurrentMessages\(_cardMsgs\)/, '导入消息应经统一�
 assert.match(v329, /rerenderChatMessages\(\)/, '导入后应重渲染消息');
 assert.match(v329, /saveToStorage\(\)/, '导入后应持久化');
 // ⑦ 版本号三处同步
-assert.equal(v329.match(/const CW_EXT_VERSION = '([^']+)'/)[1], '3.1.26');
-assert.equal(index.match(/const VERSION = '([^']+)'/)[1], '3.1.26');
-assert.equal(manifest.version, '3.1.26');
+assert.equal(v329.match(/const CW_EXT_VERSION = '([^']+)'/)[1], '3.1.27');
+assert.equal(index.match(/const VERSION = '([^']+)'/)[1], '3.1.27');
+assert.equal(manifest.version, '3.1.27');
+
+// ===== 3.1.27：备用开场白误报截断修复 + 续写上游故障快速失败 + 断点续写协议感知 =====
+// ① 检测器：自闭合占位标签 / 围栏内标签示例不得误报；真未闭合标签与断在宏中间仍要检出
+{
+  const body = 'const IDE_CONT_TAIL_LINES = 30;\n' +
+    v329.slice(v329.indexOf('function detectTruncation('), v329.indexOf('function salvageUnclosedBlocks(')) +
+    '\nreturn detectTruncation;';
+  const detect = new Function(body)();
+  const pad = '填充正文内容，用来越过 200 字的最小判定门槛。'.repeat(10);
+  assert.equal(detect(pad + '\n开场白正文……<StatusPlaceHolderImpl/>\n结束。'), null, '自闭合 StatusPlaceHolderImpl 不应判截断');
+  assert.equal(detect(pad + '\n<UpdateVariable><initvar>x: 1</initvar></UpdateVariable>\n<StatusPlaceHolderImpl/>'), null, '成对标签 + 自闭合占位不应判截断');
+  assert.equal(detect(pad + '\n```html\n<div><StatusPlaceHolderImpl/></div>\n```\n完成。'), null, '代码围栏内的标签示例不应判截断');
+  const tTag = detect(pad + '\n<UpdateVariable>\n<initvar>');
+  assert.equal(tTag && tTag.type, 'tag', '真正未闭合的配对标签应判 tag');
+  const tMacro = detect(pad + '\n她说道：{{char');
+  assert.equal(tMacro && tMacro.type, 'macro', '断在 {{宏}} 中间应判 macro');
+  assert.equal(detect(pad + '\n{{char}} 与 {{user}} 对话。'), null, '成对酒馆宏不应判截断');
+}
+// ② salvage 支持 macro 补闭合
+assert.match(v329, /trunc\.type === 'macro'[\s\S]{0,140}?t = t \+ '\}\}'/, 'macro 截断兜底应补 }}');
+// ③ 续写循环：上游故障结构化上抛 + 跳过非流式补枪 + 中断标记
+assert.match(v329, /info\.upstreamError = \{/, '续写循环应记录 upstreamError 结构化错误');
+assert.match(v329, /_contDiag\.fallback = 'skipped-upstream'/, '流式上游故障时应跳过非流式补枪');
+assert.match(v329, /info\.interrupted = !!info\.upstreamError/, '续写结果应带 interrupted 标记');
+// ④ Agent 调用方：处理续写上游中断并给可恢复提示
+assert.match(v329, /_ideRes\.info\.upstreamError/, '调用方应把上游中断纳入 _ideContInfo');
+assert.match(v329, /续写中断：上游 AI 服务暂时不可用/, '应有用户可理解的上游中断 toast');
+assert.match(v329, /回复「继续」即可从断点续写/, '中断提示应给出可恢复动作');
+// ⑤ 续写提示词按断点类型协议感知
+assert.match(v329, /断点类型：::: 操作块未闭合/, 'opblock 断点应有专门续写规则');
+assert.match(v329, /断点类型：酒馆宏未闭合/, 'macro 断点应有专门续写规则');
+assert.match(v329, /禁止重发该操作块的开头行/, '操作块续写禁止重发块头');
+assert.match(v329, /若断点在 `::: set alternate_greetings` 块内/, '备用开场白块内续写应有专门约束');
+// ⑥ 开场白生成提示词防超长 / 不手写占位标签 / 宏成对
+assert.match(v329, /每条300-500字/, '开场白提示词应限制单条长度');
+assert.match(v329, /不要手写<StatusPlaceHolderImpl\/>等系统占位标签/, '开场白提示词应禁止手写占位标签');
+assert.match(v329, /所有\{\{宏\}\}必须成对闭合/, '开场白提示词应要求宏成对闭合');
+// ⑦ 更新日志含 3.1.27
+assert.match(v329, /v: '3\.1\.27'/, '应用内更新日志应有 3.1.27 条目');
 
 console.log('v329 移植结构检查通过');
