@@ -2,9 +2,21 @@
 
 写在酒馆里的 AI 写卡 Agent：一句需求进去，角色卡字段、世界书条目、正则、脚本各自落到酒馆真正的位置。
 
+> 版本 **3.1.33**：在 3.1.32 基础上修复 PC 端四分类标签横滚到头误带整栏纵向滚动、Agent 静默生成收不到原生思考（新增酒馆核心 reasoning 完成事件兜底，参考 chatbox-lite 多厂商字段解析）、悬浮图标靠右刷新+最大化跑回中间与最大化闪烁（自由位置比例记忆 + rAF 逐帧重定位）。
+>
 > 版本 **3.1.32**：写卡器 329.59 原脚本在酒馆扩展里恢复成原版完整 Agent。UI、存档、悬浮图标、生成循环、行级编辑语义全部照原版；只修了“真实写入酒馆”这一层。
 >
 > 3.0.11 修复世界书开关落盘：兼容层在原生 `TavernHelper` 可用时改为优先走原生世界书 API，`[InitVar]初始变量` 等条目按 `disabled` 正确落盘；并恢复“世界书名”显式输入（留空跟随角色卡名），不再被旧卡名粘住。仓库内旧 v2 模块与失效测试已删除。
+
+## v3.1.33：tab 横滚边界吞掉 / 思考通道核心事件兜底 / 悬浮钮比例记忆
+
+- **四分类标签横滚到头不再误带整栏滚动**：3.1.32 的滚轮逻辑在标签条滚到左右边界时会放行事件，鼠标继续滚动会连带纵向滚动到下方按钮栏、容易误操作；本版改为标签条可横滚时一律 `preventDefault` 并转横向 `scrollLeft`，到边界由浏览器 clamp 停住、绝不冒泡，仅当标签内容不溢出时才放行整栏纵向滚动。
+- **Agent 思考通道加固（参考 chatbox-lite）**：Andy 反馈酒馆主聊天与 chatbox-lite 均有原生思考，但写卡器 Agent 诊断 `toggle=true / finalChars=0`。根因是写卡器静默生成（`should_silence`）下只订阅了酒馆助手的 `js_reasoning_token_received_fully`，该事件在部分环境未透传，而流式 `generate` resolve 也不返回 reasoning 字段。本版：
+  - 新增订阅酒馆核心 `STREAM_REASONING_DONE`（`stream_reasoning_done`，payload 为完整思考）作为完成态兜底，主流式路径与 FE/Agent 父页面路径同步覆盖；
+  - 思考字段提取参考 [lfbear/chatbox-lite](https://github.com/lfbear/chatbox-lite) 补全 OpenAI 兼容 `reasoning_content` / `reasoning` / `thinking`、Anthropic `content[].thinking`、Gemini `parts[].thought` 与 `delta` / `responseContent` 嵌套；
+  - 「导出诊断信息 → 思考内容通道」新增核心完成事件是否收到、酒馆助手事件是否触发、`generate` 返回类型与顶层键、当前环境可用的 reasoning 事件名，便于下一轮直接定位是「事件未发」还是「字段未提取」。
+  - 说明：云主机无真实模型 key，本批无法在云端复现思考流；请在本机更新后复测，若诊断仍为空，把导出的诊断报告（含新增字段）发回开发者。
+- **悬浮图标靠右位置记忆与最大化闪烁**：旧逻辑只在拖到距边 ≤18/96px 时记录 `dock/edge`，靠右但离边较远时只存绝对 `posX`，刷新后窗口最大化变宽，旧坐标相对新视口停在屏幕中间（左侧因 x 很小天然稳定）。本版新增自由位置水平比例 `ratioX` 持久化，未贴边时按 `ratioX × (视口宽 - 图标宽)` 随窗口缩放重算；resize 由 100ms setTimeout 节流改为 rAF 逐帧跟随，消除最大化动画期间图标停留旧位再跳的闪烁；图标首次定位前先 `visibility:hidden`，定位后再显示，避免首帧闪到默认位置。
 
 ## v3.1.32：四分类横滚纠正 / 模式记忆 / 修改并重试 / 正则可视化编辑
 

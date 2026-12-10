@@ -535,7 +535,7 @@ assert.match(v329, /\.send-content-panel \.cw-send-cols\{flex:0 0 auto;min-heigh
 assert.match(v329, /\.send-content-panel \.cw-send-tabs\{position:sticky;top:0/, 'PC 分类标签应吸顶');
 assert.match(v329, /\.send-content-panel \.cw-send-foot\{position:sticky;bottom:0/, 'PC 底部操作条应吸底');
 // ② 流式思考必须随最终返回值落盘（旧 return 只取 _reasoningRaw，实时 _realtimeLast 被丢）
-assert.match(v329, /const _finalReasoningOut = \(_reasoningRaw && String\(_reasoningRaw\)\.trim\(\)\) \? String\(_reasoningRaw\)\.trim\(\) : \(_realtimeLast \|\| ''\)\.trim\(\);/, '思考返回值应回退实时累积帧');
+assert.match(v329, /const _finalReasoningOut = \(_reasoningRaw && String\(_reasoningRaw\)\.trim\(\)\) \? String\(_reasoningRaw\)\.trim\(\)\s*:\s*\(\(_realtimeLast \|\| ''\)\.trim\(\) \|\| \(_coreReasoningDone \|\| ''\)\.trim\(\)\);/, '思考返回值应回退实时帧与核心完成事件');
 assert.match(v329, /return \{ text: finalText\.trim\(\), reasoning: _finalReasoningOut, streamed: !!_realStreamed \};/, 'callAIStream 成功返回应使用兜底后的 reasoning');
 // ③ 消息导航：目录弹层 + 相邻跳转 + 箭头带横线图标
 assert.match(v329, /id="msgNavBtn"/, '应有消息目录按钮');
@@ -560,9 +560,9 @@ assert.match(v329, /setCurrentMessages\(_cardMsgs\)/, '导入消息应经统一�
 assert.match(v329, /rerenderChatMessages\(\)/, '导入后应重渲染消息');
 assert.match(v329, /saveToStorage\(\)/, '导入后应持久化');
 // ⑦ 版本号三处同步
-assert.equal(v329.match(/const CW_EXT_VERSION = '([^']+)'/)[1], '3.1.32');
-assert.equal(index.match(/const VERSION = '([^']+)'/)[1], '3.1.32');
-assert.equal(manifest.version, '3.1.32');
+assert.equal(v329.match(/const CW_EXT_VERSION = '([^']+)'/)[1], '3.1.33');
+assert.equal(index.match(/const VERSION = '([^']+)'/)[1], '3.1.33');
+assert.equal(manifest.version, '3.1.33');
 
 // ===== 3.1.27：备用开场白误报截断修复 + 续写上游故障快速失败 + 断点续写协议感知 =====
 // ① 检测器：自闭合占位标签 / 围栏内标签示例不得误报；真未闭合标签与断在宏中间仍要检出
@@ -680,5 +680,27 @@ assert.match(v329, /function _cwStripRegexMarkdown\(/, '应有 markdown 外壳�
 assert.match(v329, /_tavernWriteCustomRegexes\(name, normalized\)/, '正则保存并同步应复用酒馆自定义正则写入链路');
 assert.match(v329, /## 思考内容通道/, '诊断报告应新增思考内容通道节');
 assert.match(v329, /window\.__cwReasoningDiag/, '诊断导出应能读取思考通道埋点');
+
+// ===== 3.1.33：tab 滚轮边界吞掉 / 思考核心事件兜底 / 悬浮钮比例锚定 =====
+// ① tab 条可横滚时到边界也 preventDefault（旧 canRight/canLeft 条件放行已移除，杜绝冒泡到整栏纵向）
+assert.doesNotMatch(v329, /const canRight = t\.scrollLeft \+ t\.clientWidth < t\.scrollWidth - 1;/, 'tab 滚轮不得再按边界条件放行冒泡');
+assert.match(v329, /可横滚：无条件吞掉并转横向/, 'tab 滚轮应无条件 preventDefault 并累加 scrollLeft');
+// ② 思考通道：核心 STREAM_REASONING_DONE 兜底 + 多厂商字段提取 + 诊断增强（参考 chatbox-lite）
+assert.match(v329, /STREAM_REASONING_DONE/, 'callAIStream 与 FE 路径应订阅酒馆核心 reasoning 完成事件');
+assert.match(v329, /'stream_reasoning_done'/, '应回退字符串事件名 stream_reasoning_done');
+assert.match(v329, /_coreReasoningDone/, '应累积核心完成态思考作为最终回退');
+assert.match(v329, /coreDoneGot/, '诊断应记录核心完成事件是否收到');
+assert.match(v329, /p\.thought === true/, '思考提取应支持 Gemini parts[].thought');
+assert.match(v329, /p\.type === 'thinking'/, '思考提取应支持 Anthropic content[].thinking');
+assert.match(v329, /_feCoreReasoning/, 'FE/Agent 父页面路径也应累积核心思考');
+// ③ 悬浮钮：自由位置比例记忆 + rAF resize + 首帧防闪
+assert.match(v329, /ratioX/, '悬浮钮应持久化自由位置水平比例');
+assert.match(v329, /st\.posX = st\.ratioX \* Math\.max\(0, w - bw\)/, 'applyPosition 应按比例随视口宽度重算');
+assert.match(v329, /_resizeRafId/, 'resize 应改 rAF 节流');
+assert.match(v329, /pWin\.requestAnimationFrame\(function\(\) \{/, 'resize 回调应经 rAF 逐帧重定位');
+assert.match(v329, /wrap\.style\.visibility = 'hidden'/, '图标 append 前应隐藏防首帧闪烁');
+assert.match(v329, /wrap\.style\.visibility = 'visible'/, '首次定位后应恢复可见');
+// ④ 更新日志含 3.1.33
+assert.match(v329, /v: '3\.1\.33'/, '应用内更新日志应有 3.1.33 条目');
 
 console.log('v329 移植结构检查通过');

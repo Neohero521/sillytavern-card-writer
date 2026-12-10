@@ -1615,7 +1615,7 @@
   //      全部内容当思考——消息[4] 实测思考 82→670 字全部进折叠，正文干净，假操作块消失。
   const CARDER_VERSION = 'v329.59';
   // ★v3.1.25：扩展自身版本号（index.js 注入 window.__cwBuildTag；兜底常量与 index.js/manifest/package 同步）
-  const CW_EXT_VERSION = '3.1.32';
+  const CW_EXT_VERSION = '3.1.33';
   function _cwExtVersion() {
     try {
       if (typeof window !== 'undefined' && window.__cwBuildTag) return String(window.__cwBuildTag);
@@ -12085,6 +12085,27 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
   }
   function cwExtractAIReasoning(result) {
     if (!result || typeof result !== 'object') return '';
+    // ★3.1.33 参考 chatbox-lite 的多厂商思考结构：Anthropic content[].thinking、
+    //   Gemini parts[].thought、OpenAI 兼容 delta/message.reasoning(_content)。
+    const _fromArrayNode = function(node) {
+      if (!node || typeof node !== 'object') return '';
+      if (Array.isArray(node.content)) {
+        const t = node.content.map(function(p) {
+          if (!p || typeof p !== 'object') return '';
+          if (typeof p.thinking === 'string' && p.thinking.trim()) return p.thinking;
+          if (p.type === 'thinking' && typeof p.text === 'string') return p.text;
+          return '';
+        }).filter(Boolean).join('\n\n');
+        if (t.trim()) return t.trim();
+      }
+      if (Array.isArray(node.parts)) {
+        const t = node.parts.map(function(p) {
+          return (p && p.thought === true && typeof p.text === 'string') ? p.text : '';
+        }).filter(Boolean).join('\n\n');
+        if (t.trim()) return t.trim();
+      }
+      return '';
+    };
     const pick = function(obj, d) {
       if (!obj || typeof obj !== 'object' || d > 6) return '';
       const keys = ['reasoning', 'reasoning_content', 'reasoningContent', 'thinking', 'reasoning_text'];
@@ -12096,8 +12117,12 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
           if (t && String(t).trim()) return String(t).trim();
         }
       }
-      if (obj.message && typeof obj.message === 'object') return pick(obj.message, d + 1);
-      if (Array.isArray(obj.choices) && obj.choices[0]) return pick(obj.choices[0], d + 1);
+      const _arr = _fromArrayNode(obj);
+      if (_arr) return _arr;
+      if (obj.message && typeof obj.message === 'object') { const t = pick(obj.message, d + 1); if (t) return t; }
+      if (obj.delta && typeof obj.delta === 'object') { const t = pick(obj.delta, d + 1); if (t) return t; }
+      if (obj.responseContent && typeof obj.responseContent === 'object') { const t = pick(obj.responseContent, d + 1); if (t) return t; }
+      if (Array.isArray(obj.choices) && obj.choices[0]) { const t = pick(obj.choices[0], d + 1); if (t) return t; }
       return '';
     };
     try { return pick(result, 0); } catch (_) { return ''; }
@@ -12520,19 +12545,23 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
     //     js_reasoning_token_received_fully(reasoning, generation_id)
     //     js_reasoning_token_received_incrementally(delta, generation_id)
     //   订阅 FULLY 即可拿到与模型输出同步的完整思考（dsh reasoning-delta 语义）。
-    let _realtimeGot = false;       // 是否收到过 reasoning 流事件
+    let _realtimeGot = false;       // 是否收到过酒馆助手 reasoning 流事件
     let _realtimeLast = '';         // 最近一帧完整思考
     let _reasoningClosed = false;   // 思考行是否已折叠（完成态）
     let _bodyStarted = false;       // 正文是否已开始
     let _skipReplay = false;        // 正文已实时流出但没等到思考 → 不再事后补放
     let _finishReasoning = null;    // 思考阶段收尾（折叠 + 释放正文），由 _onStream 首帧调用
-    let _reasoningStopHandle = null;
+    let _reasoningStopHandles = []; // ★3.1.33 多事件句柄（酒馆助手实时 + 酒馆核心完成态）
     let _reasoningStartedAt = 0;
+    let _assistantEventGot = false; // ★3.1.33 酒馆助手 reasoning 事件是否触发过（诊断用）
+    let _coreDoneGot = false;        // ★3.1.33 酒馆核心 STREAM_REASONING_DONE 是否收到
+    let _coreReasoningDone = '';     // ★3.1.33 核心完成态完整思考（静默生成兜底）
     const _removeReasoningListener = function() {
-      if (_reasoningStopHandle && typeof _reasoningStopHandle.stop === 'function') {
-        try { _reasoningStopHandle.stop(); } catch (_rlErr) {}
+      for (let _ri = 0; _ri < _reasoningStopHandles.length; _ri++) {
+        const _h = _reasoningStopHandles[_ri];
+        if (_h && typeof _h.stop === 'function') { try { _h.stop(); } catch (_rlErr) {} }
       }
-      _reasoningStopHandle = null;
+      _reasoningStopHandles = [];
     };
     // 停止由用户 / 模型端 resolve / reject 决定；另加 10 分钟“零事件”失联保护。
     const _onStream = function(full_text, gid) {
@@ -12611,8 +12640,9 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
       //   订阅即得与模型同步的思考增量（dsh reasoning-delta），不需要 DOM、不需要事后补放。
       //   旧版酒馆助手没有该事件 → _realtimeGot 保持 false，落回「generate 完成后补放」兜底。
       try {
+        // 通道①：酒馆助手 4.x 实时 reasoning 增量（js_reasoning_token_received_fully）
         const _evtReasoning = (_evts && _evts.REASONING_TOKEN_RECEIVED_FULLY) || 'js_reasoning_token_received_fully';
-        _reasoningStopHandle = _evtOn(_evtReasoning, function(_fullReasoning, _rgid) {
+        const _hReasoning = _evtOn(_evtReasoning, function(_fullReasoning, _rgid) {
           // 与正文流一致：带 ID 时必须严格匹配，避免其他生成污染思考内容。
           if (_rgid != null && _rgid !== '' && String(_rgid) !== _genId) return;
           try { if (window.__cwCurrentGenId && String(window.__cwCurrentGenId) !== _genId) return; } catch (_) {}
@@ -12625,10 +12655,41 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
           if (!_rt || _rt === _realtimeLast) return;
           if (!_reasoningStartedAt) _reasoningStartedAt = Date.now();
           _realtimeGot = true;
+          _assistantEventGot = true;
           _realtimeLast = _rt;
           try { if (handlers.onReasoning) handlers.onReasoning(_rt, false); } catch (_rrErr) {}
         });
+        if (_hReasoning) _reasoningStopHandles.push(_hReasoning);
       } catch (_rSubErr) {}
+      // ★3.1.33 通道②：酒馆核心 STREAM_REASONING_DONE（stream_reasoning_done，
+      //   payload = 完整思考, duration, messageId, state）。Andy 实况：酒馆主聊天正常有思考，
+      //   但写卡器静默 generate（should_silence）下酒馆助手实时事件未透传、generate resolve
+      //   也不返回 reasoning → 实时/原始/最终三路皆空。核心完成事件由 StreamingProcessor 在
+      //   思考结束时全局 emit；监听在本次 generate resolve 后立即移除，生命周期天然限定在
+      //   本次生成窗口，无需用数字 messageId 与字符串 _genId 严格匹配。
+      try {
+        const _evtCoreDone = (_evts && _evts.STREAM_REASONING_DONE) || 'stream_reasoning_done';
+        const _hCoreDone = _evtOn(_evtCoreDone, function(_doneReasoning) {
+          try {
+            if (_reasoningClosed) return;
+            let _rt = '';
+            if (typeof _doneReasoning === 'string') _rt = _doneReasoning;
+            else if (_doneReasoning && typeof _doneReasoning === 'object') _rt = cwExtractAIReasoning(_doneReasoning) || cwExtractAIText(_doneReasoning);
+            if (!_rt || !_rt.trim()) return;
+            _coreDoneGot = true;
+            _coreReasoningDone = _rt.trim();
+            _touchStreamActivity();
+            // 酒馆助手实时通道已逐字推送时不重复；否则用核心完成态补一帧并折叠思考行。
+            if (!_realtimeGot) {
+              if (!_reasoningStartedAt) _reasoningStartedAt = Date.now();
+              _realtimeLast = _coreReasoningDone;
+              _reasoningClosed = true;
+              try { if (handlers.onReasoning) handlers.onReasoning(_coreReasoningDone, true); } catch (_cdErr) {}
+            }
+          } catch (_cdErr) {}
+        });
+        if (_hCoreDone) _reasoningStopHandles.push(_hCoreDone);
+      } catch (_cdSubErr) {}
       // 思考阶段收尾（dsh block-end）：有思考 → 折叠「已思考」；无思考 → 隐藏思考行
       _finishReasoning = function() {
         if (_reasoningClosed) return;
@@ -12778,14 +12839,21 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
       // ★v3.1.26 修复「思考完只剩正文」：流式实时思考走 _realtimeLast 通道，
       //   旧逻辑返回值只取 _reasoningRaw（非流式结果提取），导致 _sr.reasoning 为空、
       //   最终消息不持久化思考行。这里优先提取值、回退实时帧，保证完成后思考行可渲染。
-      const _finalReasoningOut = (_reasoningRaw && String(_reasoningRaw).trim()) ? String(_reasoningRaw).trim() : (_realtimeLast || '').trim();
+      const _finalReasoningOut = (_reasoningRaw && String(_reasoningRaw).trim()) ? String(_reasoningRaw).trim()
+        : ((_realtimeLast || '').trim() || (_coreReasoningDone || '').trim());
       // ★3.1.28：思考通道诊断落 window（「更多→导出诊断信息」可带出），区分「开关没反应」与「模型/中转站没返回 reasoning」
       try {
         window.__cwReasoningDiag = {
           at: Date.now(), channel: 'generate(stream)',
           realtimeGot: !!_realtimeGot, realtimeChars: String(_realtimeLast || '').length,
           rawChars: String(_reasoningRaw || '').length, finalChars: String(_finalReasoningOut || '').length,
-          streamed: !!_realStreamed
+          streamed: !!_realStreamed,
+          // ★3.1.33 增强可观测性：核心完成事件 / 酒馆助手事件 / generate 返回结构 / 可用 reasoning 事件名
+          coreDoneGot: !!_coreDoneGot, coreDoneChars: String(_coreReasoningDone || '').length,
+          assistantEventGot: !!_assistantEventGot,
+          resultType: (result == null ? String(result) : (Array.isArray(result) ? 'array' : typeof result)),
+          resultKeys: (result && typeof result === 'object' ? Object.keys(result).slice(0, 12).join(',') : ''),
+          reasoningEvents: (_evts ? Object.keys(_evts).filter(function(k) { return /reasoning|thinking/i.test(k); }).join(',') : '')
         };
       } catch (_rdErr) {}
       return { text: finalText.trim(), reasoning: _finalReasoningOut, streamed: !!_realStreamed };
@@ -17029,21 +17097,44 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
                     } catch (e) { stopHandle = null; }
                 }
                 // ★v318 真·实时思考：订阅酒馆助手 reasoning 流事件（与主界面 callAIStream 同一通道）
-                var reasoningStopHandle = null;
+                // ★3.1.33 增加酒馆核心 STREAM_REASONING_DONE 完成态兜底（静默 generate 下助手事件可能不透传）
+                var reasoningStopHandles = [];
+                var _feCoreReasoning = '';
+                var _feRealtimeGot = false;
+                var _pushFeReasoning = function(text, done) {
+                    if (onReasoning) { try { onReasoning(text, done); } catch (e) {} }
+                };
                 if (evtOn && evts) {
                     try {
                         var _evtReasoningFe = evts.REASONING_TOKEN_RECEIVED_FULLY || 'js_reasoning_token_received_fully';
-                        reasoningStopHandle = evtOn(_evtReasoningFe, function(fullReasoning, gid) {
+                        var _hReasoningFe = evtOn(_evtReasoningFe, function(fullReasoning, gid) {
                             if (gid && /^fe-chat-/.test(String(gid)) && String(gid) !== genId) return;
-                            if (onReasoning) onReasoning(String(fullReasoning || ''), false);
+                            var _rt = (typeof fullReasoning === 'string') ? fullReasoning
+                                : (fullReasoning && typeof fullReasoning === 'object' ? (cwExtractAIReasoning(fullReasoning) || cwExtractAIText(fullReasoning)) : String(fullReasoning || ''));
+                            if (!_rt) return;
+                            _feRealtimeGot = true;
+                            _pushFeReasoning(_rt, false);
                         });
-                    } catch (e) { reasoningStopHandle = null; }
+                        if (_hReasoningFe) reasoningStopHandles.push(_hReasoningFe);
+                    } catch (e) {}
+                    try {
+                        var _evtCoreDoneFe = evts.STREAM_REASONING_DONE || 'stream_reasoning_done';
+                        var _hCoreDoneFe = evtOn(_evtCoreDoneFe, function(doneReasoning) {
+                            var _rt = (typeof doneReasoning === 'string') ? doneReasoning
+                                : (doneReasoning && typeof doneReasoning === 'object' ? (cwExtractAIReasoning(doneReasoning) || cwExtractAIText(doneReasoning)) : '');
+                            if (!_rt || !_rt.trim()) return;
+                            _feCoreReasoning = _rt.trim();
+                            if (!_feRealtimeGot) _pushFeReasoning(_feCoreReasoning, true);
+                        });
+                        if (_hCoreDoneFe) reasoningStopHandles.push(_hCoreDoneFe);
+                    } catch (e) {}
                 }
                 var _stopReasoningFe = function() {
-                    if (reasoningStopHandle && typeof reasoningStopHandle.stop === 'function') {
-                        try { reasoningStopHandle.stop(); } catch (e) {}
+                    for (var _ri = 0; _ri < reasoningStopHandles.length; _ri++) {
+                        var _h = reasoningStopHandles[_ri];
+                        if (_h && typeof _h.stop === 'function') { try { _h.stop(); } catch (e) {} }
                     }
-                    reasoningStopHandle = null;
+                    reasoningStopHandles = [];
                 };
                 try {
                     var params = {
@@ -17069,12 +17160,17 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
                     if (stopHandle && typeof stopHandle.stop === 'function') { try { stopHandle.stop(); } catch (e) {} }
                     _stopReasoningFe();
                     // ★v317（deepseek-harness）：reasoning 独立交付，正文不含思考标签
+                    // ★3.1.33：response.reasoning 缺失时用多字段提取（reasoning_content/thinking/
+                    //   Anthropic/Gemini 结构），再回退核心 STREAM_REASONING_DONE 累积值。
                     if (response && typeof response === 'object' && response.content !== undefined) {
                         var content = String(response.content || '');
-                        var reasoning = response.reasoning ? String(response.reasoning) : '';
-                        return { text: content.trim(), reasoning: (reasoning || '').trim() };
+                        var reasoning = (response.reasoning ? String(response.reasoning) : '')
+                            || cwExtractAIReasoning(response)
+                            || _feCoreReasoning || '';
+                        return { text: content.trim(), reasoning: String(reasoning || '').trim() };
                     }
-                    return { text: String(response || '').trim(), reasoning: '' };
+                    var _feFallbackReasoning = cwExtractAIReasoning(response) || _feCoreReasoning || '';
+                    return { text: String(response || '').trim(), reasoning: String(_feFallbackReasoning || '').trim() };
                 } catch (err) {
                     if (stopHandle && typeof stopHandle.stop === 'function') { try { stopHandle.stop(); } catch (e2) {} }
                     _stopReasoningFe();
@@ -18069,6 +18165,11 @@ function _cwShowChangelogModal() {
   const old = D.getElementById('cwChangelogModal');
   if (old && old.parentNode) old.parentNode.removeChild(old);
   const ENTRIES = [
+    { v: '3.1.33', date: '2026-12-10', items: [
+      '修复 PC 端「通用提示词 / 写作内容 / 发送数据 / 专项规范」四个分类标签横滚到尽头后，滚轮继续冒泡、连带纵向滚动到下方按钮栏造成误操作：标签条可横滚时滚轮一律转为横向滚动并在边界吞掉，到头停住不再带动整栏；仅当标签内容不溢出时才保留整栏纵向滚动。',
+      '修复写卡器 Agent 收不到原生思考（酒馆主聊天、chatbox-lite 等工具均有思考内容）：在酒馆助手实时 reasoning 事件之外，新增订阅酒馆核心 stream_reasoning_done 完成事件作为静默生成兜底；思考字段提取参考 chatbox-lite 补全 reasoning_content / reasoning / thinking 及 Anthropic thinking、Gemini thought 结构；「导出诊断信息」新增核心事件、助手事件、generate 返回结构与可用 reasoning 事件名，便于定位中转站通道。',
+      '修复悬浮图标靠右时刷新并最大化窗口后跑回屏幕中间、最大化瞬间闪烁：自由位置新增水平比例记忆，窗口缩放按比例重算（靠右不再因旧绝对坐标偏移到中间）；resize 改为 rAF 逐帧跟随，消除 100ms 节流延迟跳动；图标首次定位前先隐藏，避免首帧闪到默认位置。'
+    ]},
     { v: '3.1.32', date: '2026-12-10', items: [
       '修正 PC 端「通用提示词 / 写作内容 / 发送数据 / 专项规范」四个分类按钮的横向滚动：3.1.28 误把分类面板里带开关的发送项卡片横排成卡片行，现恢复为纵向列表；顶部四个分类标签改为对标聊天区快捷条，支持鼠标滚轮横向滚动与按住拖拽，到达边界自动交还给整栏纵向滚动，移动端仍保持触摸滑动。',
       'Agent / 正常（聊天）模式选择现在会被记住：切换后写入本地存储，刷新页面不再回到默认的 Agent 模式。',
@@ -18736,8 +18837,11 @@ function _bindEmbeddedSendPanel() {
       if (card) { _sendToggleKey(card.getAttribute('data-k')); }
     });
     // ★3.1.32（Andy PC 反馈纠正）：顶部四个分类 tab（.cw-send-tabs）对标聊天区 #ctxActions——
-    //   鼠标滚轮 deltaY/deltaX 转横向 scrollLeft（到边界放行给外层纵向滚动），并支持按住拖拽；
+    //   鼠标滚轮 deltaY/deltaX 转横向 scrollLeft，并支持按住拖拽；
     //   拖拽结束补发的 click 不触发 tab 切换。3.1.28 误绑 .cw-send-cards（开关卡片行），已移除。
+    // ★3.1.33（Andy 反馈）：tab 条可横滚时，滚轮到左右边界也必须吞掉（preventDefault），
+    //   不再放行给外层整栏纵向滚动——旧逻辑到头后事件冒泡，连带滚到下方按钮栏造成误操作；
+    //   仅内容不溢出（_canScroll=false）时才放行，保留整栏纵向滚动。
     (function _cwBindSendTabsHScroll() {
       if (root.__cwTabsHScrollBound) return;
       root.__cwTabsHScrollBound = true;
@@ -18746,15 +18850,14 @@ function _bindEmbeddedSendPanel() {
       const _syncState = function(t) { try { t.classList.toggle('is-scrollable', _canScroll(t)); } catch (_e) {} };
       root.addEventListener('wheel', function(e) {
         const t = _tabsOf(e);
+        // 内容不溢出：放行滚轮，交给外层整栏纵向滚动（Andy：tab 条本身不需要横滚时别拦截）
         if (!t || !_canScroll(t)) return;
         const d = (e.deltaY || 0) + (e.deltaX || 0);
         if (!d) return;
-        const canRight = t.scrollLeft + t.clientWidth < t.scrollWidth - 1;
-        const canLeft = t.scrollLeft > 0;
-        if ((d > 0 && canRight) || (d < 0 && canLeft)) {
-          e.preventDefault();
-          t.scrollLeft += d;
-        }
+        // 可横滚：无条件吞掉并转横向；scrollLeft 由浏览器 clamp 在 [0, scrollWidth-clientWidth]，
+        // 到边界后滚轮停住、绝不冒泡到外层纵向（3.1.33 修复「到头连带滚到按钮栏」）。
+        e.preventDefault();
+        t.scrollLeft += d;
       }, { passive: false });
       let _drag = null;
       root.addEventListener('pointerdown', function(e) {
@@ -44435,6 +44538,7 @@ async function clearSnapshotsAfter(msgIndex) {
         dock: null,
         edge: null, // ★3.1.14 贴边锚定：'left'/'right'——窗口尺寸变化时按当前视口重新贴边，不再留在旧坐标
         edgeGap: null, // ★v3.1.23 贴边锚定距离：记住离左/右边缘的像素间距（如留 24px），最大化/缩放时按同侧保持
+        ratioX: null, // ★3.1.33 自由位置水平比例（0~1）：未贴边时按比例随视口宽度重算，靠右最大化不再跑回中间
         iconData: null // 自定义图标 dataURL（为空则用内置默认图标；图片本体只进 IndexedDB）
       };
       let legacyIconData = null;
@@ -44450,6 +44554,7 @@ async function clearSnapshotsAfter(msgIndex) {
             if (dFi.dock === 'left' || dFi.dock === 'right') st.dock = dFi.dock;
             if (dFi.edge === 'left' || dFi.edge === 'right') st.edge = dFi.edge;
             if (typeof dFi.edgeGap === 'number' && isFinite(dFi.edgeGap)) st.edgeGap = Math.max(0, Math.round(dFi.edgeGap));
+            if (typeof dFi.ratioX === 'number' && isFinite(dFi.ratioX)) st.ratioX = Math.max(0, Math.min(1, dFi.ratioX));
             // 兼容旧版：先用于本次首屏显示，随后异步迁移到 IndexedDB。
             if (typeof dFi.icon === 'string' && dFi.icon.indexOf('data:image/') === 0) {
               legacyIconData = dFi.icon;
@@ -44468,7 +44573,8 @@ async function clearSnapshotsAfter(msgIndex) {
             animEnabled: st.animEnabled,
             dock: st.dock,
             edge: st.edge || null,
-            edgeGap: (st.edgeGap != null ? st.edgeGap : null)
+            edgeGap: (st.edgeGap != null ? st.edgeGap : null),
+            ratioX: (st.ratioX != null ? st.ratioX : null)
           }));
           return true;
         } catch (_) {
@@ -44608,6 +44714,7 @@ async function clearSnapshotsAfter(msgIndex) {
         qmItem('hide', ICO_HIDE, '隐藏图标', '刷新页面后恢复', 'szxq-qm-danger') +
         '</div>';
 
+      wrap.style.visibility = 'hidden'; // ★3.1.33：首次 applyPosition 定位前隐藏，避免 append 后首帧停在默认位置闪一下
       pDoc.body.appendChild(wrap);
       pDoc.body.appendChild(menu);
 
@@ -44632,6 +44739,11 @@ async function clearSnapshotsAfter(msgIndex) {
         //   靠左锚左、靠右锚右；最大化/还原/分屏都按同侧同间距重算，不再跳到中间。
         if (!st.dock && st.edge === 'right') st.posX = w - bw - (st.edgeGap != null ? st.edgeGap : 4);
         else if (!st.dock && st.edge === 'left') st.posX = (st.edgeGap != null ? st.edgeGap : 4);
+        // ★3.1.33：未停靠、未贴边（edge=null）的自由位置，按保存的水平比例随当前视口宽度重算。
+        //   解决「拖到右侧但离右缘 >96px（未进吸附/近边阈值）→ 刷新后最大化窗口，旧绝对 px 停在屏幕中间」。
+        if (!st.dock && !st.edge && st.ratioX != null) {
+          st.posX = st.ratioX * Math.max(0, w - bw);
+        }
         const _edge0 = st.dock ? 0 : 4;
         st.posX = Math.max(_edge0, Math.min(w - bw - _edge0, st.posX));
         st.posY = Math.max(4, Math.min(h - bh - 4, st.posY));
@@ -44950,6 +45062,7 @@ async function clearSnapshotsAfter(msgIndex) {
         const bw = wrap.offsetWidth || FLOAT_ICON_BASE,
           bh = wrap.offsetHeight || baseH;
         st.edge = null; // 拖动中不做贴边锚定，松手时再判定
+        st.ratioX = null; // ★3.1.33 拖动中清除旧比例，松手时按新位置重算
         st.posX = Math.max(4, Math.min(w - bw - 4, e.clientX - drag.ox));
         st.posY = Math.max(4, Math.min(h - bh - 4, e.clientY - drag.oy));
         wrap.style.left = Math.round(st.posX) + 'px';
@@ -44982,16 +45095,23 @@ async function clearSnapshotsAfter(msgIndex) {
           if (moved && !summed) {
             const vw = pWin.innerWidth || pDoc.documentElement.clientWidth || 0;
             const bw = wrap.offsetWidth || FLOAT_ICON_BASE;
-            if (st.posX <= 18) dockIcon('left');
-            else if (st.posX + bw >= vw - 18) dockIcon('right');
+            if (st.posX <= 18) { st.ratioX = null; dockIcon('left'); saveFi(); }
+            else if (st.posX + bw >= vw - 18) { st.ratioX = null; dockIcon('right'); saveFi(); }
             else {
               // ★v3.1.23：没吸附隐藏、但靠近某一侧边缘 → 记住同侧与实际边距 edgeGap，
               //   下次窗口最大化/缩放时按同侧同间距重锚，不会因旧绝对坐标停在屏幕中间。
               const _dl = st.posX;
               const _dr = vw - (st.posX + bw);
-              if (_dl <= 96 && _dl <= _dr) { st.edge = 'left'; st.edgeGap = Math.max(0, Math.round(_dl)); }
-              else if (_dr <= 96) { st.edge = 'right'; st.edgeGap = Math.max(0, Math.round(_dr)); }
-              else { st.edge = null; st.edgeGap = null; }
+              if (_dl <= 96 && _dl <= _dr) {
+                st.edge = 'left'; st.edgeGap = Math.max(0, Math.round(_dl)); st.ratioX = null;
+              } else if (_dr <= 96) {
+                st.edge = 'right'; st.edgeGap = Math.max(0, Math.round(_dr)); st.ratioX = null;
+              } else {
+                // ★3.1.33：既没贴边也没近边（如拖到右侧偏中、离右缘 >96px）→ 保存水平比例，
+                //   窗口最大化/还原时按比例重算，靠右位置不会因旧绝对 px 跑回屏幕中间。
+                st.edge = null; st.edgeGap = null;
+                st.ratioX = vw > bw ? Math.max(0, Math.min(1, st.posX / (vw - bw))) : null;
+              }
               applyPosition();
               saveFi();
             }
@@ -47063,20 +47183,23 @@ html[data-theme="dark"] .szxq-sl-empty{color:rgba(235,235,245,.55);}`;
       menu.addEventListener('pointerdown', function(e) { e.stopPropagation(); });
 
       // ---- 视口变化时钳制位置（节流，避免拖拽分屏/移动端地址栏伸缩时高频重排）----
-      let _resizeThrottleTimer = null;
+      let _resizeRafId = 0;
       function onResize() {
         if (_menuOpen) closeQuickMenu(true);
-        if (_resizeThrottleTimer) return;
-        _resizeThrottleTimer = setTimeout(function() {
-          _resizeThrottleTimer = null;
+        // ★3.1.33：rAF 节流替代旧 100ms setTimeout——最大化/还原动画期间逐帧重定位，
+        //   图标不再在旧坐标停留约 100ms 后才跳（Andy：最大化时闪一下、靠右跑回中间）。
+        if (_resizeRafId) return;
+        _resizeRafId = pWin.requestAnimationFrame(function() {
+          _resizeRafId = 0;
           applyPosition();
-        }, CONFIG.RESIZE_THROTTLE_MS);
+        });
       }
       pWin.addEventListener('resize', onResize);
 
       // ---- 初始化 ----
       applyScale();
       applyAnim();
+      try { wrap.style.visibility = 'visible'; } catch (_visErr) {}
 
       // ---- 注册卸载清理（DOM + 父页面监听器 + 长按定时器） ----
       _floatIconCleanups.push(function() {
@@ -47086,7 +47209,7 @@ html[data-theme="dark"] .szxq-sl-empty{color:rgba(235,235,245,.55);}`;
           _slSwipe = null;
           _slOpenItem = null;
           if (_slEnterTimer) { clearTimeout(_slEnterTimer); _slEnterTimer = 0; }
-          if (_resizeThrottleTimer) { clearTimeout(_resizeThrottleTimer); _resizeThrottleTimer = null; }
+          if (_resizeRafId) { try { pWin.cancelAnimationFrame(_resizeRafId); } catch (_) {} _resizeRafId = 0; }
           if (_fiBadgeTimer) { clearInterval(_fiBadgeTimer); _fiBadgeTimer = null; }
           _editorReadyTimers.forEach(function(timer) { clearTimeout(timer); });
           _editorReadyTimers.clear();
