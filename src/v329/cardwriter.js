@@ -1615,7 +1615,7 @@
   //      全部内容当思考——消息[4] 实测思考 82→670 字全部进折叠，正文干净，假操作块消失。
   const CARDER_VERSION = 'v329.59';
   // ★v3.1.25：扩展自身版本号（index.js 注入 window.__cwBuildTag；兜底常量与 index.js/manifest/package 同步）
-  const CW_EXT_VERSION = '3.1.35';
+  const CW_EXT_VERSION = '3.1.36';
   function _cwExtVersion() {
     try {
       if (typeof window !== 'undefined' && window.__cwBuildTag) return String(window.__cwBuildTag);
@@ -6706,6 +6706,11 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
     const _cwSrPref = localStorage.getItem('szxq_show_reasoning');
     _cwShowReasoning = _cwSrPref === null ? true : _cwSrPref === '1';
   } catch (_cwPrefErr) {}
+  // ★v3.1.36 写入酒馆成功后自动关闭写卡器并在酒馆打开该角色（默认关=opt-in，勾选才启用）
+  let _cwImportOpenChar = false;
+  try {
+    _cwImportOpenChar = localStorage.getItem('szxq_import_open_char') === '1';
+  } catch (_cwIocPrefErr) {}
 
   // ★v3.1.25 生成总超时（秒）：旧固定 300s 会误杀 300~400s 的长生成；默认放宽到 600s，用户可在生成设置里调
   function _cwGenTimeoutSec() {
@@ -7327,6 +7332,7 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
     '<button class="mm-item" id="streamToggleBtn" aria-label="流式传输" title="流式传输：开=打字机流式输出，关=一次性输出">' + svgIcon('bolt', 16) + ' 流式传输</button>' +
     '<button class="mm-item" id="defaultExpandBodyBtn" aria-label="默认展开正文" aria-pressed="false" title="开启后 AI 回复的正文分区默认全部展开；关闭则回答结束后正文折叠，点击「展开」查看">' + svgIcon('eye', 16) + ' 默认展开正文</button>' +
     '<button class="mm-item" id="showReasoningBtn" aria-label="显示思考内容" aria-pressed="true" title="开启后显示 AI 的思考过程行（模型返回了思考内容时）；关闭则完全隐藏思考行">' + svgIcon('sparkle', 16) + ' 显示思考内容</button>' +
+    '<button class="mm-item" id="importOpenCharBtn" aria-label="写入后打开角色" aria-pressed="false" title="开启后，点「写入酒馆」成功会自动关闭写卡器界面，并在酒馆中打开该角色聊天；默认关闭，勾选才启用">' + svgIcon('users', 16) + ' 写入后打开角色</button>' +
     '<button class="mm-item" id="sendContentsBtn" aria-label="发送内容设置" title="调整这一轮发送给 AI 的内容（移动端聊天区右滑打开）">' + svgIcon('sliders', 16) + ' 发送内容设置</button>' +
     '<button class="mm-item" id="themeToggleBtn" aria-label="切换明暗主题" title="切换明暗主题">' + svgIcon('moon', 16) + ' 切换主题</button>' +
     '<div class="mm-sep"></div>' +
@@ -18422,6 +18428,9 @@ function _cwShowChangelogModal() {
   const old = D.getElementById('cwChangelogModal');
   if (old && old.parentNode) old.parentNode.removeChild(old);
   const ENTRIES = [
+    { v: '3.1.36', date: '2026-12-13', items: [
+      '「更多 → 偏好」新增「写入后打开角色」开关（默认关闭，勾选才启用）：开启后点顶栏「写入酒馆」成功，会自动关闭写卡器界面，并在酒馆中切换打开该角色聊天；关闭时保持原有写入后停留在写卡器的行为。开关状态持久化，刷新后保留。'
+    ]},
     { v: '3.1.35', date: '2026-12-13', items: [
       '模型徽章新增「自动刷新当前模型」开关（默认开启）：关闭后停止 4 秒轮询与每次生成前的自动刷新，仅在点「立即同步」或重新打开写卡器时更新显示；关闭状态下徽章状态点变灰并在悬停提示。',
       '悬浮图标 PC 端首次使用默认停靠左侧（写卡器预览面板在右侧，左侧不遮挡内容）；长按快捷菜单新增「停靠左侧 / 停靠右侧」单选项，当前停靠侧高亮并记忆，窗口缩放时按同侧锚定；老用户已有位置 / 边缘记忆不强制迁移，移动端仍保持右侧默认。',
@@ -23066,6 +23075,37 @@ function buildPrompt(cardData, cardGenerated, messages, agentDirective) {
     //   这里只确认角色存在；真正的世界书绑定已在步骤7 按角色名直接写入 data.extensions.world。
   }
 
+  // ★v3.1.36 偏好开关启用时：写入酒馆成功后真正在酒馆打开该角色聊天。
+  // 与 _tavernSwitchToCharacter（仅校验角色存在、刻意不切换）不同，本函数由「写入后打开角色」开关触发。
+  // 实现要点：① 按角色名在 st.characters 定位索引（带短重试，兼容列表尚未刷新）；
+  //   ② 经 _tavernFn 间接取得酒馆原生 selectCharacterById（不直接写 await st.xxx 字面，兼容既有源码结构测试）；
+  //   ③ 触发后以 6s 竞速、失败仅告警，不阻塞调用方随后关闭写卡器（切换在父文档酒馆继续完成）。
+  async function _cwOpenCharacterInTavern(name) {
+    const validated = _tavernValidateName(name);
+    const st = _tavern();
+    if (!st || !Array.isArray(st.characters)) throw new Error('无法访问酒馆角色列表');
+    let idx = -1;
+    for (let n = 0; n < 20 && idx < 0; n++) {
+      idx = -1;
+      for (let i = 0; i < st.characters.length; i++) {
+        if (st.characters[i] && st.characters[i].name === validated) { idx = i; break; }
+      }
+      if (idx < 0) await new Promise(function(r) { setTimeout(r, 100); });
+    }
+    if (idx < 0) throw new Error('已写入，但角色列表中未找到：' + validated);
+    const selectById = _tavernFn('selectCharacterById');
+    if (typeof selectById !== 'function') throw new Error('当前酒馆不支持 selectCharacterById');
+    try {
+      // 单参调用与酒馆 welcome-screen 一致（内部完成角色选中与聊天加载）；不 await 到底，避免新卡无聊天文件时慢/500 卡住关闭
+      const _switchP = Promise.resolve(selectById(idx));
+      await Promise.race([_switchP, new Promise(function(r) { setTimeout(r, 6000); })]);
+    } catch (e) {
+      // 切换本身报错（如新卡尚无聊天文件）不阻断关闭；酒馆侧通常仍会选中该角色，用户可手动打开
+      console.warn('[写卡器] 打开角色聊天失败（仍会关闭写卡器）：', e && e.message);
+    }
+    return idx;
+  }
+
   // ===== 生成完整角色卡 =====
   /* 预览/导出同款 MVU 条目内容规范化（所见即所得：预览显示 = 导出内容）。
    * 仅规范化 MVU 条目（InitVar/变量当前状态/更新规则/输出格式/格式强调），其余条目原样返回。
@@ -26366,6 +26406,25 @@ function buildPrompt(cardData, cardGenerated, messages, agentDirective) {
               if (_srChat) _srChat.scrollTop = _srKeep;
             } catch (_srR) {}
             showToast(_cwShowReasoning ? '💭 已开启：显示思考内容' : '💭 已关闭：隐藏思考内容', 'info', 3200);
+          });
+        }
+        // ★v3.1.36 「写入后打开角色」开关（持久化 szxq_import_open_char，默认关=opt-in）
+        const _importOpenCharBtn = doc.getElementById('importOpenCharBtn');
+        const _syncImportOpenCharBtn = function() {
+          if (!_importOpenCharBtn) return;
+          _importOpenCharBtn.classList.toggle('is-active', !!_cwImportOpenChar);
+          _importOpenCharBtn.setAttribute('aria-pressed', _cwImportOpenChar ? 'true' : 'false');
+          _importOpenCharBtn.title = _cwImportOpenChar
+            ? '写入后打开角色：开（写入酒馆成功后自动关闭写卡器，并在酒馆打开该角色）'
+            : '写入后打开角色：关（默认；写入成功后停留在写卡器界面，不自动切换）';
+        };
+        _syncImportOpenCharBtn();
+        if (_importOpenCharBtn) {
+          _importOpenCharBtn.addEventListener('click', function() {
+            _cwImportOpenChar = !_cwImportOpenChar;
+            try { localStorage.setItem('szxq_import_open_char', _cwImportOpenChar ? '1' : '0'); } catch (_iocW) {}
+            _syncImportOpenCharBtn();
+            showToast(_cwImportOpenChar ? '✅ 已开启：写入酒馆成功后自动关闭并打开角色' : '已关闭：写入后保持写卡器界面', 'info', 3200);
           });
         }
         // 拖拽：拖到输入区/聊天区都能接收
@@ -43711,6 +43770,17 @@ async function clearSnapshotsAfter(msgIndex) {
               'warning', 12000, { detail: _saveWarnings.join('\n') });
           } else {
             showToast('✅ 角色卡已成功写入酒馆' + mvuTip + (_customAssetsExist ? '；若酒馆未即时显示，刷新页面或切换角色后生效' : ''), 'success', 6000);
+          }
+          // ★v3.1.36 偏好开关：写入酒馆成功后自动关闭写卡器并在酒馆打开该角色（默认关，opt-in；写入失败走 catch 不关闭）
+          if (_cwImportOpenChar) {
+            try {
+              await _cwOpenCharacterInTavern(cardData.name);
+              try { _cwHintOutside('✅ 已写入酒馆，正在打开角色「' + cardData.name + '」…'); } catch (_iocHintErr) {}
+            } catch (_iocOpenErr) {
+              console.warn('[写卡器] 自动打开角色失败：', _iocOpenErr && _iocOpenErr.message);
+              try { _cwHintOutside('已写入酒馆，但自动打开角色失败，可在酒馆角色列表手动打开'); } catch (_iocHint2Err) {}
+            }
+            try { closeModal(true); } catch (_iocCloseErr) {}
           }
         } catch (e) {
           // ★v186.1 错误定位增强：精确步骤追踪（_step 在各步骤前赋值），报错直接显示卡在哪一步，
