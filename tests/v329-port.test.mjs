@@ -560,9 +560,9 @@ assert.match(v329, /setCurrentMessages\(_cardMsgs\)/, '导入消息应经统一�
 assert.match(v329, /rerenderChatMessages\(\)/, '导入后应重渲染消息');
 assert.match(v329, /saveToStorage\(\)/, '导入后应持久化');
 // ⑦ 版本号三处同步
-assert.equal(v329.match(/const CW_EXT_VERSION = '([^']+)'/)[1], '3.1.37');
-assert.equal(index.match(/const VERSION = '([^']+)'/)[1], '3.1.37');
-assert.equal(manifest.version, '3.1.37');
+assert.equal(v329.match(/const CW_EXT_VERSION = '([^']+)'/)[1], '3.1.38');
+assert.equal(index.match(/const VERSION = '([^']+)'/)[1], '3.1.38');
+assert.equal(manifest.version, '3.1.38');
 
 // ===== 3.1.34：左上角模型徽章 / 世界书条目窄窗防挤压 / 条目吸顶与折叠滚动校正 =====
 assert.match(v329, /id="cwModelBadge"/, '顶栏应有当前模型徽章容器');
@@ -628,6 +628,15 @@ assert.match(v329, /_cwDeleteSameNameCharacter\(cardData\.name,\s*uiConfirm\)/, 
 assert.match(v329, /if \(_cwDsnRes && _cwDsnRes\.cancelled\)/, '用户取消确认时应中止写入');
 assert.match(v329, /if \(_cwDeleteSameNameBeforeSave\)\s*\{[\s\S]{0,700}_cwDeleteSameNameCharacter\(cardData\.name,\s*uiConfirm\)/, 'saveCharacter 步骤1前应调用删除函数并传入确认器');
 assert.match(v329, /v: '3\.1\.37'/, '应用内更新日志应有 3.1.37 条目');
+
+// ===== 3.1.38：更多→偏好「展开时显示任务角标」开关（默认关，opt-in；展开态悬浮球运行角标）=====
+assert.match(v329, /id="floatBadgeWhenOpenBtn"/, '更多→偏好应有展开时显示任务角标开关');
+assert.match(v329, /szxq_float_badge_when_open/, '开关应有持久化键');
+assert.match(v329, /let _cwFloatBadgeWhenOpen = false/, '开关默认必须关闭（opt-in）');
+assert.match(v329, /_cwFloatBadgeWhenOpen = localStorage\.getItem\('szxq_float_badge_when_open'\) === '1'/, '开关应从 localStorage 读取，缺省为关');
+assert.match(v329, /getElementById\('floatBadgeWhenOpenBtn'\)/, '开关应在偏好面板绑定');
+assert.match(v329, /busy && \(_hidden \|\| _badgeWhenOpen\)/, '角标显示条件应在开关开启时放行面板展开态');
+assert.match(v329, /v: '3\.1\.38'/, '应用内更新日志应有 3.1.38 条目');
 
 // ===== 3.1.27：备用开场白误报截断修复 + 续写上游故障快速失败 + 断点续写协议感知 =====
 // ① 检测器：自闭合占位标签 / 围栏内标签示例不得误报；真未闭合标签与断在宏中间仍要检出

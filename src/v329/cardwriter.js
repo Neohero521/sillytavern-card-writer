@@ -1615,7 +1615,7 @@
   //      全部内容当思考——消息[4] 实测思考 82→670 字全部进折叠，正文干净，假操作块消失。
   const CARDER_VERSION = 'v329.59';
   // ★v3.1.25：扩展自身版本号（index.js 注入 window.__cwBuildTag；兜底常量与 index.js/manifest/package 同步）
-  const CW_EXT_VERSION = '3.1.37';
+  const CW_EXT_VERSION = '3.1.38';
   function _cwExtVersion() {
     try {
       if (typeof window !== 'undefined' && window.__cwBuildTag) return String(window.__cwBuildTag);
@@ -6716,6 +6716,11 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
   try {
     _cwDeleteSameNameBeforeSave = localStorage.getItem('szxq_delete_same_name_before_save') === '1';
   } catch (_cwDsnPrefErr) {}
+  // ★v3.1.38 主面板展开时也显示悬浮球任务角标（默认关=opt-in；关闭时维持仅面板收起/后台运行显示）
+  let _cwFloatBadgeWhenOpen = false;
+  try {
+    _cwFloatBadgeWhenOpen = localStorage.getItem('szxq_float_badge_when_open') === '1';
+  } catch (_cwFbwoPrefErr) {}
 
   // ★v3.1.25 生成总超时（秒）：旧固定 300s 会误杀 300~400s 的长生成；默认放宽到 600s，用户可在生成设置里调
   function _cwGenTimeoutSec() {
@@ -7337,6 +7342,7 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
     '<button class="mm-item" id="streamToggleBtn" aria-label="流式传输" title="流式传输：开=打字机流式输出，关=一次性输出">' + svgIcon('bolt', 16) + ' 流式传输</button>' +
     '<button class="mm-item" id="defaultExpandBodyBtn" aria-label="默认展开正文" aria-pressed="false" title="开启后 AI 回复的正文分区默认全部展开；关闭则回答结束后正文折叠，点击「展开」查看">' + svgIcon('eye', 16) + ' 默认展开正文</button>' +
     '<button class="mm-item" id="showReasoningBtn" aria-label="显示思考内容" aria-pressed="true" title="开启后显示 AI 的思考过程行（模型返回了思考内容时）；关闭则完全隐藏思考行">' + svgIcon('sparkle', 16) + ' 显示思考内容</button>' +
+    '<button class="mm-item" id="floatBadgeWhenOpenBtn" aria-label="展开时显示任务角标" aria-pressed="false" title="开启后，写卡器主面板展开、AI 生成或写入酒馆时，左下角悬浮球也显示橙红运行角标，方便边看面板边切窗时保持任务状态可见；关闭则仅在面板收起或后台运行时显示。默认关闭，勾选才启用">' + svgIcon('gauge', 16) + ' 展开时显示任务角标</button>' +
     '<button class="mm-item" id="importOpenCharBtn" aria-label="写入后打开角色" aria-pressed="false" title="开启后，点「写入酒馆」成功会自动关闭写卡器界面，并在酒馆中打开该角色聊天；默认关闭，勾选才启用">' + svgIcon('users', 16) + ' 写入后打开角色</button>' +
     '<button class="mm-item" id="deleteSameNameBtn" aria-label="写入前删除同名角色" aria-pressed="false" title="开启后，点「写入酒馆」时若已存在同名角色，会先删除旧角色卡（经当次确认后连带删除其绑定的旧主世界书、保留聊天记录），再全新写入；默认关闭，勾选才启用">' + svgIcon('trash', 16) + ' 写入前删除同名角色</button>' +
     '<button class="mm-item" id="sendContentsBtn" aria-label="发送内容设置" title="调整这一轮发送给 AI 的内容（移动端聊天区右滑打开）">' + svgIcon('sliders', 16) + ' 发送内容设置</button>' +
@@ -18434,6 +18440,9 @@ function _cwShowChangelogModal() {
   const old = D.getElementById('cwChangelogModal');
   if (old && old.parentNode) old.parentNode.removeChild(old);
   const ENTRIES = [
+    { v: '3.1.38', date: '2026-12-13', items: [
+      '「更多 → 偏好」新增「展开时显示任务角标」开关（默认关闭）：开启后写卡器主面板展开、AI 生成或写入酒馆时，左下角悬浮球也会显示橙红运行角标，方便边看面板边切换窗口时保持任务状态可见；关闭则保持原有“仅面板收起 / 后台运行时显示”的行为，收起态角标不受影响。'
+    ]},
     { v: '3.1.37', date: '2026-12-13', items: [
       '「更多 → 偏好」新增「写入前删除同名角色」开关（默认关闭，勾选才启用）：开启后点顶栏「写入酒馆」，若酒馆已存在同名角色，会先弹窗列出将删除的角色与绑定主世界书，确认后删除旧角色卡（保留历史聊天记录）并连带删除其绑定的旧主世界书，随后全新写入，避免旧世界书条目残留；无同名角色时直接写入不打扰，取消确认则不删不写。'
     ]},
@@ -26547,6 +26556,25 @@ function buildPrompt(cardData, cardGenerated, messages, agentDirective) {
             try { localStorage.setItem('szxq_delete_same_name_before_save', _cwDeleteSameNameBeforeSave ? '1' : '0'); } catch (_dsnW) {}
             _syncDeleteSameNameBtn();
             showToast(_cwDeleteSameNameBeforeSave ? '✅ 已开启：写入前将先确认并删除同名旧角色（保留聊天记录）' : '已关闭：写入时不删除同名旧角色', 'info', 3400);
+          });
+        }
+        // ★v3.1.38 「展开时显示任务角标」开关（持久化 szxq_float_badge_when_open，默认关=opt-in）
+        const _floatBadgeWhenOpenBtn = doc.getElementById('floatBadgeWhenOpenBtn');
+        const _syncFloatBadgeWhenOpenBtn = function() {
+          if (!_floatBadgeWhenOpenBtn) return;
+          _floatBadgeWhenOpenBtn.classList.toggle('is-active', !!_cwFloatBadgeWhenOpen);
+          _floatBadgeWhenOpenBtn.setAttribute('aria-pressed', _cwFloatBadgeWhenOpen ? 'true' : 'false');
+          _floatBadgeWhenOpenBtn.title = _cwFloatBadgeWhenOpen
+            ? '展开时显示任务角标：开（主面板展开时悬浮球也显示运行角标）'
+            : '展开时显示任务角标：关（默认；仅面板收起 / 后台运行时显示）';
+        };
+        _syncFloatBadgeWhenOpenBtn();
+        if (_floatBadgeWhenOpenBtn) {
+          _floatBadgeWhenOpenBtn.addEventListener('click', function() {
+            _cwFloatBadgeWhenOpen = !_cwFloatBadgeWhenOpen;
+            try { localStorage.setItem('szxq_float_badge_when_open', _cwFloatBadgeWhenOpen ? '1' : '0'); } catch (_fbwoW) {}
+            _syncFloatBadgeWhenOpenBtn();
+            showToast(_cwFloatBadgeWhenOpen ? '✅ 已开启：主面板展开时悬浮球也显示任务角标' : '已关闭：仅面板收起时显示任务角标', 'info', 3200);
           });
         }
         // 拖拽：拖到输入区/聊天区都能接收
@@ -45338,7 +45366,7 @@ async function clearSnapshotsAfter(msgIndex) {
       function _cwUpdateFloatBadge() {
         try {
           const m = (typeof _cwModalEl === 'function') ? _cwModalEl() : null;
-          // 面板不存在（从未打开/已销毁）或处于收起态才显示角标；打开时界面内已有状态，不重复打扰
+          // 默认仅面板不存在（从未打开/已销毁）或收起态显示角标；★v3.1.38 偏好开关开启后，面板展开也显示
           const _hidden = !m || m.__cwHidden || m.__cwDetached;
           let busy = false;
           let kind = '';
@@ -45371,10 +45399,12 @@ async function clearSnapshotsAfter(msgIndex) {
               } catch (_b3) {}
             }
           }
-          const show = !!(busy && _hidden);
+          // ★v3.1.38 展开态角标开关：默认仅收起态显示；开启后面板展开且任务运行中也显示
+          const _badgeWhenOpen = (typeof _cwFloatBadgeWhenOpen !== 'undefined') ? !!_cwFloatBadgeWhenOpen : false;
+          const show = !!(busy && (_hidden || _badgeWhenOpen));
           wrap.classList.toggle('szxq-fi-busy', show);
           if (show) {
-            wrap.title = '我的写卡器 · ' + kind + '（面板已收起，任务仍在后台运行）· 单击打开 / 长按快捷菜单 / 拖拽移动';
+            wrap.title = '我的写卡器 · ' + kind + (_hidden ? '（面板已收起，任务仍在后台运行）' : '（面板展开中，任务运行中）') + ' · 单击打开 / 长按快捷菜单 / 拖拽移动';
           } else {
             wrap.title = '我的写卡器 · 单击打开/关闭 / 长按快捷菜单 / 拖拽移动 / 拖到屏幕边缘可收起 / 滚轮缩放';
           }
