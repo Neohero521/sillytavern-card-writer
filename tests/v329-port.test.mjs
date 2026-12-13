@@ -560,9 +560,9 @@ assert.match(v329, /setCurrentMessages\(_cardMsgs\)/, '导入消息应经统一�
 assert.match(v329, /rerenderChatMessages\(\)/, '导入后应重渲染消息');
 assert.match(v329, /saveToStorage\(\)/, '导入后应持久化');
 // ⑦ 版本号三处同步
-assert.equal(v329.match(/const CW_EXT_VERSION = '([^']+)'/)[1], '3.1.36');
-assert.equal(index.match(/const VERSION = '([^']+)'/)[1], '3.1.36');
-assert.equal(manifest.version, '3.1.36');
+assert.equal(v329.match(/const CW_EXT_VERSION = '([^']+)'/)[1], '3.1.37');
+assert.equal(index.match(/const VERSION = '([^']+)'/)[1], '3.1.37');
+assert.equal(manifest.version, '3.1.37');
 
 // ===== 3.1.34：左上角模型徽章 / 世界书条目窄窗防挤压 / 条目吸顶与折叠滚动校正 =====
 assert.match(v329, /id="cwModelBadge"/, '顶栏应有当前模型徽章容器');
@@ -611,6 +611,23 @@ assert.match(v329, /function _cwOpenCharacterInTavern\(/, '应有酒馆打开角
 assert.match(v329, /_tavernFn\('selectCharacterById'\)/, '应经 _tavernFn 间接取酒馆切换 API');
 assert.match(v329, /if \(_cwImportOpenChar\)\s*\{[\s\S]{0,500}_cwOpenCharacterInTavern\(cardData\.name\)[\s\S]{0,700}closeModal\(true\)/, '写入成功且开关开启时应先打开角色再关闭界面');
 assert.match(v329, /v: '3\.1\.36'/, '应用内更新日志应有 3.1.36 条目');
+
+// ===== 3.1.37：更多→偏好「写入前删除同名角色」开关（默认关，opt-in；连带主世界书、保留聊天、当次确认）=====
+assert.match(v329, /id="deleteSameNameBtn"/, '更多→偏好应有写入前删除同名角色开关');
+assert.match(v329, /szxq_delete_same_name_before_save/, '开关应有持久化键');
+assert.match(v329, /let _cwDeleteSameNameBeforeSave = false/, '开关默认必须关闭（opt-in）');
+assert.match(v329, /_cwDeleteSameNameBeforeSave = localStorage\.getItem\('szxq_delete_same_name_before_save'\) === '1'/, '开关应从 localStorage 读取，缺省为关');
+assert.match(v329, /getElementById\('deleteSameNameBtn'\)/, '开关应在偏好面板绑定');
+assert.match(v329, /async function _cwDeleteSameNameCharacter\(/, '应有写入前删除同名角色函数');
+assert.match(v329, /\/api\/characters\/delete/, '应走酒馆角色删除 REST 端点');
+assert.match(v329, /delete_chats:\s*false/, '删除角色时必须保留聊天记录（delete_chats=false）');
+assert.match(v329, /\/api\/worldinfo\/delete/, '应连带删除绑定主世界书 REST 端点');
+assert.match(v329, /data\.extensions\.world/, '应读取角色绑定的主世界书字段');
+assert.match(v329, /confirmFn\([\s\S]{0,600}删除同名旧角色并重新写入/, '删除前必须经传入的确认函数当次确认并说明后果');
+assert.match(v329, /_cwDeleteSameNameCharacter\(cardData\.name,\s*uiConfirm\)/, 'saveCharacter 必须把内层 uiConfirm 传入删除函数');
+assert.match(v329, /if \(_cwDsnRes && _cwDsnRes\.cancelled\)/, '用户取消确认时应中止写入');
+assert.match(v329, /if \(_cwDeleteSameNameBeforeSave\)\s*\{[\s\S]{0,700}_cwDeleteSameNameCharacter\(cardData\.name,\s*uiConfirm\)/, 'saveCharacter 步骤1前应调用删除函数并传入确认器');
+assert.match(v329, /v: '3\.1\.37'/, '应用内更新日志应有 3.1.37 条目');
 
 // ===== 3.1.27：备用开场白误报截断修复 + 续写上游故障快速失败 + 断点续写协议感知 =====
 // ① 检测器：自闭合占位标签 / 围栏内标签示例不得误报；真未闭合标签与断在宏中间仍要检出

@@ -1615,7 +1615,7 @@
   //      全部内容当思考——消息[4] 实测思考 82→670 字全部进折叠，正文干净，假操作块消失。
   const CARDER_VERSION = 'v329.59';
   // ★v3.1.25：扩展自身版本号（index.js 注入 window.__cwBuildTag；兜底常量与 index.js/manifest/package 同步）
-  const CW_EXT_VERSION = '3.1.36';
+  const CW_EXT_VERSION = '3.1.37';
   function _cwExtVersion() {
     try {
       if (typeof window !== 'undefined' && window.__cwBuildTag) return String(window.__cwBuildTag);
@@ -6711,6 +6711,11 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
   try {
     _cwImportOpenChar = localStorage.getItem('szxq_import_open_char') === '1';
   } catch (_cwIocPrefErr) {}
+  // ★v3.1.37 写入酒馆前先删除同名旧角色（默认关=opt-in；当次确认后删角色 + 连带删绑定主世界书、保留聊天记录）
+  let _cwDeleteSameNameBeforeSave = false;
+  try {
+    _cwDeleteSameNameBeforeSave = localStorage.getItem('szxq_delete_same_name_before_save') === '1';
+  } catch (_cwDsnPrefErr) {}
 
   // ★v3.1.25 生成总超时（秒）：旧固定 300s 会误杀 300~400s 的长生成；默认放宽到 600s，用户可在生成设置里调
   function _cwGenTimeoutSec() {
@@ -7333,6 +7338,7 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
     '<button class="mm-item" id="defaultExpandBodyBtn" aria-label="默认展开正文" aria-pressed="false" title="开启后 AI 回复的正文分区默认全部展开；关闭则回答结束后正文折叠，点击「展开」查看">' + svgIcon('eye', 16) + ' 默认展开正文</button>' +
     '<button class="mm-item" id="showReasoningBtn" aria-label="显示思考内容" aria-pressed="true" title="开启后显示 AI 的思考过程行（模型返回了思考内容时）；关闭则完全隐藏思考行">' + svgIcon('sparkle', 16) + ' 显示思考内容</button>' +
     '<button class="mm-item" id="importOpenCharBtn" aria-label="写入后打开角色" aria-pressed="false" title="开启后，点「写入酒馆」成功会自动关闭写卡器界面，并在酒馆中打开该角色聊天；默认关闭，勾选才启用">' + svgIcon('users', 16) + ' 写入后打开角色</button>' +
+    '<button class="mm-item" id="deleteSameNameBtn" aria-label="写入前删除同名角色" aria-pressed="false" title="开启后，点「写入酒馆」时若已存在同名角色，会先删除旧角色卡（经当次确认后连带删除其绑定的旧主世界书、保留聊天记录），再全新写入；默认关闭，勾选才启用">' + svgIcon('trash', 16) + ' 写入前删除同名角色</button>' +
     '<button class="mm-item" id="sendContentsBtn" aria-label="发送内容设置" title="调整这一轮发送给 AI 的内容（移动端聊天区右滑打开）">' + svgIcon('sliders', 16) + ' 发送内容设置</button>' +
     '<button class="mm-item" id="themeToggleBtn" aria-label="切换明暗主题" title="切换明暗主题">' + svgIcon('moon', 16) + ' 切换主题</button>' +
     '<div class="mm-sep"></div>' +
@@ -18428,6 +18434,9 @@ function _cwShowChangelogModal() {
   const old = D.getElementById('cwChangelogModal');
   if (old && old.parentNode) old.parentNode.removeChild(old);
   const ENTRIES = [
+    { v: '3.1.37', date: '2026-12-13', items: [
+      '「更多 → 偏好」新增「写入前删除同名角色」开关（默认关闭，勾选才启用）：开启后点顶栏「写入酒馆」，若酒馆已存在同名角色，会先弹窗列出将删除的角色与绑定主世界书，确认后删除旧角色卡（保留历史聊天记录）并连带删除其绑定的旧主世界书，随后全新写入，避免旧世界书条目残留；无同名角色时直接写入不打扰，取消确认则不删不写。'
+    ]},
     { v: '3.1.36', date: '2026-12-13', items: [
       '「更多 → 偏好」新增「写入后打开角色」开关（默认关闭，勾选才启用）：开启后点顶栏「写入酒馆」成功，会自动关闭写卡器界面，并在酒馆中切换打开该角色聊天；关闭时保持原有写入后停留在写卡器的行为。开关状态持久化，刷新后保留。'
     ]},
@@ -23106,6 +23115,100 @@ function buildPrompt(cardData, cardGenerated, messages, agentDirective) {
     return idx;
   }
 
+  // ★v3.1.37 偏好开关「写入前删除同名角色」：写入酒馆步骤1之前调用。
+  // 设计（用户确认）：① 仅当酒馆已存在同名角色时才动作，无同名直接返回不打扰；
+  //   ② 有同名先 uiConfirm 当次确认，列出将删角色与连带主世界书，明确聊天记录保留（delete_chats=false）；
+  //   ③ 角色删除走酒馆 REST /api/characters/delete（不依赖酒馆助手扩展，body 精确控制 delete_chats）；
+  //   ④ 连带删除旧角色 data.extensions.world / data.character_book.name 指向的主世界书（REST /api/worldinfo/delete），
+  //      使步骤5 世界书全新创建，避免旧条目 upsert 残留；世界书删除失败仅告警，不阻断角色删除与后续写入；
+  //   ⑤ 删除后刷新角色列表，确保步骤1 _tavernCreateOrGet 走新建分支。用户取消返回 { cancelled:true }，由调用方中止写入。
+  async function _cwDeleteSameNameCharacter(name, confirmFn) {
+    const validated = _tavernValidateName(name);
+    const st = _tavern();
+    if (!st || !Array.isArray(st.characters)) return { deleted: 0, worldbooks: [], warnings: [] };
+    // 收集所有同名角色（ST 允许同名不同 avatar，逐个删除）
+    const targets = [];
+    for (let i = 0; i < st.characters.length; i++) {
+      const c = st.characters[i];
+      if (c && c.name === validated && c.avatar) targets.push(c);
+    }
+    if (targets.length === 0) return { deleted: 0, worldbooks: [], warnings: [] };
+    // 收集旧角色绑定的主世界书（去重保序；兼容 v3 data.extensions.world 与酒馆助手事件对象 data.character_book.name）
+    const wbNames = [];
+    const wbSeen = {};
+    for (let i = 0; i < targets.length; i++) {
+      const c = targets[i];
+      let w = '';
+      try {
+        w = (c.data && c.data.extensions && c.data.extensions.world) ||
+            (c.data && c.data.character_book && c.data.character_book.name) || '';
+      } catch (_wErr) { w = ''; }
+      w = String(w || '').trim();
+      if (w && !wbSeen[w]) { wbSeen[w] = 1; wbNames.push(w); }
+    }
+    // 当次确认（删除不可逆；开关默认关已构成一层授权，这里对“确实存在同名卡”再做一次显式确认）
+    const _targetList = targets.slice(0, 3).map(function(c) {
+      return '• ' + c.name + '（' + c.avatar + '）';
+    }).join('\n') + (targets.length > 3 ? '\n…等共 ' + targets.length + ' 个同名角色' : '');
+    const _wbLine = wbNames.length
+      ? '\n• 连带删除绑定主世界书：' + wbNames.join('、') + '（写入时全新重建）'
+      : '\n• 该角色未绑定主世界书，仅删除角色卡';
+    if (typeof confirmFn !== 'function') throw new Error('删除确认函数不可用');
+    const _ok = await confirmFn(
+      '检测到酒馆已存在同名角色「' + validated + '」（' + targets.length + ' 个）。\n' +
+      '开启「写入前删除同名角色」后，将先删除：\n' + _targetList + _wbLine +
+      '\n• 聊天记录保留（不删除聊天文件，重建后仍可打开旧对话）\n删除后不可恢复，确认删除并继续写入吗？',
+      { title: '删除同名旧角色并重新写入', okText: '删除并写入', danger: true }
+    );
+    if (!_ok) return { cancelled: true };
+    // REST 公共头（CSRF）与父窗口 origin（srcdoc iframe 相对路径会解析失败，照 _tavernPersistPrimaryWorld 模式拼绝对地址）
+    const getHeaders = _tavernFn('getRequestHeaders');
+    const headers = getHeaders ? getHeaders() : { 'Content-Type': 'application/json' };
+    let origin = '';
+    try {
+      const _pl = (window.parent && window.parent.location) ? window.parent.location : null;
+      if (_pl && _pl.origin && /^https?:/.test(_pl.origin)) origin = _pl.origin;
+    } catch (_oErr) { origin = ''; }
+    const warnings = [];
+    let deleted = 0;
+    // 1) 删除同名角色卡；delete_chats=false 保留历史聊天文件
+    for (let i = 0; i < targets.length; i++) {
+      const c = targets[i];
+      const resp = await fetch(origin + '/api/characters/delete', {
+        method: 'POST',
+        headers: headers,
+        body: JSON.stringify({ avatar_url: c.avatar, delete_chats: false })
+      });
+      if (!resp.ok) {
+        let txt = '';
+        try { txt = await resp.text(); } catch (_tErr) {}
+        throw new Error('删除旧角色「' + c.name + '」失败 (HTTP ' + resp.status + '): ' + (txt || resp.statusText));
+      }
+      deleted++;
+    }
+    // 2) 连带删除绑定主世界书（失败仅告警：步骤5 会重建/覆盖，不阻断主流程）
+    for (let i = 0; i < wbNames.length; i++) {
+      const wn = wbNames[i];
+      try {
+        const wresp = await fetch(origin + '/api/worldinfo/delete', {
+          method: 'POST',
+          headers: headers,
+          body: JSON.stringify({ name: wn })
+        });
+        if (!wresp.ok) {
+          let txt = '';
+          try { txt = await wresp.text(); } catch (_tErr) {}
+          warnings.push('旧主世界书「' + wn + '」删除失败 (HTTP ' + wresp.status + ')，写入时将尝试覆盖：' + (txt || wresp.statusText));
+        }
+      } catch (we) {
+        warnings.push('旧主世界书「' + wn + '」删除异常：' + (we && we.message ? we.message : String(we)));
+      }
+    }
+    // 3) 刷新角色列表，确保步骤1 _tavernCreateOrGet 的 getCharacterNames 不再命中旧名而走新建
+    try { await _refreshCharacterList(); } catch (_rErr) {}
+    return { deleted: deleted, worldbooks: wbNames, warnings: warnings };
+  }
+
   // ===== 生成完整角色卡 =====
   /* 预览/导出同款 MVU 条目内容规范化（所见即所得：预览显示 = 导出内容）。
    * 仅规范化 MVU 条目（InitVar/变量当前状态/更新规则/输出格式/格式强调），其余条目原样返回。
@@ -26425,6 +26528,25 @@ function buildPrompt(cardData, cardGenerated, messages, agentDirective) {
             try { localStorage.setItem('szxq_import_open_char', _cwImportOpenChar ? '1' : '0'); } catch (_iocW) {}
             _syncImportOpenCharBtn();
             showToast(_cwImportOpenChar ? '✅ 已开启：写入酒馆成功后自动关闭并打开角色' : '已关闭：写入后保持写卡器界面', 'info', 3200);
+          });
+        }
+        // ★v3.1.37 「写入前删除同名角色」开关（持久化 szxq_delete_same_name_before_save，默认关=opt-in）
+        const _deleteSameNameBtn = doc.getElementById('deleteSameNameBtn');
+        const _syncDeleteSameNameBtn = function() {
+          if (!_deleteSameNameBtn) return;
+          _deleteSameNameBtn.classList.toggle('is-active', !!_cwDeleteSameNameBeforeSave);
+          _deleteSameNameBtn.setAttribute('aria-pressed', _cwDeleteSameNameBeforeSave ? 'true' : 'false');
+          _deleteSameNameBtn.title = _cwDeleteSameNameBeforeSave
+            ? '写入前删除同名角色：开（点写入酒馆时先确认删除同名旧角色及其绑定主世界书，保留聊天记录，再全新写入）'
+            : '写入前删除同名角色：关（默认；写入时复用/覆盖同名角色，不删除旧卡）';
+        };
+        _syncDeleteSameNameBtn();
+        if (_deleteSameNameBtn) {
+          _deleteSameNameBtn.addEventListener('click', function() {
+            _cwDeleteSameNameBeforeSave = !_cwDeleteSameNameBeforeSave;
+            try { localStorage.setItem('szxq_delete_same_name_before_save', _cwDeleteSameNameBeforeSave ? '1' : '0'); } catch (_dsnW) {}
+            _syncDeleteSameNameBtn();
+            showToast(_cwDeleteSameNameBeforeSave ? '✅ 已开启：写入前将先确认并删除同名旧角色（保留聊天记录）' : '已关闭：写入时不删除同名旧角色', 'info', 3400);
           });
         }
         // 拖拽：拖到输入区/聊天区都能接收
@@ -43539,6 +43661,25 @@ async function clearSnapshotsAfter(msgIndex) {
         let _step = '导出数据构建（buildExportCard）';
         const _saveWarnings = [];
         try {
+          // ★v3.1.37 偏好开关：写入前删除同名旧角色（默认关 opt-in；函数内当次确认，用户取消则中止写入）
+          if (_cwDeleteSameNameBeforeSave) {
+            _step = '步骤0 删除同名旧角色';
+            const _cwDsnRes = await _cwDeleteSameNameCharacter(cardData.name, uiConfirm);
+            if (_cwDsnRes && _cwDsnRes.cancelled) {
+              showToast('已取消：未删除旧角色，也未写入', 'info', 2600);
+              return;
+            }
+            if (_cwDsnRes && _cwDsnRes.warnings && _cwDsnRes.warnings.length) {
+              _saveWarnings.push.apply(_saveWarnings, _cwDsnRes.warnings);
+            }
+            if (_cwDsnRes && _cwDsnRes.deleted > 0) {
+              try {
+                showToast('已删除旧同名角色 ' + _cwDsnRes.deleted + ' 个' +
+                  ((_cwDsnRes.worldbooks && _cwDsnRes.worldbooks.length) ? '、旧主世界书 ' + _cwDsnRes.worldbooks.length + ' 个' : '') +
+                  '，开始全新写入…', 'info', 2800);
+              } catch (_dsnToastErr) {}
+            }
+          }
           // ★v186.1 精确步骤追踪：报错时直接显示卡在哪一步（替代旧"API步骤/构建步骤"二分法的盲猜定位）
           // 复用 buildExportCard 完成MVU条目检测/填充、StatusPlaceHolderImpl注入、CRLF规范化等逻辑
           const exportCard = buildExportCard(cardData);
