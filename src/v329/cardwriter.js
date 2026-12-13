@@ -1615,7 +1615,7 @@
   //      全部内容当思考——消息[4] 实测思考 82→670 字全部进折叠，正文干净，假操作块消失。
   const CARDER_VERSION = 'v329.59';
   // ★v3.1.25：扩展自身版本号（index.js 注入 window.__cwBuildTag；兜底常量与 index.js/manifest/package 同步）
-  const CW_EXT_VERSION = '3.1.33';
+  const CW_EXT_VERSION = '3.1.34';
   function _cwExtVersion() {
     try {
       if (typeof window !== 'undefined' && window.__cwBuildTag) return String(window.__cwBuildTag);
@@ -3421,6 +3421,37 @@ svg.ic{display:inline-block;vertical-align:-.18em;flex-shrink:0;transition:color
 .topbar--main > #closeBtn,*.topbar #closeBtn{display:none !important}
 /* ★用户要求（权限模式/写卡风格没变大）：顶栏内次要选择器与按钮同规格——38px 高、13px 字、胶囊 */
 .topbar .perm-select,.topbar .persona-select{height:38px;padding:0 13px;font-size:13px;gap:6px}
+/* ★3.1.34 左上角「当前酒馆模型」徽章（PC 优先；写卡器跟随酒馆当前模型，可手动刷新同步） */
+.cw-model-badge{position:relative;display:inline-flex;align-items:center;gap:7px;height:30px;padding:0 5px 0 10px;margin-left:6px;border-radius:999px;border:1px solid var(--accent-border);background:linear-gradient(135deg,var(--accent-soft),rgba(65,118,230,.10));color:var(--accent-deep);font-size:.78em;font-weight:600;cursor:pointer;user-select:none;white-space:nowrap;max-width:300px;flex-shrink:0;transition:border-color .18s ease,box-shadow .18s ease,background .18s ease}
+.cw-model-badge:hover{border-color:var(--accent-border-strong);box-shadow:0 2px 8px rgba(65,118,230,.14)}
+.cw-model-badge:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.cw-model-badge .cw-mb-ic{width:14px;height:14px;flex-shrink:0;color:var(--accent)}
+.cw-model-badge .cw-mb-dot{width:7px;height:7px;border-radius:50%;flex-shrink:0;background:var(--sage-text,#22c55e);box-shadow:0 0 0 2px color-mix(in srgb,var(--sage-text,#22c55e) 22%,transparent)}
+.cw-model-badge .cw-mb-dot.is-off{background:var(--muted,#979da6);box-shadow:none}
+.cw-model-badge .cw-mb-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:168px;letter-spacing:.1px}
+.cw-model-badge .cw-mb-src{font-size:.82em;font-weight:700;padding:1px 7px;border-radius:999px;background:color-mix(in srgb,var(--accent) 13%,transparent);color:var(--accent-deep);flex-shrink:0;line-height:1.5}
+.cw-model-badge .cw-mb-refresh{display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;border:none;border-radius:50%;background:transparent;color:var(--accent-deep);cursor:pointer;flex-shrink:0;opacity:.72;transition:opacity .15s,background .15s}
+.cw-model-badge .cw-mb-refresh:hover{opacity:1;background:color-mix(in srgb,var(--accent) 15%,transparent)}
+.cw-model-badge .cw-mb-refresh.spinning svg{animation:cwMbSpin .7s linear infinite}
+@keyframes cwMbSpin{to{transform:rotate(360deg)}}
+.cw-model-badge .cw-mb-caret{width:10px;height:10px;flex-shrink:0;opacity:.6;transition:transform .2s ease}
+.cw-model-badge.is-open .cw-mb-caret{transform:rotate(180deg)}
+.cw-mb-pop{position:absolute;top:calc(100% + 9px);left:0;z-index:1200;width:312px;max-width:86vw;padding:12px 13px;border-radius:12px;border:1px solid var(--line);background:var(--surface);box-shadow:0 14px 38px rgba(27,27,28,.20);display:none;text-align:left;white-space:normal;cursor:default}
+.cw-model-badge.is-open .cw-mb-pop{display:block;animation:cwMbPop .16s ease-out}
+@keyframes cwMbPop{from{opacity:0;transform:translateY(-5px)}to{opacity:1;transform:translateY(0)}}
+.cw-mb-pop::before{content:'';position:absolute;top:-6px;left:22px;width:11px;height:11px;background:var(--surface);border-left:1px solid var(--line);border-top:1px solid var(--line);transform:rotate(45deg)}
+.cw-mb-pop-title{display:flex;align-items:center;gap:7px;font-size:.82em;font-weight:700;color:var(--ink);margin-bottom:8px}
+.cw-mb-pop-title .cw-mb-dot{width:8px;height:8px}
+.cw-mb-row{display:flex;align-items:flex-start;gap:8px;font-size:.76em;line-height:1.55;margin:5px 0;color:var(--ink-soft)}
+.cw-mb-row .cw-mb-k{flex:0 0 46px;color:var(--muted);font-weight:600}
+.cw-mb-row .cw-mb-v{flex:1;min-width:0;word-break:break-all;color:var(--ink);font-weight:600}
+.cw-mb-pop-actions{display:flex;gap:8px;margin-top:10px}
+.cw-mb-pop-btn{flex:1;display:inline-flex;align-items:center;justify-content:center;gap:6px;height:30px;padding:0 10px;border-radius:8px;border:1px solid var(--line);background:var(--surface-soft);color:var(--ink);font-size:.76em;font-weight:700;cursor:pointer;transition:all .15s ease}
+.cw-mb-pop-btn:hover{border-color:var(--accent-border-strong);color:var(--accent-deep);background:var(--accent-soft)}
+.cw-mb-pop-btn.primary{background:linear-gradient(135deg,var(--accent),var(--accent-deep));color:#fff;border-color:transparent}
+.cw-mb-pop-btn.primary:hover{filter:brightness(1.06);color:#fff}
+.cw-mb-pop-note{margin-top:9px;font-size:.7em;line-height:1.6;color:var(--muted)}
+@media (max-width:900px){.cw-model-badge{max-width:158px;height:28px;gap:5px;padding-left:8px}.cw-model-badge .cw-mb-name{max-width:74px}.cw-model-badge .cw-mb-src{display:none}.cw-mb-pop{left:auto;right:0;width:282px}}
 .icon-btn.danger:hover:not(:disabled){background:linear-gradient(135deg,var(--surface),var(--terra-soft));color:var(--terra-text);border-color:var(--terra-border);box-shadow:0 3px 10px rgba(220,38,38,.1)}
 /* 通用按钮焦点环（无障碍）*/
 .quick-btn:focus-visible,.qa-mini:focus-visible,.ctx-mod:focus-visible,.icon-btn:focus-visible,.tab-btn:focus-visible,.pv-mini-btn:focus-visible,.btn-send:focus-visible,.btn:focus-visible{outline:none;box-shadow:0 0 0 3px var(--accent-soft-strong),0 0 0 1px var(--accent)}
@@ -3709,14 +3740,26 @@ svg.ic{display:inline-block;vertical-align:-.18em;flex-shrink:0;transition:color
 .pv-section .pv-entry{background:var(--surface-soft);padding:0;border-radius:var(--radius-sm);margin-bottom:8px;border-left:3px solid var(--accent-soft);transition:all .18s ease}
 .pv-section .pv-entry:last-child{margin-bottom:0}
 .pv-section .pv-entry:hover{background:var(--surface);border-left-color:var(--accent);box-shadow:0 2px 8px rgba(27,27,28,.05)}
-.pv-section .pv-entry summary{cursor:pointer;font-size:.84em;color:var(--accent-deep);font-weight:600;padding:10px 12px;list-style:none;display:flex;align-items:center;justify-content:space-between;gap:6px;transition:color .18s ease,background .18s ease;border-radius:0 var(--radius-sm) var(--radius-sm) 0}
+.pv-section .pv-entry summary{cursor:pointer;font-size:.84em;color:var(--accent-deep);font-weight:600;padding:10px 12px;list-style:none;display:flex;align-items:center;justify-content:space-between;gap:6px;row-gap:5px;flex-wrap:wrap;transition:color .18s ease,background .18s ease,box-shadow .18s ease;border-radius:0 var(--radius-sm) var(--radius-sm) 0}
+/* ★3.1.34 世界书条目头独立吸顶：展开长条目滚动时 summary 停在分区总标题下方，随时可收起；
+   top 偏移由 #previewBody 上的 --pv-entry-sticky-top（JS 按吸顶条高度实时计算）注入 */
+.pv-section .pv-entry > summary{position:sticky;top:var(--pv-entry-sticky-top,0px);z-index:7;background:var(--surface-soft);box-shadow:0 1px 0 var(--line-soft)}
+.pv-section .pv-entry[open] > summary{background:var(--surface);box-shadow:0 2px 10px rgba(27,27,28,.07),0 1px 0 var(--line-soft)}
+.pv-section .pv-entry > summary:hover{background:var(--surface)}
 .pv-section .pv-entry summary:hover{color:var(--accent)}
 .pv-section .pv-entry summary::-webkit-details-marker{display:none}
 .pv-section .pv-entry summary::before{content:'▸';color:var(--muted);font-size:.9em;transition:transform .25s cubic-bezier(.4,0,.2,1);flex-shrink:0}
 .pv-section .pv-entry[open] summary::before{transform:rotate(90deg);color:var(--accent)}
 /* —— 预览面板条目折叠头的悬浮删除按钮（不用点进去编辑弹窗再删）—— */
-.pv-entry-summary-main{flex:1;min-width:0;display:inline-flex;align-items:center;gap:6px;overflow:hidden;text-overflow:ellipsis}
-.pv-entry-summary-tags{flex-shrink:0;display:inline-flex;align-items:center;gap:6px}
+.pv-entry-summary-main{flex:1 1 140px;min-width:96px;display:inline-flex;align-items:center;gap:6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pv-entry-summary-tags{flex:0 1 auto;min-width:0;display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.pv-entry-summary-tags .sec-right{display:inline-flex;align-items:center;flex-wrap:wrap;justify-content:flex-end;gap:4px;min-width:0}
+/* ★3.1.34 PC 窗口收窄（三栏压缩 / 笔记本屏）时：标签组换到名称下方整行左对齐，名称始终保留可见宽度，不再被挤没 */
+@media (max-width:1400px){
+  .pv-section .pv-entry summary{row-gap:6px}
+  .pv-entry-summary-tags{flex:1 1 100%;justify-content:flex-start}
+  .pv-entry-summary-tags .sec-right{justify-content:flex-start}
+}
 .pv-entry-del{flex-shrink:0;display:none;align-items:center;justify-content:center;width:20px;height:20px;border:none;border-radius:4px;background:transparent;color:var(--muted);cursor:pointer;font-size:12px;line-height:1;padding:0;margin-left:2px}
 .pv-section .pv-entry summary:hover .pv-entry-del{display:inline-flex}
 .pv-entry-del:hover{background:var(--terra-soft);color:var(--terra-text)}
@@ -7205,6 +7248,26 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
     '<div class="topbar topbar--main">' +
     '<div class="topbar-left">' +
     '<h1>' + svgIcon('bolt', 18, 'topbar-ic') + ' 我的写卡器<span style="font-weight:700;font-size:.75em;color:var(--accent,#2a6fd1);margin-left:8px">' + CARDER_VERSION + '</span><span style="font-weight:400;font-size:.8em;color:var(--ink-soft)"> · Agent</span><span class="cw-ext-ver" title="写卡器扩展版本（更新后若不变，请强制刷新酒馆页面或清除扩展缓存）" style="font-weight:600;font-size:.72em;color:var(--muted);margin-left:6px;padding:1px 7px;border:1px solid var(--line);border-radius:999px;background:var(--surface-soft)">扩展 ' + _cwExtVersion() + '</span></h1>' +
+    // ★3.1.34 左上角当前酒馆模型徽章（点击展开详情 / 手动同步；模型实际由酒馆生成接口决定，写卡器不单独切换）
+    '<div class="cw-model-badge" id="cwModelBadge" role="button" tabindex="0" aria-haspopup="true" aria-expanded="false" title="当前酒馆模型（点击查看详情或手动同步）">' +
+      svgIcon('sparkle', 14, 'cw-mb-ic') +
+      '<span class="cw-mb-dot" id="cwMbDot"></span>' +
+      '<span class="cw-mb-name" id="cwMbName">读取中…</span>' +
+      '<span class="cw-mb-src" id="cwMbSrc"></span>' +
+      '<button type="button" class="cw-mb-refresh" id="cwMbRefresh" title="重新读取酒馆当前模型" aria-label="刷新模型">' + svgIcon('refresh', 12) + '</button>' +
+      svgIcon('chevronDown', 10, 'cw-mb-caret') +
+      '<div class="cw-mb-pop" id="cwMbPop" role="dialog" aria-label="当前模型详情">' +
+        '<div class="cw-mb-pop-title"><span class="cw-mb-dot" id="cwMbPopDot"></span><span id="cwMbPopTitle">当前酒馆模型</span></div>' +
+        '<div class="cw-mb-row"><span class="cw-mb-k">模型</span><span class="cw-mb-v" id="cwMbPopModel">—</span></div>' +
+        '<div class="cw-mb-row"><span class="cw-mb-k">来源</span><span class="cw-mb-v" id="cwMbPopSrc">—</span></div>' +
+        '<div class="cw-mb-row"><span class="cw-mb-k">接口</span><span class="cw-mb-v" id="cwMbPopApi">—</span></div>' +
+        '<div class="cw-mb-pop-actions">' +
+          '<button type="button" class="cw-mb-pop-btn primary" id="cwMbSync">' + svgIcon('refresh', 12) + ' 立即同步</button>' +
+          '<button type="button" class="cw-mb-pop-btn" id="cwMbCopy">' + svgIcon('clipboard', 12) + ' 复制模型名</button>' +
+        '</div>' +
+        '<div class="cw-mb-pop-note">写卡器通过酒馆生成接口调用模型，本身不单独切换模型；在酒馆切换模型后点「立即同步」，或重新打开写卡器即可刷新显示。</div>' +
+      '</div>' +
+    '</div>' +
     // ★v318.8 把「已保存」与「上下文占用」挪到顶部闪电标题旁
     '<div class="topbar-status">' +
     '<span class="save-state" id="saveState" aria-live="polite"></span>' +
@@ -9198,6 +9261,154 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
       return (isFinite(n) && n > 0) ? n : 0;
     } catch (_pmErr) { return 0; }
   }
+
+  // ============================================================================
+  // ★3.1.34 左上角「当前酒馆模型」徽章
+  //   写卡器生成经酒馆 generate 接口、_cwBuildGenParams 不写 model，模型实时跟随酒馆；
+  //   本模块只做「可见 + 手动刷新同步 + 复制」，不做独立模型覆盖（避免多源参数兼容风险）。
+  // ============================================================================
+  function _cwModelSourceLabel(src) {
+    const s = String(src || '').toLowerCase();
+    if (!s) return '酒馆默认';
+    const map = {
+      openai: 'OpenAI 兼容', openrouter: 'OpenRouter', claude: 'Claude', anthropic: 'Claude',
+      gemini: 'Gemini', google: 'Gemini', deepseek: 'DeepSeek', groq: 'Groq', mistral: 'Mistral',
+      xai: 'xAI', cohere: 'Cohere', azure_openai: 'Azure OpenAI', custom: '自定义兼容',
+      textgen: '文本生成(本地)', kobold: 'KoboldAI', koboldhorde: 'Kobold Horde', novel: 'NovelAI',
+      ooba: 'oobabooga', llama: 'Llama.cpp', ollama: 'Ollama', tabby: 'TabbyAPI', vllm: 'vLLM'
+    };
+    return map[s] || s;
+  }
+  function _cwReadCurrentModelInfo() {
+    const info = { model: '', source: '', sourceLabel: '未知', api: '', ok: false };
+    try {
+      const ctx = _cwGenCtx();
+      if (ctx) {
+        const cs = ctx.chatCompletionSettings || ctx.oai_settings || {};
+        let m = cs.model || ctx.model || '';
+        if (!m && typeof ctx.getChatCompletionModel === 'function') {
+          try { m = ctx.getChatCompletionModel() || ''; } catch (_gmErr) {}
+        }
+        info.model = String(m || '').trim();
+        info.source = String(ctx.mainApi || ctx.main_api || cs.chat_completion_source || cs.main_api || '').trim();
+        info.sourceLabel = _cwModelSourceLabel(info.source);
+        try {
+          const url = cs.custom_url || cs.api_url || cs.reverse_proxy || cs.proxy_url || '';
+          if (url) info.api = String(url).replace(/^(https?:\/\/[^/]+).*$/i, '$1');
+        } catch (_uErr) {}
+        info.ok = !!(info.model || info.source);
+      }
+    } catch (_miErr) {}
+    return info;
+  }
+  function _cwRenderModelBadge() {
+    try {
+      const D = _sendDoc();
+      if (!D || !D.getElementById) return;
+      const badge = D.getElementById('cwModelBadge');
+      if (!badge) return;
+      const info = _cwReadCurrentModelInfo();
+      const nameEl = D.getElementById('cwMbName');
+      const srcEl = D.getElementById('cwMbSrc');
+      const dotEl = D.getElementById('cwMbDot');
+      const popDot = D.getElementById('cwMbPopDot');
+      const popModel = D.getElementById('cwMbPopModel');
+      const popSrc = D.getElementById('cwMbPopSrc');
+      const popApi = D.getElementById('cwMbPopApi');
+      const popTitle = D.getElementById('cwMbPopTitle');
+      const label = info.model || (info.source ? info.sourceLabel : '未读取到模型');
+      if (nameEl) { nameEl.textContent = label; nameEl.title = info.model || info.sourceLabel || '当前酒馆模型'; }
+      if (srcEl) {
+        srcEl.textContent = (info.sourceLabel && info.sourceLabel !== '未知') ? info.sourceLabel : '';
+        srcEl.style.display = srcEl.textContent ? '' : 'none';
+      }
+      if (dotEl) dotEl.classList.toggle('is-off', !info.ok);
+      if (popDot) popDot.classList.toggle('is-off', !info.ok);
+      if (popTitle) popTitle.textContent = info.ok ? '当前酒馆模型' : '暂未读取到酒馆模型';
+      if (popModel) popModel.textContent = info.model || '—（请先在酒馆选择模型并连接）';
+      if (popSrc) popSrc.textContent = info.sourceLabel + (info.source ? '（' + info.source + '）' : '');
+      if (popApi) popApi.textContent = info.api || '—';
+      badge.title = info.model ? ('当前酒馆模型：' + info.model + '（点击查看详情 / 手动同步）') : '未读取到酒馆模型（点击重试）';
+    } catch (_rErr) {}
+  }
+  async function _cwSyncModelBadge() {
+    const D = _sendDoc();
+    const btn = D && D.getElementById ? D.getElementById('cwMbRefresh') : null;
+    const syncBtn = D && D.getElementById ? D.getElementById('cwMbSync') : null;
+    try {
+      if (btn) btn.classList.add('spinning');
+      if (syncBtn) syncBtn.disabled = true;
+      await new Promise(function (r) { setTimeout(r, 260); });
+      _cwRenderModelBadge();
+      const info = _cwReadCurrentModelInfo();
+      // ★3.1.34 修复：不得声明同名形参遮蔽外层 showToast（5494 行应用内提示条）；
+      //   旧写法调用处传入 true 时形参为非函数真值，if(showToast) 通过后调用即抛 TypeError。
+      if (typeof showToast === 'function') {
+        if (info.model) showToast('已同步当前模型：' + info.model, 'success', 2600);
+        else showToast('未读取到酒馆模型，请确认酒馆已选择模型并连接', 'warning', 3200);
+      }
+    } catch (_sErr) {
+      if (typeof showToast === 'function') showToast('模型同步失败：' + (_sErr && _sErr.message ? _sErr.message : '未知错误'), 'error');
+    } finally {
+      if (btn) btn.classList.remove('spinning');
+      if (syncBtn) syncBtn.disabled = false;
+    }
+  }
+  function _cwInitModelBadge() {
+    try {
+      const D = _sendDoc();
+      if (!D || !D.getElementById) return;
+      const badge = D.getElementById('cwModelBadge');
+      if (!badge || badge.__cwMbBound) return;
+      badge.__cwMbBound = true;
+      const setOpen = function (open) {
+        badge.classList.toggle('is-open', !!open);
+        badge.setAttribute('aria-expanded', open ? 'true' : 'false');
+      };
+      badge.addEventListener('click', function (e) {
+        if (e.target.closest('#cwMbRefresh') || e.target.closest('.cw-mb-pop')) return;
+        setOpen(!badge.classList.contains('is-open'));
+      });
+      badge.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setOpen(!badge.classList.contains('is-open')); }
+        else if (e.key === 'Escape') { setOpen(false); }
+      });
+      const refreshBtn = D.getElementById('cwMbRefresh');
+      if (refreshBtn) refreshBtn.addEventListener('click', function (e) { e.stopPropagation(); _cwSyncModelBadge(); });
+      const syncBtn = D.getElementById('cwMbSync');
+      if (syncBtn) syncBtn.addEventListener('click', function (e) { e.stopPropagation(); _cwSyncModelBadge(); });
+      const copyBtn = D.getElementById('cwMbCopy');
+      if (copyBtn) copyBtn.addEventListener('click', async function (e) {
+        e.stopPropagation();
+        const info = _cwReadCurrentModelInfo();
+        const text = info.model || '';
+        if (!text) { showToast('当前没有可复制的模型名', 'warning'); return; }
+        let ok = false;
+        try { if (navigator.clipboard && navigator.clipboard.writeText) { await navigator.clipboard.writeText(text); ok = true; } } catch (_cErr) {}
+        if (!ok) {
+          try {
+            const ta = D.createElement('textarea');
+            ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+            D.body.appendChild(ta); ta.select(); D.execCommand('copy'); ta.remove(); ok = true;
+          } catch (_c2Err) {}
+        }
+        showToast(ok ? ('已复制模型名：' + text) : '复制失败，请手动选择复制', ok ? 'success' : 'error', 2400);
+      });
+      D.addEventListener('click', function (e) {
+        if (badge.classList.contains('is-open') && !e.target.closest('#cwModelBadge')) setOpen(false);
+      }, true);
+      _cwRenderModelBadge();
+      if (!window.__cwModelBadgeTimer) {
+        window.__cwModelBadgeTimer = setInterval(function () {
+          try {
+            const dd = _sendDoc();
+            const b = dd && dd.getElementById ? dd.getElementById('cwModelBadge') : null;
+            if (b && !dd.hidden) _cwRenderModelBadge();
+          } catch (_tErr) {}
+        }, 4000);
+      }
+    } catch (_initErr) { try { logWarn('_cwInitModelBadge', _initErr); } catch (_) {} }
+  }
   function _cwOutputTokenPref() {
     const v = _cwLsRead(CW_OUTPUT_TOKENS_KEY, 'follow');
     // ★v320 'follow' = 与 329.59 完全一致（默认）：插件一个字都不改请求，max_tokens 就是酒馆预设。
@@ -9255,6 +9466,7 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
   // 生成参数唯一构造点：所有通道（callAI / callAIStream / 续写）共用，禁止再各自平铺一份
   function _cwBuildGenParams(opts) {
     opts = opts || {};
+    try { _cwRenderModelBadge(); } catch (_mbgErr) {}   // ★3.1.34 每次发起生成前刷新左上角模型显示
     const p = TAVERN_GENERATION_PARAMS || {};
     const gp = {
       temperature: typeof p.temperature === 'number' ? p.temperature : 1,
@@ -18165,6 +18377,11 @@ function _cwShowChangelogModal() {
   const old = D.getElementById('cwChangelogModal');
   if (old && old.parentNode) old.parentNode.removeChild(old);
   const ENTRIES = [
+    { v: '3.1.34', date: '2026-12-13', items: [
+      '左上角新增「当前酒馆模型」徽章（PC 优先设计）：实时显示酒馆当前模型名与来源（OpenAI 兼容 / Claude / Gemini / DeepSeek 等），状态点指示是否读取到模型；点击徽章展开详情（模型 / 来源 / 接口地址），支持「立即同步」手动重读酒馆配置、「复制模型名」。写卡器生成始终走酒馆生成接口、跟随酒馆当前模型，在酒馆切换模型后点「立即同步」或重新打开写卡器即可刷新显示。',
+      '修复 PC 窗口收窄（三栏压缩 / 笔记本屏）时右侧预览「世界书条目」名称被右侧标签挤没、看不见的问题：条目头改为弹性换行布局，名称保留最小可见宽度并以省略号收尾，标签组在窄屏自动换到名称下方整行排列，名称始终可见。',
+      '世界书条目头支持独立吸顶悬浮：展开较长条目向下滚动时，该条目标题停在分区总标题下方，无需滚回顶部即可收起；同时修复条目折叠 / 展开后预览滚动位置跳到下方条目的问题，折叠后视图稳定停留在当前条目（仅校正预览滚动容器，不使用会带偏三栏横排的 scrollIntoView）。'
+    ]},
     { v: '3.1.33', date: '2026-12-10', items: [
       '修复 PC 端「通用提示词 / 写作内容 / 发送数据 / 专项规范」四个分类标签横滚到尽头后，滚轮继续冒泡、连带纵向滚动到下方按钮栏造成误操作：标签条可横滚时滚轮一律转为横向滚动并在边界吞掉，到头停住不再带动整栏；仅当标签内容不溢出时才保留整栏纵向滚动。',
       '修复写卡器 Agent 收不到原生思考（酒馆主聊天、chatbox-lite 等工具均有思考内容）：在酒馆助手实时 reasoning 事件之外，新增订阅酒馆核心 stream_reasoning_done 完成事件作为静默生成兜底；思考字段提取参考 chatbox-lite 补全 reasoning_content / reasoning / thinking 及 Anthropic thinking、Gemini thought 结构；「导出诊断信息」新增核心事件、助手事件、generate 返回结构与可用 reasoning 事件名，便于定位中转站通道。',
@@ -24604,6 +24821,8 @@ function buildPrompt(cardData, cardGenerated, messages, agentDirective) {
         initMoreMenu();
         initQuickActionsToggle();
         initPreviewMore();
+        // ★3.1.34 左上角当前模型徽章（事件绑定 + 首次读取 + 轮询）
+        try { _cwInitModelBadge(); } catch (_mbInitErr) { try { logWarn('_cwInitModelBadge', _mbInitErr); } catch (_) {} }
         // ★v234 状态订阅（只注册一次）：生成中⇄空闲、Agent循环 的界面同步交给 store
         if (!_cwStoreBound) {
           _cwStoreBound = true;
@@ -25710,12 +25929,46 @@ function buildPrompt(cardData, cardGenerated, messages, agentDirective) {
         // 迭代1·M1+H2：`<details>` 展开态捕获监听——必须绑 doc（body 随 renderChatUI 重建，绑 body 会丢）
         if (!_pvToggleBound) {
           _pvToggleBound = true;
+          // ★3.1.34 点击条目 summary 前记录其相对 #previewBody 视口顶的位置，供 toggle 后校正滚动
+          doc.addEventListener('click', function(e) {
+            try {
+              const sm = e.target && e.target.closest ? e.target.closest('.pv-entry > summary') : null;
+              if (!sm) return;
+              const d = sm.closest('details.pv-entry[data-pv-comment]');
+              if (!d) return;
+              const body = d.closest('#previewBody');
+              if (!body) return;
+              const br = body.getBoundingClientRect();
+              d.__cwAnchor = { body: body, top: sm.getBoundingClientRect().top - br.top };
+            } catch (_aErr) {}
+          }, true);
           doc.addEventListener('toggle', function(e) {
             const d = e.target;
             if (!d || d.tagName !== 'DETAILS') return;
             const c = d.getAttribute('data-pv-comment');
             if (!c) return;
             if (d.open) _pvExpanded[c] = true; else delete _pvExpanded[c];
+            // ★3.1.34 折叠/展开后校正 #previewBody 滚动：原生 details 收起时内容高度骤减，
+            //   scrollTop 不校正会让视口跳到下方条目（用户反馈「收起后跑到下方」）。
+            //   只用 scrollTop 手动补偿，绝不用 scrollIntoView（.main 三栏横排会被横向滚偏）。
+            const anchor = d.__cwAnchor;
+            if (anchor && anchor.body) {
+              const body = anchor.body;
+              const correct = function() {
+                try {
+                  const sm = d.querySelector('summary');
+                  if (!sm || !body.isConnected) return;
+                  const br = body.getBoundingClientRect();
+                  const now = sm.getBoundingClientRect().top - br.top;
+                  const delta = now - anchor.top;
+                  if (Math.abs(delta) > 0.5) body.scrollTop += delta;
+                } catch (_scErr) {}
+                d.__cwAnchor = null;
+              };
+              requestAnimationFrame(correct);
+              // 折叠动画 / 高度 clamp 可能在首帧后才稳定，320ms 后再补一次
+              setTimeout(correct, 320);
+            }
           }, true);
         }
         // Esc：关闭最上层模态框
@@ -42126,7 +42379,7 @@ async function clearSnapshotsAfter(msgIndex) {
             const hlTag = _hlKind === 'new' ? '<span class="pv-tag hlnew">🆕Agent新增</span>' : (_hlKind === 'mod' ? '<span class="pv-tag hlmod">✏️Agent修改</span>' : '');
             eH += '<details class="pv-entry' + (_pvFilter.selected[label] ? ' selected' : '') + hlCls + '" data-pv-comment="' + escHtml(label) + '"' + (_pvExpanded[label] ? ' open' : '') + '><summary>' +
               checkBox +
-              '<span class="pv-entry-summary-main">' + escHtml(label) + '</span>' +
+              '<span class="pv-entry-summary-main" title="' + escHtml(label) + '">' + escHtml(label) + '</span>' +
               '<span class="pv-entry-summary-tags">' +
               '<span class="sec-right" style="margin-right:0">~' + eTok + 'T ' + constTag + posTag + depTag + grpTag + disabledTag + hlTag + (_isEmptyMvu ? '<span class="pv-tag off">导出自动生成</span>' : '') + '</span>' +
               '<button type="button" class="pv-entry-del" data-pv-entry-del data-entry-comment="' + escHtml(label) + '" title="删除该条目">🗑</button>' +
@@ -42371,9 +42624,11 @@ async function clearSnapshotsAfter(msgIndex) {
         try {
           const bar = body && body.querySelector('#pvStickyBar');
           if (!bar) return;
-          if (body.scrollTop <= 2) { bar.style.display = 'none'; bar.__cwSec = null; return; }
+          // ★3.1.34 条目 summary 吸顶偏移：顶部常驻条显示时让条目头停在其下方，隐藏时归零
+          const setEntryTop = function (px) { try { body.style.setProperty('--pv-entry-sticky-top', px + 'px'); } catch (_vErr) {} };
+          if (body.scrollTop <= 2) { bar.style.display = 'none'; bar.__cwSec = null; setEntryTop(0); return; }
           const secs = body.querySelectorAll('.pv-section');
-          if (!secs.length) { bar.style.display = 'none'; bar.__cwSec = null; return; }
+          if (!secs.length) { bar.style.display = 'none'; bar.__cwSec = null; setEntryTop(0); return; }
           const top = body.getBoundingClientRect().top;
           const barH = bar.offsetHeight || 30;
           let cur = null;
@@ -42381,7 +42636,7 @@ async function clearSnapshotsAfter(msgIndex) {
             const r = secs[i].getBoundingClientRect();
             if (r.top - top <= barH + 8) cur = secs[i]; else break;
           }
-          if (!cur) { bar.style.display = 'none'; bar.__cwSec = null; return; }
+          if (!cur) { bar.style.display = 'none'; bar.__cwSec = null; setEntryTop(0); return; }
           bar.__cwSec = cur;
           const t = cur.querySelector('h3 .sec-left') || cur.querySelector('h3');
           const name = t ? String(t.textContent || '').replace(/\u25be/g, '').trim() : '';
@@ -42390,6 +42645,7 @@ async function clearSnapshotsAfter(msgIndex) {
           const sw = bar.querySelector('.pv-sb-toggle');
           if (sw) sw.textContent = cur.classList.contains('collapsed') ? '展开' : '收起';
           bar.style.display = 'flex';
+          setEntryTop(barH);
         } catch (_sbErr) {}
       }
       function _pvMountStickyBar(body) {

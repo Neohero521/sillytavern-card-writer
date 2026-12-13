@@ -560,9 +560,25 @@ assert.match(v329, /setCurrentMessages\(_cardMsgs\)/, '导入消息应经统一�
 assert.match(v329, /rerenderChatMessages\(\)/, '导入后应重渲染消息');
 assert.match(v329, /saveToStorage\(\)/, '导入后应持久化');
 // ⑦ 版本号三处同步
-assert.equal(v329.match(/const CW_EXT_VERSION = '([^']+)'/)[1], '3.1.33');
-assert.equal(index.match(/const VERSION = '([^']+)'/)[1], '3.1.33');
-assert.equal(manifest.version, '3.1.33');
+assert.equal(v329.match(/const CW_EXT_VERSION = '([^']+)'/)[1], '3.1.34');
+assert.equal(index.match(/const VERSION = '([^']+)'/)[1], '3.1.34');
+assert.equal(manifest.version, '3.1.34');
+
+// ===== 3.1.34：左上角模型徽章 / 世界书条目窄窗防挤压 / 条目吸顶与折叠滚动校正 =====
+assert.match(v329, /id="cwModelBadge"/, '顶栏应有当前模型徽章容器');
+assert.match(v329, /function _cwInitModelBadge\(/, '应有模型徽章初始化函数');
+assert.match(v329, /function _cwReadCurrentModelInfo\(/, '应读取酒馆当前模型信息');
+assert.match(v329, /function _cwSyncModelBadge\(/, '应支持手动同步模型');
+assert.match(v329, /async function _cwSyncModelBadge\(\)\s*\{/, '同步函数不得声明同名形参遮蔽外层 showToast（3.1.34 真机回归）');
+assert.doesNotMatch(v329, /_cwSyncModelBadge\(true\)/, '同步调用不得传入 true 导致形参遮蔽 showToast');
+assert.match(v329, /chatCompletionSettings/, '模型读取应走 ctx.chatCompletionSettings');
+assert.match(v329, /pv-entry-summary-main\{flex:1 1 140px/, '世界书条目名应有最小宽度弹性布局');
+assert.match(v329, /@media \(max-width:1400px\)/, '应有 PC 窄窗响应式规则');
+assert.match(v329, /\.pv-section \.pv-entry > summary\{position:sticky/, '条目头应独立吸顶');
+assert.match(v329, /--pv-entry-sticky-top/, '吸顶偏移应由 JS 注入 CSS 变量');
+assert.match(v329, /__cwAnchor/, '折叠滚动校正应记录点击锚点');
+assert.match(v329, /body\.scrollTop \+= delta/, '折叠后应仅用 scrollTop 校正（禁用 scrollIntoView 防三栏横偏）');
+assert.match(v329, /v: '3\.1\.34'/, '应用内更新日志应有 3.1.34 条目');
 
 // ===== 3.1.27：备用开场白误报截断修复 + 续写上游故障快速失败 + 断点续写协议感知 =====
 // ① 检测器：自闭合占位标签 / 围栏内标签示例不得误报；真未闭合标签与断在宏中间仍要检出
