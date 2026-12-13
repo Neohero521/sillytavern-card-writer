@@ -1615,7 +1615,7 @@
   //      全部内容当思考——消息[4] 实测思考 82→670 字全部进折叠，正文干净，假操作块消失。
   const CARDER_VERSION = 'v329.59';
   // ★v3.1.25：扩展自身版本号（index.js 注入 window.__cwBuildTag；兜底常量与 index.js/manifest/package 同步）
-  const CW_EXT_VERSION = '3.1.34';
+  const CW_EXT_VERSION = '3.1.35';
   function _cwExtVersion() {
     try {
       if (typeof window !== 'undefined' && window.__cwBuildTag) return String(window.__cwBuildTag);
@@ -3451,6 +3451,13 @@ svg.ic{display:inline-block;vertical-align:-.18em;flex-shrink:0;transition:color
 .cw-mb-pop-btn.primary{background:linear-gradient(135deg,var(--accent),var(--accent-deep));color:#fff;border-color:transparent}
 .cw-mb-pop-btn.primary:hover{filter:brightness(1.06);color:#fff}
 .cw-mb-pop-note{margin-top:9px;font-size:.7em;line-height:1.6;color:var(--muted)}
+.cw-mb-switch-row{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:10px;padding-top:9px;border-top:1px solid var(--line-soft,var(--line))}
+.cw-mb-switch-label{font-size:.76em;font-weight:700;color:var(--ink-soft);cursor:pointer;user-select:none}
+.cw-mb-switch{position:relative;flex:0 0 auto;width:32px;height:18px;border-radius:999px;border:none;background:var(--surface-sink);cursor:pointer;transition:background .22s ease;padding:0}
+.cw-mb-switch.on{background:var(--sage,#22c55e)}
+.cw-mb-switch .cw-mb-knob{position:absolute;left:2px;top:2px;width:14px;height:14px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.35);transition:transform .28s cubic-bezier(.34,1.56,.64,1)}
+.cw-mb-switch.on .cw-mb-knob{transform:translateX(14px)}
+.cw-model-badge .cw-mb-dot.is-paused{background:var(--muted,#979da6);box-shadow:none}
 @media (max-width:900px){.cw-model-badge{max-width:158px;height:28px;gap:5px;padding-left:8px}.cw-model-badge .cw-mb-name{max-width:74px}.cw-model-badge .cw-mb-src{display:none}.cw-mb-pop{left:auto;right:0;width:282px}}
 .icon-btn.danger:hover:not(:disabled){background:linear-gradient(135deg,var(--surface),var(--terra-soft));color:var(--terra-text);border-color:var(--terra-border);box-shadow:0 3px 10px rgba(220,38,38,.1)}
 /* 通用按钮焦点环（无障碍）*/
@@ -7265,7 +7272,11 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
           '<button type="button" class="cw-mb-pop-btn primary" id="cwMbSync">' + svgIcon('refresh', 12) + ' 立即同步</button>' +
           '<button type="button" class="cw-mb-pop-btn" id="cwMbCopy">' + svgIcon('clipboard', 12) + ' 复制模型名</button>' +
         '</div>' +
-        '<div class="cw-mb-pop-note">写卡器通过酒馆生成接口调用模型，本身不单独切换模型；在酒馆切换模型后点「立即同步」，或重新打开写卡器即可刷新显示。</div>' +
+        '<div class="cw-mb-switch-row">' +
+          '<span class="cw-mb-switch-label" id="cwMbAutoLabel">自动刷新当前模型</span>' +
+          '<button type="button" class="cw-mb-switch" id="cwMbAuto" role="switch" aria-checked="true" aria-label="自动刷新当前模型"><span class="cw-mb-knob"></span></button>' +
+        '</div>' +
+        '<div class="cw-mb-pop-note">写卡器通过酒馆生成接口调用模型，本身不单独切换模型；在酒馆切换模型后点「立即同步」，或重新打开写卡器即可刷新显示。关闭「自动刷新」后仅在手动同步或重开写卡器时更新。</div>' +
       '</div>' +
     '</div>' +
     // ★v318.8 把「已保存」与「上下文占用」挪到顶部闪电标题旁
@@ -9121,8 +9132,18 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
   function normalizeRegexScripts(rxScripts) {
     if (!rxScripts || !Array.isArray(rxScripts)) return [];
     return rxScripts.map(function(script, idx) {
-      const findRegex = script.findRegex || script.find_regex || script.find || '';
-      const replaceString = script.replaceString || script.replace_string || script.replace || '';
+      let findRegex = script.findRegex || script.find_regex || script.find || '';
+      let replaceString = script.replaceString || script.replace_string || script.replace || '';
+      // ★3.1.35 自动剥壳：开关开启时去掉 AI 误加的首尾 ```markdown 围栏（幂等无损，仅剥成对围栏）；
+      //   typeof 守卫兼容测试把本函数抽出独立 eval（作用域内无外部 helper）的场景
+      if (typeof _cwRxAutoStripOn === 'function' && _cwRxAutoStripOn()) {
+        try {
+          if (typeof _cwStripRegexMarkdown === 'function') {
+            findRegex = _cwStripRegexMarkdown(findRegex);
+            replaceString = _cwStripRegexMarkdown(replaceString);
+          }
+        } catch (_) {}
+      }
       const rawPlacement = script.placement !== undefined ? script.placement :
         (script.source ? (function(s) {
           const arr = [];
@@ -9238,6 +9259,9 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
   function _cwLsWrite(key, val) {
     try { localStorage.setItem(key, String(val)); } catch (_lsErr) {}
   }
+  // ★3.1.35 正则自动化开关：AI 输出/保存时自动剥 markdown 外壳（默认开）；顶栏写入酒馆时自动同步正则（默认开）
+  function _cwRxAutoStripOn() { try { return _cwLsRead('cw_rx_auto_strip', '1') !== '0'; } catch (_) { return true; } }
+  function _cwRxAutoSyncOn() { try { return _cwLsRead('cw_rx_auto_sync_on_save', '1') !== '0'; } catch (_) { return true; } }
   // 读酒馆当前上下文的生成设置（chatCompletionSettings 在主页面 ctx 上，iframe 里经桥接可写可读）
   function _cwGenCtx() {
     try {
@@ -9301,6 +9325,10 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
     } catch (_miErr) {}
     return info;
   }
+  // ★3.1.35 模型徽章自动刷新开关（默认开；关闭后停止 4s 轮询与生成前刷新，仅手动同步/重开更新）
+  function _cwModelAutoRefreshOn() {
+    try { return _cwLsRead('cw_model_auto_refresh', '1') !== '0'; } catch (_) { return true; }
+  }
   function _cwRenderModelBadge() {
     try {
       const D = _sendDoc();
@@ -9322,8 +9350,10 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
         srcEl.textContent = (info.sourceLabel && info.sourceLabel !== '未知') ? info.sourceLabel : '';
         srcEl.style.display = srcEl.textContent ? '' : 'none';
       }
-      if (dotEl) dotEl.classList.toggle('is-off', !info.ok);
-      if (popDot) popDot.classList.toggle('is-off', !info.ok);
+      if (dotEl) { dotEl.classList.toggle('is-off', !info.ok); dotEl.classList.toggle('is-paused', !_cwModelAutoRefreshOn()); }
+      if (popDot) { popDot.classList.toggle('is-off', !info.ok); popDot.classList.toggle('is-paused', !_cwModelAutoRefreshOn()); }
+      const _autoBtn = D.getElementById('cwMbAuto');
+      if (_autoBtn) { const _autoOn = _cwModelAutoRefreshOn(); _autoBtn.classList.toggle('on', _autoOn); _autoBtn.setAttribute('aria-checked', _autoOn ? 'true' : 'false'); }
       if (popTitle) popTitle.textContent = info.ok ? '当前酒馆模型' : '暂未读取到酒馆模型';
       if (popModel) popModel.textContent = info.model || '—（请先在酒馆选择模型并连接）';
       if (popSrc) popSrc.textContent = info.sourceLabel + (info.source ? '（' + info.source + '）' : '');
@@ -9394,6 +9424,18 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
         }
         showToast(ok ? ('已复制模型名：' + text) : '复制失败，请手动选择复制', ok ? 'success' : 'error', 2400);
       });
+      const autoBtn = D.getElementById('cwMbAuto');
+      if (autoBtn) autoBtn.addEventListener('click', function (e) {
+        e.stopPropagation();
+        const next = !_cwModelAutoRefreshOn();
+        _cwLsWrite('cw_model_auto_refresh', next ? '1' : '0');
+        autoBtn.classList.toggle('on', next);
+        autoBtn.setAttribute('aria-checked', next ? 'true' : 'false');
+        // ★3.1.35 无论开关都立即 render：关闭时让徽章主状态点与 popover 标题点立刻变灰（is-paused），并统一同步 switch 态；render 只更新文本/点/开关，不改变 popover 开合
+        try { _cwRenderModelBadge(); } catch (_) {}
+        if (next) { showToast('已开启模型自动刷新', 'success', 2000); }
+        else { showToast('已关闭模型自动刷新，状态点已变灰；仅手动同步或重开写卡器时更新', 'info', 2800); }
+      });
       D.addEventListener('click', function (e) {
         if (badge.classList.contains('is-open') && !e.target.closest('#cwModelBadge')) setOpen(false);
       }, true);
@@ -9401,6 +9443,7 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
       if (!window.__cwModelBadgeTimer) {
         window.__cwModelBadgeTimer = setInterval(function () {
           try {
+            if (!_cwModelAutoRefreshOn()) return; // ★3.1.35 关闭自动刷新后停止轮询渲染
             const dd = _sendDoc();
             const b = dd && dd.getElementById ? dd.getElementById('cwModelBadge') : null;
             if (b && !dd.hidden) _cwRenderModelBadge();
@@ -9466,7 +9509,7 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
   // 生成参数唯一构造点：所有通道（callAI / callAIStream / 续写）共用，禁止再各自平铺一份
   function _cwBuildGenParams(opts) {
     opts = opts || {};
-    try { _cwRenderModelBadge(); } catch (_mbgErr) {}   // ★3.1.34 每次发起生成前刷新左上角模型显示
+    if (typeof _cwModelAutoRefreshOn === 'function' && _cwModelAutoRefreshOn()) { try { _cwRenderModelBadge(); } catch (_mbgErr) {} }   // ★3.1.35 仅自动刷新开启时于生成前刷新（typeof 守卫兼容测试抽函数 eval）
     const p = TAVERN_GENERATION_PARAMS || {};
     const gp = {
       temperature: typeof p.temperature === 'number' ? p.temperature : 1,
@@ -18172,6 +18215,8 @@ function _sendPanelStyle() {
     '.cw-rx-mini:hover{border-color:var(--accent-border);color:var(--accent-deep)}',
     '.cw-rx-foot{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding-top:10px;margin-top:10px;border-top:1px solid var(--hairline)}',
     '.cw-rx-foot .cw-rx-spacer{flex:1}',
+    '.cw-rx-switch-label{display:inline-flex;align-items:center;gap:6px;font-size:11.5px;font-weight:600;color:var(--ink-soft);white-space:nowrap;cursor:pointer;user-select:none}',
+    '.cw-rx-switch-label .cw-switch{margin-top:0}',
     '.cw-rx-empty{padding:22px 10px;text-align:center;color:var(--muted);font-size:12px;border:1px dashed var(--hairline);border-radius:12px}',
     '@media(prefers-reduced-motion:reduce){.cw-send-card,.cw-switch,.cw-switch .cw-knob{transition:none!important;animation:none!important}}'
   ].join('');
@@ -18377,6 +18422,13 @@ function _cwShowChangelogModal() {
   const old = D.getElementById('cwChangelogModal');
   if (old && old.parentNode) old.parentNode.removeChild(old);
   const ENTRIES = [
+    { v: '3.1.35', date: '2026-12-13', items: [
+      '模型徽章新增「自动刷新当前模型」开关（默认开启）：关闭后停止 4 秒轮询与每次生成前的自动刷新，仅在点「立即同步」或重新打开写卡器时更新显示；关闭状态下徽章状态点变灰并在悬停提示。',
+      '悬浮图标 PC 端首次使用默认停靠左侧（写卡器预览面板在右侧，左侧不遮挡内容）；长按快捷菜单新增「停靠左侧 / 停靠右侧」单选项，当前停靠侧高亮并记忆，窗口缩放时按同侧锚定；老用户已有位置 / 边缘记忆不强制迁移，移动端仍保持右侧默认。',
+      '修复悬浮图标长按弹出的快捷菜单在点击写卡器编辑器内部时不自动关闭的问题（编辑器是独立 iframe，父文档的点击监听收不到 iframe 内事件）：菜单打开时额外监听编辑器内指针按下，点击菜单与图标以外区域即关闭，Esc 同样可关闭；菜单关闭或扩展卸载时正确解绑监听。',
+      '正则脚本管理新增「自动剥壳」开关（默认开启）：AI 输出、弹窗保存与写入酒馆转换时，自动剥除误加在正则外层的首尾 markdown 代码围栏，避免正则被壳包裹导致失效；原有的单条 / 一键「剥外壳」手动操作保留。',
+      '正则脚本管理新增「写入时同步」开关（默认开启）：点顶栏「写入酒馆」时自动把本卡正则同步到酒馆；关闭后写入酒馆跳过正则同步（角色卡主体、世界书、脚本与封面不受影响），正则弹窗内的「保存并同步酒馆」仍可手动强制同步。'
+    ]},
     { v: '3.1.34', date: '2026-12-13', items: [
       '左上角新增「当前酒馆模型」徽章（PC 优先设计）：实时显示酒馆当前模型名与来源（OpenAI 兼容 / Claude / Gemini / DeepSeek 等），状态点指示是否读取到模型；点击徽章展开详情（模型 / 来源 / 接口地址），支持「立即同步」手动重读酒馆配置、「复制模型名」。写卡器生成始终走酒馆生成接口、跟随酒馆当前模型，在酒馆切换模型后点「立即同步」或重新打开写卡器即可刷新显示。',
       '修复 PC 窗口收窄（三栏压缩 / 笔记本屏）时右侧预览「世界书条目」名称被右侧标签挤没、看不见的问题：条目头改为弹性换行布局，名称保留最小可见宽度并以省略号收尾，标签组在窄屏自动换到名称下方整行排列，名称始终可见。',
@@ -18677,11 +18729,13 @@ function openRegexManager() {
       '<div class="modal-content">' +
         '<div class="cw-rx-head"><h3>' + svgIcon('code', 16) + ' 正则脚本管理</h3>' +
         '<button class="cw-rx-mini" id="cwRxCloseX" title="关闭">✕</button></div>' +
-        '<p class="cw-rx-sub">直接查看/修改本卡正则的「查找 / 替换」。若 AI 在正则外层包了 ```markdown 代码块导致失效，可点单条或全部「剥外壳」。「保存到卡」后点顶栏「写入酒馆」生效；也可直接「保存并同步酒馆」。</p>' +
+        '<p class="cw-rx-sub">直接查看/修改本卡正则的「查找 / 替换」。若 AI 在正则外层包了 ```markdown 代码块导致失效，可点单条或全部「剥外壳」。「保存到卡」后点顶栏「写入酒馆」生效；也可直接「保存并同步酒馆」。底部开关可设置 AI 输出后自动剥壳、写入酒馆时自动同步。</p>' +
         '<div class="cw-rx-list" id="cwRxList"></div>' +
         '<div class="cw-rx-foot">' +
           '<button class="btn" id="cwRxAdd" style="background:var(--surface-soft);color:var(--ink-soft);border:1px solid var(--line)">＋新增正则</button>' +
           '<button class="btn" id="cwRxCleanAll" style="background:var(--surface-soft);color:var(--ink-soft);border:1px solid var(--line)">一键剥外壳</button>' +
+          '<span class="cw-rx-switch-label" title="AI 输出正则并保存时，自动剥除误加的 markdown 代码外壳"><button type="button" class="cw-switch ' + (_cwRxAutoStripOn() ? 'on' : '') + '" id="cwRxAutoStrip" role="switch" aria-checked="' + (_cwRxAutoStripOn() ? 'true' : 'false') + '"><span class="cw-knob"></span></button>自动剥壳</span>' +
+          '<span class="cw-rx-switch-label" title="点顶栏「写入酒馆」时自动把本卡正则同步到酒馆；手动「保存并同步酒馆」始终可用"><button type="button" class="cw-switch ' + (_cwRxAutoSyncOn() ? 'on' : '') + '" id="cwRxAutoSync" role="switch" aria-checked="' + (_cwRxAutoSyncOn() ? 'true' : 'false') + '"><span class="cw-knob"></span></button>写入时同步</span>' +
           '<span class="cw-rx-spacer"></span>' +
           '<button class="btn" id="cwRxCancel" style="background:var(--surface-soft);color:var(--ink-soft);border:1px solid var(--line)">取消</button>' +
           '<button class="btn" id="cwRxSave" style="background:var(--accent);color:#fff">保存到卡</button>' +
@@ -18763,6 +18817,21 @@ function openRegexManager() {
       render();
       showToast(n ? ('已清洗 ' + n + ' 条正则的 markdown 外壳') : '没有发现 markdown 外壳', n ? 'success' : 'info', 2600);
     });
+    // ★3.1.35 两个自动化开关：自动剥壳 / 写入酒馆时自动同步（持久化，默认开）
+    const _bindRxSwitch = function (id, key, label) {
+      const el = mask.querySelector('#' + id);
+      if (!el) return;
+      el.addEventListener('click', function (e) {
+        e.preventDefault();
+        const next = !el.classList.contains('on');
+        el.classList.toggle('on', next);
+        el.setAttribute('aria-checked', next ? 'true' : 'false');
+        _cwLsWrite(key, next ? '1' : '0');
+        showToast((next ? '已开启' : '已关闭') + label, 'info', 2200);
+      });
+    };
+    _bindRxSwitch('cwRxAutoStrip', 'cw_rx_auto_strip', 'AI 输出后自动剥壳');
+    _bindRxSwitch('cwRxAutoSync', 'cw_rx_auto_sync_on_save', '写入酒馆时自动同步正则');
     const collect = function() { return normalizeRegexScripts(draft.map(function(r) { return r || {}; })); };
     const refreshEntry = function() {
       try {
@@ -21872,12 +21941,18 @@ function buildPrompt(cardData, cardGenerated, messages, agentDirective) {
       (s.markdown_only !== undefined ? s.markdown_only : (dest.display !== undefined ? !!dest.display : false));
     const promptOnly = s.promptOnly !== undefined ? s.promptOnly :
       (s.prompt_only !== undefined ? s.prompt_only : (dest.prompt !== undefined ? !!dest.prompt : false));
+    // ★3.1.35 写入酒馆转换时同样按开关剥除 markdown 外壳，避免 AI 误包围栏导致酒馆正则失效
+    let _convFind = s.findRegex || s.find_regex || s.find || '';
+    let _convRepl = s.replaceString || s.replace_string || s.replace || '';
+    if (typeof _cwRxAutoStripOn === 'function' && _cwRxAutoStripOn()) {
+      try { if (typeof _cwStripRegexMarkdown === 'function') { _convFind = _cwStripRegexMarkdown(_convFind); _convRepl = _cwStripRegexMarkdown(_convRepl); } } catch (_) {}
+    }
     return {
       id: s.id,
       script_name: s.scriptName || s.script_name || s.name || '正则脚本',
       enabled: (s.enabled !== undefined ? s.enabled : (s.disabled !== undefined ? !s.disabled : true)),
-      find_regex: s.findRegex || s.find_regex || s.find || '',
-      replace_string: s.replaceString || s.replace_string || s.replace || '',
+      find_regex: _convFind,
+      replace_string: _convRepl,
       trim_strings: Array.isArray(s.trimStrings) ? s.trimStrings : (Array.isArray(s.trim_strings) ? s.trim_strings : []),
       source: {
         user_input: placement.indexOf(1) >= 0,
@@ -21938,7 +22013,8 @@ function buildPrompt(cardData, cardGenerated, messages, agentDirective) {
   }
 
   // 写入正则脚本（含状态栏 HTML）（oi - 借鉴 javascript-format (7).js）
-  async function _tavernWriteRegexScripts(name, statusBarHtml, extraRegexList) {
+  async function _tavernWriteRegexScripts(name, statusBarHtml, extraRegexList, opts) {
+    if (opts && opts.auto && !_cwRxAutoSyncOn()) { try { showToast('已跳过正则同步（正则管理中关闭了「写入酒馆时同步正则」）', 'info', 3200); } catch (_) {} return { skipped: true }; }
     const validated = _tavernValidateName(name);
     // ★v224 全链路审计：导出直写前对状态栏 HTML 补 waitUntil 兜底（旧卡直出不再报错）
     statusBarHtml = _shimStatusBarHtml(statusBarHtml);
@@ -22146,7 +22222,8 @@ function buildPrompt(cardData, cardGenerated, messages, agentDirective) {
   // ★非 MVU 卡的自定义正则写入：只写用户/AI 生成的自定义正则（不含 MVU 固定6条）
   //   修复"用户自己做的正则写入酒馆不显示"：此前自定义正则只在 hasMVU 分支随固定6条写入，
   //   非 MVU 卡（只有自定义正则/脚本）的自定义正则从未写入酒馆
-  async function _tavernWriteCustomRegexes(name, customList) {
+  async function _tavernWriteCustomRegexes(name, customList, opts) {
+    if (opts && opts.auto && !_cwRxAutoSyncOn()) { try { showToast('已跳过正则同步（正则管理中关闭了「写入酒馆时同步正则」）', 'info', 3200); } catch (_) {} return { skipped: true }; }
     const validated = _tavernValidateName(name);
     const scripts = [];
     const FIXED_RX_IDS = {
@@ -22208,7 +22285,8 @@ function buildPrompt(cardData, cardGenerated, messages, agentDirective) {
   // 写入前端界面正则（[界面]正文美化 + [界面]页面名称 结构化面板）
   // ⚠️修复：写入酒馆时此前只写 MVU 状态栏正则，前端正则（正文美化/结构化）从未写入，导致酒馆里没有界面效果。
   // 与 _tavernWriteRegexScripts 相同写入方式（updateCharacterWith + updateTavernRegexesWith），按 script_name 去重。
-  async function _tavernWriteFrontendRegexes(name, feRegexList) {
+  async function _tavernWriteFrontendRegexes(name, feRegexList, opts) {
+    if (opts && opts.auto && !_cwRxAutoSyncOn()) { try { showToast('已跳过正则同步（正则管理中关闭了「写入酒馆时同步正则」）', 'info', 3200); } catch (_) {} return { skipped: true }; }
     const validated = _tavernValidateName(name);
     const scripts = (feRegexList || []).map(function(r) {
       if (!r) return null;
@@ -43524,7 +43602,7 @@ async function clearSnapshotsAfter(msgIndex) {
             }
             // 4c-2. 兜底：AI 完全没生成状态栏时，用统一模板生成默认状态栏（保证写入酒馆不缺状态栏）
             if (!statusBarHtml) statusBarHtml = generateMvuStatusBarHtml(charNames);
-            await _tavernWriteRegexScripts(cardData.name, statusBarHtml, (cardData.extensions && Array.isArray(cardData.extensions.regex_scripts)) ? cardData.extensions.regex_scripts : []);
+            await _tavernWriteRegexScripts(cardData.name, statusBarHtml, (cardData.extensions && Array.isArray(cardData.extensions.regex_scripts)) ? cardData.extensions.regex_scripts : [], { auto: true });
           }
 
           // ===== 步骤4.4：EJS 提示词模板插件（检测到 EJS 内容时写入酒馆）=====
@@ -43554,7 +43632,7 @@ async function clearSnapshotsAfter(msgIndex) {
                 ((r.scriptName || '').indexOf('[界面]') === 0);
             });
             if (frontendRxList.length > 0) {
-              await _tavernWriteFrontendRegexes(cardData.name, frontendRxList);
+              await _tavernWriteFrontendRegexes(cardData.name, frontendRxList, { auto: true });
             }
           }
 
@@ -43590,7 +43668,7 @@ async function clearSnapshotsAfter(msgIndex) {
           if (!hasMVU) {
             const _customRxOnly = (cardData.extensions && Array.isArray(cardData.extensions.regex_scripts)) ? cardData.extensions.regex_scripts : [];
             if (_customRxOnly.length > 0) {
-              await _tavernWriteCustomRegexes(cardData.name, _customRxOnly);
+              await _tavernWriteCustomRegexes(cardData.name, _customRxOnly, { auto: true });
               if (WRITER_DEBUG) console.log('[写卡诊断] 步骤4.7 自定义正则已写入：' + _customRxOnly.length + ' 条');
             }
           }
@@ -44798,9 +44876,11 @@ async function clearSnapshotsAfter(msgIndex) {
         iconData: null // 自定义图标 dataURL（为空则用内置默认图标；图片本体只进 IndexedDB）
       };
       let legacyIconData = null;
+      let _fiHadSave = false; // ★3.1.35 首次使用（无位置存档）时 PC 默认停靠左侧
       try {
         const rawFi = localStorage.getItem(FLOAT_ICON_KEY);
         if (rawFi) {
+          _fiHadSave = true;
           const dFi = JSON.parse(rawFi);
           if (dFi) {
             if (typeof dFi.scale === 'number') st.scale = Math.max(40, Math.min(160, dFi.scale));
@@ -44819,6 +44899,17 @@ async function clearSnapshotsAfter(msgIndex) {
           }
         }
       } catch (_) {}
+      // ★3.1.35 首次使用且为 PC 精细指针：默认完整停靠在左侧（写卡器预览面板在右，左侧不遮挡）；
+      //   老用户已有位置/边缘记忆，不强制迁移；移动端（触摸）保持右侧默认。
+      if (!_fiHadSave) {
+        try {
+          const _finePointer = pWin.matchMedia && pWin.matchMedia('(pointer:fine)').matches;
+          if (_finePointer || (pWin.innerWidth || 0) >= 900) {
+            st.edge = 'left';
+            st.edgeGap = 8;
+          }
+        } catch (_) {}
+      }
 
       function saveFi() {
         try {
@@ -44900,6 +44991,9 @@ async function clearSnapshotsAfter(msgIndex) {
 #${SID}-float-menu.szxq-qm-open .szxq-qm-item:nth-child(4){transition-delay:.11s;}
 #${SID}-float-menu.szxq-qm-open .szxq-qm-item:nth-child(5){transition-delay:.14s;}
 #${SID}-float-menu .szxq-qm-item:hover{background:rgba(154,130,216,.14);}
+#${SID}-float-menu .szxq-qm-item.is-active{background:rgba(154,130,216,.20);}
+#${SID}-float-menu .szxq-qm-item.is-active .szxq-qm-t{color:#6a4fb0;}
+#${SID}-float-menu .szxq-qm-item.is-active .szxq-qm-ico{background:linear-gradient(145deg,#e7ddfa,#d3c2f2);color:#6a4fb0;}
 #${SID}-float-menu .szxq-qm-item:active{background:rgba(154,130,216,.22);}
 #${SID}-float-menu .szxq-qm-ico{flex:0 0 30px;width:30px;height:30px;border-radius:12px;display:flex;align-items:center;justify-content:center;background:linear-gradient(145deg,#f1eafa,#e1d5f5);color:#7c62b5;box-shadow:inset 0 0 0 1px rgba(255,255,255,.9),0 1px 3px rgba(108,84,160,.12);}
 #${SID}-float-menu .szxq-qm-ico svg{width:15px;height:15px;display:block;}
@@ -44950,6 +45044,8 @@ async function clearSnapshotsAfter(msgIndex) {
       const ICO_UPLOAD = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4"/><path d="M7 9l5-5 5 5"/><path d="M20 16v3a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-3"/></svg>';
       const ICO_RESET = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 12a8.5 8.5 0 1 0 2.4-5.9"/><path d="M3 4.5v4.6h4.6"/></svg>';
       const ICO_HIDE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.9 17.9A10.6 10.6 0 0 1 12 20c-5 0-9-4-10.5-8a14 14 0 0 1 3-4.6"/><path d="M9.9 4.2A10 10 0 0 1 12 4c5 0 9 4 10.5 8a14 14 0 0 1-2.4 3.9"/><path d="M14.1 14.1a3 3 0 1 1-4.2-4.2"/><path d="M3 3l18 18"/></svg>';
+      const ICO_SIDE_LEFT = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></svg>';
+      const ICO_SIDE_RIGHT = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>';
 
       function qmItem(act, ico, title, desc, extra) {
         return '<button type="button" class="szxq-qm-item' + (extra ? ' ' + extra : '') + '" data-action="' + act + '">' +
@@ -44966,6 +45062,9 @@ async function clearSnapshotsAfter(msgIndex) {
         qmItem('list', ICO_LIST, '存档列表', '查看全部存档 / 切换') +
         qmItem('new', ICO_NEW, '新卡创作', '从零开始一张新卡') +
         qmItem('icon', ICO_UPLOAD, '上传图标', '换成你自己的图（支持动图）') +
+        '<div class="szxq-qm-divider"></div>' +
+        qmItem('side-left', ICO_SIDE_LEFT, '停靠左侧', '图标固定在屏幕左缘') +
+        qmItem('side-right', ICO_SIDE_RIGHT, '停靠右侧', '图标固定在屏幕右缘') +
         '<div class="szxq-qm-divider"></div>' +
         qmItem('hide', ICO_HIDE, '隐藏图标', '刷新页面后恢复', 'szxq-qm-danger') +
         '</div>';
@@ -45126,6 +45225,21 @@ async function clearSnapshotsAfter(msgIndex) {
         saveFi();
       }
 
+      // ★3.1.35 长按菜单「停靠左侧/右侧」：完整显示并锚定该侧（非半隐藏 dock），resize 时由 edge 锚定保持
+      function placeSide(side) {
+        if (side !== 'left' && side !== 'right') return;
+        const w = pWin.innerWidth || pDoc.documentElement.clientWidth || 0;
+        const bw = wrap.offsetWidth || FLOAT_ICON_BASE;
+        st.dock = null;
+        st.edge = side;
+        st.edgeGap = 8;
+        st.ratioX = null;
+        st.posX = side === 'left' ? 8 : Math.max(4, w - bw - 8);
+        applyPosition();
+        saveFi();
+        try { showToast(side === 'left' ? '悬浮图标已停靠左侧' : '悬浮图标已停靠右侧', 'info', 2200); } catch (_) {}
+      }
+
       // ---- 快捷面板开关（弹入/淡出过渡） ----
       let _menuOpen = false;
       let _menuOpenedAt = 0;
@@ -45154,9 +45268,23 @@ async function clearSnapshotsAfter(msgIndex) {
         } catch (_) {}
       }
 
+      // ★3.1.35 刷新「停靠左侧/右侧」勾选态（当前 dock/edge 锚定侧）
+      function refreshSideItems() {
+        const cur = st.dock || st.edge || '';
+        ['left', 'right'].forEach(function (side) {
+          const btn = menu.querySelector('[data-action="side-' + side + '"]');
+          if (!btn) return;
+          const on = cur === side;
+          btn.classList.toggle('is-active', on);
+          const d = btn.querySelector('.szxq-qm-d');
+          if (d) d.textContent = on ? '当前停靠位置' : (side === 'left' ? '图标固定在屏幕左缘' : '图标固定在屏幕右缘');
+        });
+      }
+
       function openQuickMenu() {
         if (_menuCloseTimer) { clearTimeout(_menuCloseTimer); _menuCloseTimer = null; }
         refreshIconItem();
+        refreshSideItems();
         menu.style.display = 'block';
         menu.classList.remove('szxq-qm-open');
         menu.style.visibility = 'hidden';
@@ -45195,10 +45323,33 @@ async function clearSnapshotsAfter(msgIndex) {
         menu.classList.add('szxq-qm-open');
         _menuOpen = true;
         _menuOpenedAt = Date.now();
+        _bindIframeOutsideClose();
+      }
+
+      // ★3.1.35 菜单打开时监听写卡器编辑器 iframe 内的指针按下：iframe 是独立 document，
+      //   父文档 pDoc 的 click 监听收不到 iframe 内事件，导致点编辑器内部时长按菜单不关闭。
+      let _fiIframeDoc = null;
+      function _onFiIframeOutside() { if (_menuOpen) closeQuickMenu(); }
+      function _bindIframeOutsideClose() {
+        try {
+          const _m = (typeof _cwModalEl === 'function') ? _cwModalEl() : null;
+          const _idoc = _m && _m.contentWindow && _m.contentWindow.document;
+          if (_idoc && _idoc.addEventListener) {
+            _fiIframeDoc = _idoc;
+            _idoc.addEventListener('pointerdown', _onFiIframeOutside, true);
+          }
+        } catch (_) {}
+      }
+      function _unbindIframeOutsideClose() {
+        if (_fiIframeDoc) {
+          try { _fiIframeDoc.removeEventListener('pointerdown', _onFiIframeOutside, true); } catch (_) {}
+          _fiIframeDoc = null;
+        }
       }
 
       function closeQuickMenu(immediate) {
         _menuOpen = false;
+        _unbindIframeOutsideClose();
         menu.classList.remove('szxq-qm-open');
         if (_menuCloseTimer) { clearTimeout(_menuCloseTimer); _menuCloseTimer = null; }
         if (immediate) {
@@ -47429,6 +47580,12 @@ html[data-theme="dark"] .szxq-sl-empty{color:rgba(235,235,245,.55);}`;
           } else {
             pickIcon();
           }
+        } else if (act === 'side-left') {
+          closeQuickMenu(true);
+          placeSide('left');
+        } else if (act === 'side-right') {
+          closeQuickMenu(true);
+          placeSide('right');
         } else if (act === 'hide') {
           closeQuickMenu(true);
           wrap.style.display = 'none'; // 仅本次会话隐藏，刷新后恢复
@@ -47461,6 +47618,7 @@ html[data-theme="dark"] .szxq-sl-empty{color:rgba(235,235,245,.55);}`;
       _floatIconCleanups.push(function() {
         try {
           _cancelHold();
+          _unbindIframeOutsideClose();
           _slCancelHold();
           _slSwipe = null;
           _slOpenItem = null;

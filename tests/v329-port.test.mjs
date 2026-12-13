@@ -560,9 +560,9 @@ assert.match(v329, /setCurrentMessages\(_cardMsgs\)/, '导入消息应经统一�
 assert.match(v329, /rerenderChatMessages\(\)/, '导入后应重渲染消息');
 assert.match(v329, /saveToStorage\(\)/, '导入后应持久化');
 // ⑦ 版本号三处同步
-assert.equal(v329.match(/const CW_EXT_VERSION = '([^']+)'/)[1], '3.1.34');
-assert.equal(index.match(/const VERSION = '([^']+)'/)[1], '3.1.34');
-assert.equal(manifest.version, '3.1.34');
+assert.equal(v329.match(/const CW_EXT_VERSION = '([^']+)'/)[1], '3.1.35');
+assert.equal(index.match(/const VERSION = '([^']+)'/)[1], '3.1.35');
+assert.equal(manifest.version, '3.1.35');
 
 // ===== 3.1.34：左上角模型徽章 / 世界书条目窄窗防挤压 / 条目吸顶与折叠滚动校正 =====
 assert.match(v329, /id="cwModelBadge"/, '顶栏应有当前模型徽章容器');
@@ -579,6 +579,28 @@ assert.match(v329, /--pv-entry-sticky-top/, '吸顶偏移应由 JS 注入 CSS �
 assert.match(v329, /__cwAnchor/, '折叠滚动校正应记录点击锚点');
 assert.match(v329, /body\.scrollTop \+= delta/, '折叠后应仅用 scrollTop 校正（禁用 scrollIntoView 防三栏横偏）');
 assert.match(v329, /v: '3\.1\.34'/, '应用内更新日志应有 3.1.34 条目');
+
+// ===== 3.1.35：模型自动刷新开关 / 悬浮球左右停靠+跨iframe关闭 / 正则自动剥壳+写入同步 =====
+assert.match(v329, /cw_model_auto_refresh/, '模型徽章应有自动刷新持久化键');
+assert.match(v329, /function _cwModelAutoRefreshOn\(/, '应有模型自动刷新开关读取函数');
+assert.match(v329, /id="cwMbAuto"/, '徽章弹层应有自动刷新开关');
+assert.match(v329, /cw_rx_auto_strip/, '正则自动剥壳应有持久化键');
+assert.match(v329, /cw_rx_auto_sync_on_save/, '正则写入同步应有持久化键');
+assert.match(v329, /function _cwRxAutoStripOn\(/, '应有自动剥壳开关函数');
+assert.match(v329, /function _cwRxAutoSyncOn\(/, '应有写入同步开关函数');
+assert.match(v329, /id="cwRxAutoStrip"/, '正则弹窗应有自动剥壳开关');
+assert.match(v329, /id="cwRxAutoSync"/, '正则弹窗应有写入同步开关');
+assert.match(v329, /function placeSide\(/, '悬浮球应有左右停靠函数');
+assert.match(v329, /qmItem\('side-left'/, '长按菜单应有停靠左侧项');
+assert.match(v329, /qmItem\('side-right'/, '长按菜单应有停靠右侧项');
+assert.match(v329, /act === 'side-left'[\s\S]{0,120}placeSide\('left'\)/, '停靠左侧点击应分发到 placeSide(left)');
+assert.match(v329, /act === 'side-right'[\s\S]{0,120}placeSide\('right'\)/, '停靠右侧点击应分发到 placeSide(right)');
+assert.match(v329, /_bindIframeOutsideClose/, '长按菜单应监听编辑器 iframe 外部点击关闭');
+assert.match(v329, /_unbindIframeOutsideClose/, '菜单关闭/卸载应解绑 iframe 监听');
+assert.match(v329, /opts\.auto && !_cwRxAutoSyncOn\(\)/, '写入酒馆正则函数应支持 auto 开关拦截');
+assert.match(v329, /\{ auto: true \}/, 'saveCharacter 正则写入调用应传 auto 标志');
+assert.match(v329, /_cwStripRegexMarkdown\(findRegex\)/, 'normalize 应按开关剥壳 findRegex');
+assert.match(v329, /v: '3\.1\.35'/, '应用内更新日志应有 3.1.35 条目');
 
 // ===== 3.1.27：备用开场白误报截断修复 + 续写上游故障快速失败 + 断点续写协议感知 =====
 // ① 检测器：自闭合占位标签 / 围栏内标签示例不得误报；真未闭合标签与断在宏中间仍要检出
