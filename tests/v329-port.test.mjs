@@ -560,9 +560,9 @@ assert.match(v329, /setCurrentMessages\(_cardMsgs\)/, '导入消息应经统一�
 assert.match(v329, /rerenderChatMessages\(\)/, '导入后应重渲染消息');
 assert.match(v329, /saveToStorage\(\)/, '导入后应持久化');
 // ⑦ 版本号三处同步
-assert.equal(v329.match(/const CW_EXT_VERSION = '([^']+)'/)[1], '3.1.48');
-assert.equal(index.match(/const VERSION = '([^']+)'/)[1], '3.1.48');
-assert.equal(manifest.version, '3.1.48');
+assert.equal(v329.match(/const CW_EXT_VERSION = '([^']+)'/)[1], '3.1.49');
+assert.equal(index.match(/const VERSION = '([^']+)'/)[1], '3.1.49');
+assert.equal(manifest.version, '3.1.49');
 
 // ===== 3.1.46：去掉黄色暂停 UI + 长按真正停止 =====
 assert.doesNotMatch(v329, /svgIcon\('stop', 16, 'stop-icon'\)/, '生成中不再注入黄色暂停方块图标');
@@ -634,6 +634,18 @@ assert.match(v329, /over \? 'auto' : 'hidden'/, '超过 3 行时文本区内部�
 assert.match(v329, /#composer\.is-expanded\{position:fixed/, '展开态应为 fixed 大编辑面板');
 assert.match(v329, /#composer\.is-expanded \.chat-input\{flex:1 1 auto/, '展开态 textarea 应弹性填满');
 assert.match(v329, /v: '3\.1\.48'/, '应用内更新日志应有 3.1.48 条目');
+
+// ===== 3.1.49：展开态对齐手机豆包（隐藏 ⊕ / 移动近全屏 / 细滚动条） =====
+assert.match(v329, /#composer\.is-expanded #chatAttachBtn\{display:none\}/, '展开态应隐藏 ⊕，只留蓝色 ↑');
+assert.match(v329, /cwComposerExpandUp/, '移动展开应有上滑进入动画');
+assert.match(v329, /height:100dvh/, '移动展开应近全屏（100dvh）');
+assert.match(v329, /::-webkit-scrollbar\{width:5px\}/, '超 3 行滚动应显示细滚动条');
+assert.match(v329, /v: '3\.1\.49'/, '应用内更新日志应有 3.1.49 条目');
+assert.match(v329, /cw-composer-fullscreen/, '展开时应使用全屏 class 解除移动栏 transform 包含块');
+assert.match(v329, /html\.cw-composer-fullscreen \.chat-panel\{transform:none !important\}/, '移动展开应解除 .chat-panel transform 包含块');
+assert.match(v329, /classList\.add\('cw-composer-fullscreen'\)/, '打开展开时应加全屏 class');
+assert.match(v329, /classList\.remove\('cw-composer-fullscreen'\)/, '收起展开时应移除全屏 class');
+assert.match(v329, /#composer\.is-expanded \.cw-composer-expand\{top:max\(10px,env\(safe-area-inset-top,0px\)\)/, '移动展开钮应避让顶部安全区');
 
 // ===== 3.1.34：左上角模型徽章 / 世界书条目窄窗防挤压 / 条目吸顶与折叠滚动校正 =====
 assert.match(v329, /id="cwModelBadge"/, '顶栏应有当前模型徽章容器');

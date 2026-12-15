@@ -1615,7 +1615,7 @@
   //      全部内容当思考——消息[4] 实测思考 82→670 字全部进折叠，正文干净，假操作块消失。
   const CARDER_VERSION = 'v329.59';
   // ★v3.1.25：扩展自身版本号（index.js 注入 window.__cwBuildTag；兜底常量与 index.js/manifest/package 同步）
-  const CW_EXT_VERSION = '3.1.48';
+  const CW_EXT_VERSION = '3.1.49';
   function _cwExtVersion() {
     try {
       if (typeof window !== 'undefined' && window.__cwBuildTag) return String(window.__cwBuildTag);
@@ -18760,6 +18760,10 @@ function _cwShowChangelogModal() {
   const old = D.getElementById('cwChangelogModal');
   if (old && old.parentNode) old.parentNode.removeChild(old);
   const ENTRIES = [
+    { v: '3.1.49', date: '2026-12-15', items: [
+      '对照手机豆包真机录屏细化主输入区展开态：进入展开大编辑面板后底部只保留蓝色圆形 ↑ 发送钮、隐藏 ⊕（收起回内嵌后恢复），发送钮在展开态略放大并右对齐；移动端展开由带边距圆角浮卡改为近全屏白色编辑页贴边显示（去圆角 / 投影与压暗遮罩、自底部上滑进入、顶 / 底留安全区），PC 仍为居中大卡。',
+      '超过 3 行的文本区内部滚动时显示 5px 细滚动条（color-mix 取主题墨色透明度，明暗自适应），展开态文本顶部对齐、弹性填满并独立滚动；内嵌态 1/2/3 行分档、右上角展开钮、⊕ 粗描边圆圈与 3.1.47 网格面板均保持不变。'
+    ]},
     { v: '3.1.48', date: '2026-12-15', items: [
       '修复编辑靠前的用户消息后点向上箭头（修改并重试）未撤回后续内容的问题：现在会先无条件截断该用户消息之后的全部消息（含后续用户消息与 AI 回复）并回滚对应卡片修改，再以修改后的内容重新生成；不再依赖其后第一条必须是 AI 回复。',
       '主输入区复刻豆包长方形圆角 composer：文本区在上、底部按钮行在下，⊕ 改为粗描边圆圈并加粗加号；输入框按行数自适应（1 行基础高度、2 行增高、达到 3 行显示右上角展开按钮、超过 3 行文本区内部滚动），点展开按钮输入区向上扩展为大编辑面板（移动近全屏 / PC 居中大卡），按钮变为收起图标，Esc / 遮罩可收起；保留 3.1.47 的 ⊕ 更多操作网格面板、蓝色 ↑ 发送钮与全部原 id / 事件。'
@@ -27753,9 +27757,18 @@ function buildPrompt(cardData, cardGenerated, messages, agentDirective) {
 #composer.is-expanded{position:fixed;left:10px;right:10px;bottom:10px;top:auto;width:auto;max-width:none;margin:0;
   height:min(80vh,660px);border-radius:24px;z-index:1250;box-shadow:0 24px 70px rgba(15,23,42,.28)}
 #composer.is-expanded .chat-input{flex:1 1 auto;height:auto !important;min-height:0;overflow-y:auto;padding-right:12px}
-#composer.is-expanded .composer-bar{margin-top:8px}
+#composer.is-expanded .composer-bar{margin-top:8px;justify-content:flex-end}
+/* 豆包展开态：底部只保留蓝色 ↑，隐藏 ⊕（收起后恢复） */
+#composer.is-expanded #chatAttachBtn{display:none}
+#composer.is-expanded .btn-send{width:38px;height:38px}
 .cw-composer-expand-mask{position:fixed;inset:0;z-index:1240;background:rgba(15,23,42,.42);opacity:0;pointer-events:none;transition:opacity .24s ease}
 .cw-composer-expand-mask.is-open{opacity:1;pointer-events:auto}
+/* 文本区细滚动条：超 3 行内部滚动时可见（贴近豆包真机），明暗主题自适应 */
+.composer .chat-input{scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--ink) 24%,transparent) transparent}
+.composer .chat-input::-webkit-scrollbar{width:5px}
+.composer .chat-input::-webkit-scrollbar-track{background:transparent}
+.composer .chat-input::-webkit-scrollbar-thumb{background:color-mix(in srgb,var(--ink) 22%,transparent);border-radius:99px}
+.composer .chat-input::-webkit-scrollbar-thumb:hover{background:color-mix(in srgb,var(--ink) 38%,transparent)}
 @media (min-width:640px){
   #composer.is-expanded{left:50%;right:auto;transform:translateX(-50%);width:min(880px,calc(100vw - 48px));bottom:24px;height:min(74vh,660px)}
 }
@@ -27766,8 +27779,22 @@ function buildPrompt(cardData, cardGenerated, messages, agentDirective) {
   .composer #chatAttachBtn svg{width:18px;height:18px}
   .composer .btn-send{height:34px}
   .composer.has-text .btn-send,.composer.is-busy .btn-send{width:34px}
-  #composer.is-expanded{left:8px;right:8px;bottom:8px;height:calc(100vh - 16px);border-radius:22px}
+  /* 移动展开：近全屏白页贴边（对齐豆包 f_027），自底部上滑进入，底部留安全区 */
+  #composer.is-expanded{left:0;right:0;top:0;bottom:0;width:100%;height:100dvh;max-height:none;border-radius:0;
+    padding:max(12px,env(safe-area-inset-top)) 12px 0;
+    box-shadow:none;animation:cwComposerExpandUp .28s cubic-bezier(.32,.72,0,1)}
+  #composer.is-expanded .composer-bar{margin-top:6px;padding-bottom:max(10px,env(safe-area-inset-bottom))}
+  #composer.is-expanded .btn-send{width:42px;height:42px}
+  /* 展开钮避开顶部状态栏安全区 */
+  #composer.is-expanded .cw-composer-expand{top:max(10px,env(safe-area-inset-top,0px));right:12px}
+  /* 全屏面板自身盖住遮罩，移动下不再压暗 */
+  .cw-composer-expand-mask.is-open{background:transparent;backdrop-filter:none}
+  /* 移动三栏的 .app/.chat-panel 带 transform，会成为 fixed 展开面板的包含块导致错位、底部被裁；
+     展开期间临时解除，让 composer 相对 iframe 视口全屏定位，收起后恢复 */
+  html.cw-composer-fullscreen .app,
+  html.cw-composer-fullscreen .chat-panel{transform:none !important}
 }
+@keyframes cwComposerExpandUp{from{transform:translateY(100%);opacity:.4}to{transform:translateY(0);opacity:1}}
 /* —— 加号底部 sheet —— */
 .cw-plus-sheet{position:fixed;inset:0;z-index:1100;pointer-events:none}
 .cw-plus-sheet.is-open{pointer-events:auto}
@@ -28002,6 +28029,7 @@ function buildPrompt(cardData, cardGenerated, messages, agentDirective) {
         const composer = doc.getElementById('composer');
         if (!composer || composer.classList.contains('is-expanded')) return;
         composer.classList.add('is-expanded');
+        try { doc.documentElement.classList.add('cw-composer-fullscreen'); } catch (_) {}
         const mask = doc.getElementById('cwComposerExpandMask');
         if (mask) mask.classList.add('is-open');
         _cwSetComposerExpandIcon(true);
@@ -28012,6 +28040,7 @@ function buildPrompt(cardData, cardGenerated, messages, agentDirective) {
         const composer = doc.getElementById('composer');
         if (!composer || !composer.classList.contains('is-expanded')) return;
         composer.classList.remove('is-expanded');
+        try { doc.documentElement.classList.remove('cw-composer-fullscreen'); } catch (_) {}
         const mask = doc.getElementById('cwComposerExpandMask');
         if (mask) mask.classList.remove('is-open');
         _cwSetComposerExpandIcon(false);
