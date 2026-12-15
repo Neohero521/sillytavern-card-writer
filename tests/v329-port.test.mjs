@@ -560,9 +560,9 @@ assert.match(v329, /setCurrentMessages\(_cardMsgs\)/, '导入消息应经统一�
 assert.match(v329, /rerenderChatMessages\(\)/, '导入后应重渲染消息');
 assert.match(v329, /saveToStorage\(\)/, '导入后应持久化');
 // ⑦ 版本号三处同步
-assert.equal(v329.match(/const CW_EXT_VERSION = '([^']+)'/)[1], '3.1.43');
-assert.equal(index.match(/const VERSION = '([^']+)'/)[1], '3.1.43');
-assert.equal(manifest.version, '3.1.43');
+assert.equal(v329.match(/const CW_EXT_VERSION = '([^']+)'/)[1], '3.1.44');
+assert.equal(index.match(/const VERSION = '([^']+)'/)[1], '3.1.44');
+assert.equal(manifest.version, '3.1.44');
 
 // ===== 3.1.34：左上角模型徽章 / 世界书条目窄窗防挤压 / 条目吸顶与折叠滚动校正 =====
 assert.match(v329, /id="cwModelBadge"/, '顶栏应有当前模型徽章容器');
@@ -906,5 +906,19 @@ assert.ok(v329.includes('id="editMsgTextInline"'), '文本框应复用原 id');
 assert.ok(v329.includes('Ctrl/⌘+Enter'), '应提示快捷键');
 // ④ 更新日志含 3.1.43
 assert.match(v329, /v: '3\.1\.43'/, '应用内更新日志应有 3.1.43 条目');
+
+// ===== 3.1.44：默认展开正文去折叠条 + Agent 正文 Markdown 规范 =====
+// ① 默认展开正文时正文分区平铺、不渲染 cp-section-header
+assert.ok(v329.includes('cp-section-flat'), '应有默认展开平铺样式类');
+assert.ok(v329.includes('_cwDefaultExpandBody && _isBodySec'), '正文分区应在开关开启时走平铺分支');
+assert.ok(v329.includes('默认展开正文」开启时，正文分区直接平铺'), '应有平铺分支说明注释');
+assert.ok(v329.includes('正文直接平铺显示，不显示折叠条'), '开关 title 应说明去折叠条');
+// ② Agent 聊天正文 Markdown 强制规范
+assert.ok(v329.includes('必须严格按 Markdown 规范排版'), '系统提示词应强制 Markdown 排版');
+assert.ok(v329.includes('GFM 表格'), '应要求 GFM 表格');
+assert.ok(v329.includes('标记必须成对闭合'), '应要求 Markdown 标记成对闭合');
+assert.ok(v329.includes('世界书条目用 YAML 中文格式'), '应保留条目 YAML 规范边界');
+// ③ 更新日志含 3.1.44
+assert.match(v329, /v: '3\.1\.44'/, '应用内更新日志应有 3.1.44 条目');
 
 console.log('v329 移植结构检查通过');

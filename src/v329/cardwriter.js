@@ -1615,7 +1615,7 @@
   //      全部内容当思考——消息[4] 实测思考 82→670 字全部进折叠，正文干净，假操作块消失。
   const CARDER_VERSION = 'v329.59';
   // ★v3.1.25：扩展自身版本号（index.js 注入 window.__cwBuildTag；兜底常量与 index.js/manifest/package 同步）
-  const CW_EXT_VERSION = '3.1.43';
+  const CW_EXT_VERSION = '3.1.44';
   function _cwExtVersion() {
     try {
       if (typeof window !== 'undefined' && window.__cwBuildTag) return String(window.__cwBuildTag);
@@ -4513,6 +4513,9 @@ html,body{scrollbar-gutter:stable}
 .compact-notice-text{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .cp-section-content .cp-section-header{background:var(--sage-soft)}
 .cp-section-content .cp-section-label,.cp-section-content .cp-section-icon{color:var(--sage-text)}
+/* ★3.1.44 默认展开正文：去掉折叠条后正文直接平铺，收敛外层 margin 与 body 顶部 padding */
+.cp-section-content.cp-section-flat{margin:0}
+.cp-section-content.cp-section-flat .cp-section-body{padding:2px 4px 4px 6px}
 .cp-section-code .cp-section-body{font-family:var(--font-mono);font-size:.96em;background:var(--surface-soft);border:1px solid var(--line-soft);border-radius:8px;margin:4px 4px 6px 6px;padding:8px 8px;tab-size:2;overflow-x:auto}
 .cp-section-opblock .cp-section-header{background:var(--accent-soft)}
 .cp-section-opblock .cp-section-label,.cp-section-opblock .cp-section-icon{color:var(--accent-text)}
@@ -7271,6 +7274,14 @@ html[data-theme="dark"] .chat-msg.assistant .bubble pre{background:#161618}
       // ★v317：折叠预览统一取正文/操作块首段（思考预览由 ReasoningRow 摘要承担）
       let preview;
       preview = String(_opDisplay != null ? _opDisplay : (sec.content || '')).slice(0, 80).replace(/&/g, '&amp;').replace(/</g, '&lt;');
+      // ★3.1.44：「默认展开正文」开启时，正文分区直接平铺、不渲染折叠条（用户明确要求）；
+      //   代码/操作块/思考/标签等其他分区仍走原折叠逻辑，不受开关影响。
+      if (_cwDefaultExpandBody && _isBodySec) {
+        html += '<div class="cp-section cp-section-content cp-section-flat">';
+        html += '<div class="cp-section-body">' + fmtBubble(sec.content) + '</div>';
+        html += '</div>';
+        return;
+      }
       html += '<div class="cp-section ' + cls + '">';
       html += '<div class="cp-section-header" data-section-key="' + stateKey + '" data-collapsed="' + (isCollapsed ? 'true' : 'false') + '">';
       html += '<span class="cp-section-icon">' + icon + '</span>';
@@ -7465,7 +7476,7 @@ html[data-theme="dark"] .chat-msg.assistant .bubble pre{background:#161618}
     '<span>写卡风格</span><span id="personaLabel">默认</span>' +
     '</div>' +
     '<button class="mm-item" id="streamToggleBtn" aria-label="流式传输" title="流式传输：开=打字机流式输出，关=一次性输出">' + svgIcon('bolt', 16) + ' 流式传输</button>' +
-    '<button class="mm-item" id="defaultExpandBodyBtn" aria-label="默认展开正文" aria-pressed="false" title="开启后 AI 回复的正文分区默认全部展开；关闭则回答结束后正文折叠，点击「展开」查看">' + svgIcon('eye', 16) + ' 默认展开正文</button>' +
+    '<button class="mm-item" id="defaultExpandBodyBtn" aria-label="默认展开正文" aria-pressed="false" title="开启后 AI 回复的正文直接平铺显示、不显示折叠条；关闭则回答结束后正文折叠，点击「展开」查看">' + svgIcon('eye', 16) + ' 默认展开正文</button>' +
     '<button class="mm-item" id="showReasoningBtn" aria-label="显示思考内容" aria-pressed="true" title="开启后显示 AI 的思考过程行（模型返回了思考内容时）；关闭则完全隐藏思考行">' + svgIcon('sparkle', 16) + ' 显示思考内容</button>' +
     '<button class="mm-item" id="floatBadgeWhenOpenBtn" aria-label="展开时显示任务角标" aria-pressed="false" title="开启后，写卡器主面板展开、AI 生成或写入酒馆时，左下角悬浮球也显示橙红运行角标，方便边看面板边切窗时保持任务状态可见；关闭则仅在面板收起或后台运行时显示。默认关闭，勾选才启用">' + svgIcon('gauge', 16) + ' 展开时显示任务角标</button>' +
     '<button class="mm-item" id="importOpenCharBtn" aria-label="写入后打开角色" aria-pressed="false" title="开启后，点「写入酒馆」成功会自动关闭写卡器界面，并在酒馆中打开该角色聊天；默认关闭，勾选才启用">' + svgIcon('users', 16) + ' 写入后打开角色</button>' +
@@ -9928,7 +9939,13 @@ html[data-theme="dark"] .chat-msg.assistant .bubble pre{background:#161618}
     '🚫【身份铁律 · 最高优先级 · 违反视为任务失败】\n' +
     '你是"写卡助手"，不是任何角色、不是小说作者、不是剧情参与者。\n' +
     '你的回复只允许四种成分：\n' +
-    '  ① 跟用户说明的话（**必须用 Markdown 排版**：段落之间空一行、`**加粗**`重点、`- ` 列表、表格、`---` 分隔线；不要糊成一大段）；\n' +
+    '  ① 跟用户说明的话（★必须严格按 Markdown 规范排版，前端按 Markdown 渲染；禁止糊成一大段纯文本）：\n' +
+    '     · 段落之间空一行；用 `##`/`###` 标题分节（不要用 `#` 一级标题），标题前后留空行；\n' +
+    '     · 重点用 `**加粗**`，字段名/指令/代码用反引号行内码；并列要点用 `- ` 无序列表，操作步骤用 `1. ` 有序列表，列表前后留空行、同组列表项连续不夹空行；\n' +
+    '     · 参数/对比/清单用 GFM 表格（表头行 + `|---|` 分隔行）；引用说明用 `>`；章节分隔用单独一行 `---`；\n' +
+    '     · 多行代码用 ``` 围栏并标注语言；`**`、反引号、表格竖线、列表标记必须成对闭合，禁止遗留未闭合标记；\n' +
+    '     · 禁止用 `====`、`【】`、纯空格缩进等非 Markdown 符号代替标题或列表，禁止把多个要点挤在同一行；\n' +
+    '     · 说明文字简洁、结构优先；::: 操作块内的卡片正文（世界书条目 content、description、开场白等）仍遵循各自字段规范（世界书条目用 YAML 中文格式，description/开场白分段分点），不要给操作块整体套 ```markdown 围栏；\n' +
     '  ② :::操作块（承载全部条目正文 / 顶层字段内容）；\n' +
     '  ③ ```html 代码块（状态栏 HTML / 前端界面 HTML）；\n' +
     '  ④ ```ejs 代码块（仅 EJS 多阶段人设场景使用；必须配合 <#escape-ejs>...</#escape-ejs> 外包裹 + 紧随一个 ```yaml 配置块）。\n' +
@@ -18730,6 +18747,10 @@ function _cwShowChangelogModal() {
   const old = D.getElementById('cwChangelogModal');
   if (old && old.parentNode) old.parentNode.removeChild(old);
   const ENTRIES = [
+    { v: '3.1.44', date: '2026-12-15', items: [
+      '「更多 → 偏好 → 默认展开正文」开启后，AI 回复的正文分区直接平铺显示、不再渲染「答 正文 收起」折叠条（代码 / 操作块 / 思考 / 标签等分区仍保留各自折叠，不受影响）；关闭开关恢复原有折叠条与点击展开行为，切换即时重渲染。',
+      '强化 Agent 聊天正文的 Markdown 规范：系统提示词把「跟用户说明的话」从一句话要求扩成完整强制清单（标题层级、段落空行、加粗 / 行内码、无序 / 有序列表、GFM 表格、引用、分隔线、代码围栏与标记成对闭合，禁止糊成一大段或用非 Markdown 符号代替结构），前端 fmtBubble 已支持对应渲染；::: 操作块内的世界书条目 content / description / 开场白仍遵循各自字段规范（条目 YAML 中文格式、描述分段分点），不整体套 Markdown 围栏。'
+    ]},
     { v: '3.1.43', date: '2026-12-15', items: [
       '聊天气泡改为豆包风视觉（参考手机端录屏与三张编辑区截图）：用户消息由灰底深字改为豆包蓝 #0064FC 实心气泡 + 白字 + 白色半透明多行下划线 + 柔和蓝色投影，大圆角、尾角略收；AI 消息由透明无气泡改为淡灰 #F5F5F5 圆角卡片 + 近黑字 #1D1D1D，行内代码用白底胶囊；窄屏/触屏正文放大到 15px、行高放宽、系统无衬线字体，暗色主题同步适配（蓝气泡提亮、AI 灰卡转深灰），流式生成中的临时气泡保持透明、完成后再套卡片。',
       '点击气泡直接进入编辑：用户消息单击气泡主体即打开编辑（对标手机端「点蓝色消息→底部修改抽屉」），不再先弹操作条；AI 消息因含思考行/代码块/折叠分区，保留「修改/复制/撤回/重试」胶囊操作条避免误触。PC 精细指针下 hover 用户气泡浮现操作条，复制/撤回/重试入口不丢；点击图片、链接、代码、折叠头或正在选中文本时不触发编辑。',
@@ -26802,7 +26823,7 @@ function buildPrompt(cardData, cardGenerated, messages, agentDirective) {
           _expandBodyBtn.classList.toggle('is-active', !!_cwDefaultExpandBody);
           _expandBodyBtn.setAttribute('aria-pressed', _cwDefaultExpandBody ? 'true' : 'false');
           _expandBodyBtn.title = _cwDefaultExpandBody
-            ? '默认展开正文：开（AI 回复的正文分区默认全部展开）'
+            ? '默认展开正文：开（正文直接平铺显示，不显示折叠条；代码/操作块/思考仍可折叠）'
             : '默认展开正文：关（回答结束后正文默认折叠，点「展开」查看）';
         };
         _syncExpandBodyBtn();
