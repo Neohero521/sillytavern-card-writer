@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  const VERSION = '3.1.38';
+  const VERSION = '3.1.39';
   try { window.__cwBuildTag = VERSION; } catch (_bt) {}
   const TAG = '[写卡器]';
 

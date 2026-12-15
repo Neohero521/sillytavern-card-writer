@@ -1615,7 +1615,7 @@
   //      全部内容当思考——消息[4] 实测思考 82→670 字全部进折叠，正文干净，假操作块消失。
   const CARDER_VERSION = 'v329.59';
   // ★v3.1.25：扩展自身版本号（index.js 注入 window.__cwBuildTag；兜底常量与 index.js/manifest/package 同步）
-  const CW_EXT_VERSION = '3.1.38';
+  const CW_EXT_VERSION = '3.1.39';
   function _cwExtVersion() {
     try {
       if (typeof window !== 'undefined' && window.__cwBuildTag) return String(window.__cwBuildTag);
@@ -13362,6 +13362,122 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
     return t;
   }
 
+  // ===== ★v3.1.39 尖括号开标签补全：AI 偶发把 <Analysis 写成漏结尾 '>'（在下一个 < 前 / 文末补 >）=====
+  // 用户明确规则：
+  //   ① 前提是文本里有 '<'，没有则原样返回（避免给普通文本误加 '>'）；
+  //   ② 仅对「标签形态」的 '<' 生效：可选 '/' 后紧跟字母起始的标签名（<Tag / </Tag），
+  //      像 'a < b'、'< 1'、'<=' 这类非标签 '<' 不进入标签态；
+  //   ③ 标签态中遇到下一个标签形态 '<' 时，先在它前面补 '>'（闭合前一个漏写的开尖括号）；
+  //      全文扫描结束仍处于标签态，则在末尾补 '>'；
+  //   ④ 代码区域整体保护、不做补全：``` 代码围栏、行首 ':::' 操作块（块内 script/regex JS）、
+  //      行内反引号代码；代码区跨越时保留外层标签态（代码块不是标签边界）。
+  // 注意：这里补的是「开标签自身的结尾 '>'」，不是补 '</Tag>' 闭合标签；配对闭合标签仍由
+  //       detectTruncation / salvageUnclosedBlocks 负责。
+  function _cwCloseUnclosedAngleTags(text) {
+    if (text == null) return '';
+    const s = String(text);
+    if (s.indexOf('<') < 0) return s; // 前提：有 '<' 才处理
+    const n = s.length;
+    let out = '';
+    let i = 0;
+    let mode = 'normal'; // normal | fence | opblock | inline
+    let inTag = false;    // 仅 normal：已见标签形态 '<' 但尚未遇到 '>'
+    const atLineStart = function (idx) {
+      let j = idx;
+      while (j > 0 && (s[j - 1] === ' ' || s[j - 1] === '\t')) j--;
+      return j === 0 || s[j - 1] === '\n';
+    };
+    while (i < n) {
+      const ch = s[i];
+      // —— 代码围栏：原样输出，直到行首闭合 ``` ——
+      if (mode === 'fence') {
+        out += ch; i++;
+        if (ch === '\n') {
+          let k = i;
+          while (k < n && (s[k] === ' ' || s[k] === '\t')) k++;
+          if (k < n && s[k] === '`' && s[k + 1] === '`' && s[k + 2] === '`') {
+            let le = s.indexOf('\n', k);
+            if (le < 0) le = n;
+            out += s.slice(i, le);
+            i = le;
+            mode = 'normal';
+          }
+        }
+        continue;
+      }
+      // —— ::: 操作块：原样输出，直到行首闭合 ::: ——
+      if (mode === 'opblock') {
+        out += ch; i++;
+        if (ch === '\n') {
+          let k = i;
+          while (k < n && (s[k] === ' ' || s[k] === '\t')) k++;
+          if (k < n && s[k] === ':' && s[k + 1] === ':' && s[k + 2] === ':') {
+            let le = s.indexOf('\n', k);
+            if (le < 0) le = n;
+            out += s.slice(i, le);
+            i = le;
+            mode = 'normal';
+          }
+        }
+        continue;
+      }
+      // —— 行内代码：原样输出，遇到反引号或换行退出 ——
+      if (mode === 'inline') {
+        out += ch; i++;
+        if (ch === '`' || ch === '\n') mode = 'normal';
+        continue;
+      }
+      // —— normal：反引号 → 围栏 / 行内代码 ——
+      if (ch === '`') {
+        let k = i, bt = 0;
+        while (k < n && s[k] === '`') { bt++; k++; }
+        if (atLineStart(i) && bt >= 3) {
+          mode = 'fence';
+          out += s.slice(i, k);
+          i = k;
+        } else {
+          mode = 'inline';
+          out += ch; i++;
+        }
+        continue;
+      }
+      // —— normal：行首 ::: 动作头 → 操作块 ——
+      if (ch === ':' && atLineStart(i)) {
+        const le = s.indexOf('\n', i);
+        const line = s.slice(i, le < 0 ? n : le);
+        if (/^[ \t]*:::\s*(?:upsert|update|delete|set|rename)\s+\S/i.test(line)) {
+          mode = 'opblock';
+          out += line;
+          i = le < 0 ? n : le;
+          continue;
+        }
+      }
+      // —— normal：标签形态 '<' ——
+      if (ch === '<') {
+        let k = i + 1;
+        if (k < n && s[k] === '/') k++;
+        if (k < n && /[A-Za-z]/.test(s[k])) {
+          if (inTag) out += '>'; // 前一个标签漏了 '>'，在下一个 '<' 前补上
+          inTag = true;
+          out += ch; i++;
+          continue;
+        }
+        out += ch; i++; // 非标签形态（a < b、<=、<1）原样
+        continue;
+      }
+      // —— normal：'>' 结束当前标签态 ——
+      if (ch === '>') {
+        inTag = false;
+        out += ch; i++;
+        continue;
+      }
+      out += ch; i++;
+    }
+    if (inTag) out += '>'; // 全文结束仍未闭合 → 文末补 '>'
+    return out;
+  }
+  try { window.__cwCloseAngleTags = _cwCloseUnclosedAngleTags; } catch (_caHookErr) {}
+
   // ===== 续写拼接：把续写内容无损接到截断文本后面（去重复围栏行/行重叠/半行重叠）=====
   function stitchContinuation(prev, next) {
     let base = String(prev || '').replace(/\r\n/g, '\n');
@@ -18440,6 +18556,9 @@ function _cwShowChangelogModal() {
   const old = D.getElementById('cwChangelogModal');
   if (old && old.parentNode) old.parentNode.removeChild(old);
   const ENTRIES = [
+    { v: '3.1.39', date: '2026-12-15', items: [
+      '修复 AI 偶发把 XML 风格开标签写成漏结尾尖括号（如 <Analysis 后直接换行或紧接下一个 <）导致后续解析 / 渲染吞内容：AI 回复最终清洗时自动补全——遇到下一个标签形态的 < 前先补 >，全文结束仍未闭合也在末尾补 >；仅处理 <字母 或 </字母 开头的标签形态，``` 代码围栏、::: 操作块内的 script/regex 代码与行内代码整体跳过，避免把 i<n 等比较运算符误补成标签。'
+    ]},
     { v: '3.1.38', date: '2026-12-13', items: [
       '「更多 → 偏好」新增「展开时显示任务角标」开关（默认关闭）：开启后写卡器主面板展开、AI 生成或写入酒馆时，左下角悬浮球也会显示橙红运行角标，方便边看面板边切换窗口时保持任务状态可见；关闭则保持原有“仅面板收起 / 后台运行时显示”的行为，收起态角标不受影响。'
     ]},
@@ -34205,6 +34324,8 @@ async function clearSnapshotsAfter(msgIndex) {
         // 4) 收尾：多余空行
         t = t.replace(/\n{3,}/g, '\n\n');
         t = t.replace(/\n{4,}/g, '\n\n\n');
+        // ★v3.1.39：补全漏写结尾 '>' 的开标签（<Analysis 等），代码块 / 操作块内不处理
+        try { t = _cwCloseUnclosedAngleTags(t); } catch (_angleErr) {}
         t = t.trim();
         return t;
       }

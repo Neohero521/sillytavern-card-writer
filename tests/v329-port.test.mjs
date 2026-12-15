@@ -560,9 +560,9 @@ assert.match(v329, /setCurrentMessages\(_cardMsgs\)/, '导入消息应经统一�
 assert.match(v329, /rerenderChatMessages\(\)/, '导入后应重渲染消息');
 assert.match(v329, /saveToStorage\(\)/, '导入后应持久化');
 // ⑦ 版本号三处同步
-assert.equal(v329.match(/const CW_EXT_VERSION = '([^']+)'/)[1], '3.1.38');
-assert.equal(index.match(/const VERSION = '([^']+)'/)[1], '3.1.38');
-assert.equal(manifest.version, '3.1.38');
+assert.equal(v329.match(/const CW_EXT_VERSION = '([^']+)'/)[1], '3.1.39');
+assert.equal(index.match(/const VERSION = '([^']+)'/)[1], '3.1.39');
+assert.equal(manifest.version, '3.1.39');
 
 // ===== 3.1.34：左上角模型徽章 / 世界书条目窄窗防挤压 / 条目吸顶与折叠滚动校正 =====
 assert.match(v329, /id="cwModelBadge"/, '顶栏应有当前模型徽章容器');
@@ -637,6 +637,46 @@ assert.match(v329, /_cwFloatBadgeWhenOpen = localStorage\.getItem\('szxq_float_b
 assert.match(v329, /getElementById\('floatBadgeWhenOpenBtn'\)/, '开关应在偏好面板绑定');
 assert.match(v329, /busy && \(_hidden \|\| _badgeWhenOpen\)/, '角标显示条件应在开关开启时放行面板展开态');
 assert.match(v329, /v: '3\.1\.38'/, '应用内更新日志应有 3.1.38 条目');
+
+// ===== 3.1.39：AI 回复尖括号开标签自动补全（cleanAIReply；仅标签形态 + 代码区保护）=====
+assert.match(v329, /function _cwCloseUnclosedAngleTags\(/, '应有尖括号开标签补全函数');
+assert.match(v329, /_cwCloseUnclosedAngleTags\(t\)/, 'cleanAIReply 收尾应调用补全函数');
+assert.match(v329, /v: '3\.1\.39'/, '应用内更新日志应有 3.1.39 条目');
+{
+  const body = v329.slice(v329.indexOf('function _cwCloseUnclosedAngleTags('), v329.indexOf('function stitchContinuation(')) +
+    '\nreturn _cwCloseUnclosedAngleTags;';
+  const closeAngle = new Function(body)();
+  // 前提：无 < 原样
+  assert.equal(closeAngle('普通文本没有尖括号'), '普通文本没有尖括号', '无 < 时必须原样返回');
+  // 正常成对 / 自闭合 / 闭合标签不变
+  assert.equal(closeAngle('<Analysis>x</Analysis>'), '<Analysis>x</Analysis>', '成对标签不应改动');
+  assert.equal(closeAngle('<StatusPlaceHolderImpl/>'), '<StatusPlaceHolderImpl/>', '自闭合标签不应改动');
+  assert.equal(closeAngle('</Analysis>'), '</Analysis>', '完整闭合标签不应改动');
+  // 文末缺 > 补全
+  assert.equal(closeAngle('<Analysis'), '<Analysis>', '文末漏写 > 应在末尾补上');
+  assert.equal(closeAngle('</Analysis'), '</Analysis>', '闭合标签漏写 > 也应补上');
+  // 下一个标签 < 前补 >
+  assert.equal(closeAngle('<Analysis<UpdateVariable'), '<Analysis><UpdateVariable>', '下一个标签前应先补前一个的 >');
+  // 非标签形态 < 不处理
+  assert.equal(closeAngle('a < b 且 x<=y 且 <1'), 'a < b 且 x<=y 且 <1', '比较运算符 / 小于号数字不得误补');
+  // 代码围栏保护（含未闭合围栏）
+  const fence = '```js\nconst x = i<n;\n```';
+  assert.equal(closeAngle(fence), fence, '闭合代码围栏内的 < 不得补全');
+  const openFence = '```js\nconst x=i<n;';
+  assert.equal(closeAngle(openFence), openFence, '未闭合代码围栏内的 < 不得补全');
+  // ::: 操作块保护
+  const op = '::: upsert script:foo\nconst x = i<n;\n:::';
+  assert.equal(closeAngle(op), op, '::: 操作块内 script 代码不得补全');
+  // 行内代码保护
+  const inline = '用 `i<n` 比较';
+  assert.equal(closeAngle(inline), inline, '行内反引号代码不得补全');
+  // 跨代码块：代码块内 < 不补；外层未闭合标签态跨代码块保留，在下一个标签形态 <（</Analysis）前补 >
+  const mixed = '<Analysis\n```js\ni<n\n```\n</Analysis>';
+  assert.equal(closeAngle(mixed), '<Analysis\n```js\ni<n\n```\n></Analysis>', '代码块内 < 不补；外层标签态跨代码块保留并在下一个标签 < 前补 >');
+  // 幂等
+  const fixed = closeAngle('<Analysis<UpdateVariable');
+  assert.equal(closeAngle(fixed), fixed, '补全结果再次清洗应幂等不变');
+}
 
 // ===== 3.1.27：备用开场白误报截断修复 + 续写上游故障快速失败 + 断点续写协议感知 =====
 // ① 检测器：自闭合占位标签 / 围栏内标签示例不得误报；真未闭合标签与断在宏中间仍要检出
