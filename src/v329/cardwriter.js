@@ -1615,7 +1615,7 @@
   //      全部内容当思考——消息[4] 实测思考 82→670 字全部进折叠，正文干净，假操作块消失。
   const CARDER_VERSION = 'v329.59';
   // ★v3.1.25：扩展自身版本号（index.js 注入 window.__cwBuildTag；兜底常量与 index.js/manifest/package 同步）
-  const CW_EXT_VERSION = '3.1.45';
+  const CW_EXT_VERSION = '3.1.44';
   function _cwExtVersion() {
     try {
       if (typeof window !== 'undefined' && window.__cwBuildTag) return String(window.__cwBuildTag);
@@ -3463,8 +3463,6 @@ svg.ic{display:inline-block;vertical-align:-.18em;flex-shrink:0;transition:color
 /* 通用按钮焦点环（无障碍）*/
 .quick-btn:focus-visible,.qa-mini:focus-visible,.ctx-mod:focus-visible,.icon-btn:focus-visible,.tab-btn:focus-visible,.pv-mini-btn:focus-visible,.btn-send:focus-visible,.btn:focus-visible{outline:none;box-shadow:0 0 0 3px var(--accent-soft-strong),0 0 0 1px var(--accent)}
 .main{flex:1 1 0;display:flex;min-height:0;overflow:hidden;position:relative}
-/* ★3.1.45 移动端三栏切换条：桌面默认隐藏，仅移动媒体查询内 display:flex */
-.cw-mobile-panel-tabs{display:none}
 /* ★优化：滑动切换进度指示条——竖屏左右滑动时顶部的细条，随手指进度伸缩，切换成功即淡出 */
 .swipe-indicator{position:absolute;top:0;left:0;height:3px;width:0;background:linear-gradient(90deg,var(--accent),var(--sage));opacity:0;transition:opacity .15s ease,width .15s ease,background .15s ease;z-index:30;pointer-events:none;border-radius:0 2px 2px 0}
 .swipe-indicator.on{opacity:1}
@@ -4357,11 +4355,7 @@ html,body{scrollbar-gutter:stable}
 .cp-section-header:hover{background:var(--surface-sink)}
 .cp-section-icon{width:18px;height:18px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:700;flex-shrink:0;background:var(--surface-sink);color:var(--muted)}
 .cp-section-label{font-size:.9em;font-weight:600;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.cp-section-preview{font-size:.8em;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1 1 auto;min-width:0;max-width:none}
-.cp-section-header.has-preview .cp-section-label{flex:0 1 auto;max-width:32%}
-.cp-section-preview strong{color:var(--ink-soft);font-weight:700}
-.cp-section-preview .cp-preview-code{font-family:var(--mono,ui-monospace,SFMono-Regular,Menlo,Consolas,monospace);font-size:.92em;background:var(--surface-sink);border:1px solid var(--hairline);border-radius:4px;padding:0 4px;color:var(--ink-soft)}
-.cp-section-preview .cp-preview-link{color:var(--accent-deep);text-decoration:none}
+.cp-section-preview{font-size:.8em;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:200px}
 .cp-section-toggle{font-size:.78em;color:var(--accent);flex-shrink:0;padding:0 4px}
 .cp-section-body{padding:6px 6px 8px 8px;font-size:1.02em;line-height:1.75;white-space:pre-wrap;word-break:break-word}
 .cp-section-body.collapsed{display:none}
@@ -5618,42 +5612,6 @@ html[data-theme="dark"] .chat-msg.assistant .bubble pre{background:#161618}
   .ctx-bar{display:none}
   .chat-messages{padding-top:4px}
   .chat-msg{margin-bottom:8px}
-}
-/* ===== ★3.1.45 移动端设计优化汇总（全部仅在 ≤900px / 触屏矮横屏生效，桌面不受影响） ===== */
-@media(max-width:900px),(pointer:coarse) and (max-height:600px){
-  /* 常驻三栏切换条：.app 流内子项，不参与 .main 横向滑动；键盘弹起时隐藏 */
-  .cw-mobile-panel-tabs{display:flex;align-items:stretch;gap:4px;padding:6px 10px;background:var(--surface);border-bottom:1px solid var(--hairline);flex-shrink:0;z-index:20}
-  .cw-mobile-panel-tabs .cw-mpt-btn{flex:1 1 0;min-width:0;display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:38px;padding:0 8px;border:none;background:transparent;border-radius:10px;font:600 13px/1 var(--font);color:var(--ink-soft);cursor:pointer;-webkit-tap-highlight-color:transparent;touch-action:manipulation;transition:background .15s ease,color .15s ease}
-  .cw-mobile-panel-tabs .cw-mpt-btn svg{width:16px;height:16px;flex-shrink:0}
-  .cw-mobile-panel-tabs .cw-mpt-btn.active{background:var(--accent-soft);color:var(--accent-deep)}
-  .cw-mobile-panel-tabs .cw-mpt-btn.active svg{color:var(--accent)}
-  html.cw-keyboard-open .cw-mobile-panel-tabs{display:none}
-
-  /* ---- 聊天界面：气泡宽度 / composer 触控 / 折叠条 ---- */
-  .chat-msg.assistant .bubble{max-width:88%}
-  .chat-msg.user .bubble{max-width:82%}
-  .composer-bar{gap:6px}
-  .composer-left{gap:6px}
-  .composer-left .pill-btn{min-height:32px}
-  .composer-right{gap:6px}
-  .cp-section-header{min-height:38px;padding:6px 8px}
-  .cp-section-preview{font-size:12px}
-  .cp-section-label{font-size:12.5px}
-
-  /* ---- 角色卡预览（右栏）：卡片密度 / 触控 / 新增按钮全宽 ---- */
-  .preview-header{height:48px;padding:0 12px}
-  .preview-header .pv-title{font-size:15px}
-  .pv-header-actions .icon-btn{width:38px;height:38px}
-  .preview-body{padding:12px}
-  .pv-section{padding:12px;margin-bottom:10px;border-radius:12px}
-  .pv-section h3{font-size:13px;margin-bottom:7px}
-  .pv-section .pv-content{font-size:12.5px;line-height:1.65}
-  .pv-section .pv-toggle{min-height:32px;display:inline-flex;align-items:center}
-  .pv-alt-add .pv-mini-btn{width:100%;justify-content:center;min-height:40px;font-size:13px;border-radius:10px}
-
-  /* ---- 更多菜单：移动端底部抽屉（桌面仍为右上下拉） ---- */
-  .more-menu{position:fixed;left:0;right:0;bottom:0;top:auto;width:100%;max-height:84vh;border-radius:20px 20px 0 0;padding:10px 12px calc(14px + env(safe-area-inset-bottom));box-shadow:0 -12px 40px rgba(15,23,42,.22);z-index:300}
-  .more-menu .mm-item{min-height:44px;font-size:14px;border-radius:10px}
 }
 `;
 
@@ -7173,30 +7131,6 @@ html[data-theme="dark"] .chat-msg.assistant .bubble pre{background:#161618}
 
   // ★v317：思考不再来自消息文本解析——msg.reasoning 走独立通道，渲染时在正文前
   //   输出 deepseek-harness ReasoningRow 1:1 移植的思考行（data-state=ok，初始折叠）。
-  // ★3.1.45 折叠分区预览：正文走轻量内联 Markdown 渲染（粗体/斜体/行内代码/链接/删除线），
-  //   让 ** 等符号在折叠条上直接生效；操作块/代码/思考/标签等仍用转义纯文本保留源码语义。
-  //   安全：先 escHtml 转义，再仅插入白名单标签；链接协议限定 http/https，杜绝 javascript: 注入。
-  function renderInlineMdPreview(raw, maxLen) {
-    let s = safeStr(raw);
-    s = s.replace(/\s+/g, ' ').trim();
-    if (maxLen && s.length > maxLen) s = s.slice(0, maxLen);
-    // 去掉行首块级/列表标记（标题 #、引用 >、无序列表 -/*/•、有序列表 1.），避免预览露出裸符号
-    s = s.replace(/^#{1,6}\s+/, '').replace(/^>\s?/, '').replace(/^[-*•]\s+/, '').replace(/^\d+[.)]\s+/, '');
-    s = escHtml(s);
-    // 行内代码优先（代码内符号不参与其它解析）
-    s = s.replace(/`([^`\n]+)`/g, '<code class="cp-preview-code">$1</code>');
-    // 链接（仅 http/https；escHtml 已转义 & < > " '）
-    s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)"']+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer" class="cp-preview-link">$1</a>');
-    // 粗体 / 斜体 / 下划线粗体 / 删除线
-    s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
-    s = s.replace(/(^|[^*])\*([^*\n]+)\*(?!\*)/g, '$1<em>$2</em>');
-    s = s.replace(/__([^_]+)__/g, '<strong>$1</strong>');
-    s = s.replace(/~~([^~]+)~~/g, '<del>$1</del>');
-    // 截断/未配对残留的裸标记（成对者已被替换为标签）
-    s = s.replace(/\*\*/g, '').replace(/`/g, '');
-    return s;
-  }
-
   function renderMessageSections(sections, msgIdx, reasoning) {
     let _thinkHtml = '';
     // dsh: 空块判定用 trim（hasNonWhitespace），正文保留原始文本（「omits blank blocks without trimming body text」）
@@ -7338,15 +7272,8 @@ html[data-theme="dark"] .chat-msg.assistant .bubble pre{background:#161618}
         cls = 'cp-section-content';
       }
       // ★v317：折叠预览统一取正文/操作块首段（思考预览由 ReasoningRow 摘要承担）
-      // ★3.1.45：正文分区折叠预览渲染内联 Markdown（** 等生效）；操作块/代码/思考/标签保持转义纯文本
-      let preview = '';
-      const _previewRaw = String(_opDisplay != null ? _opDisplay : (sec.content || ''));
-      const _isBodyPreview = !sec.type || sec.type === 'content';
-      if (_isBodyPreview) {
-        preview = renderInlineMdPreview(_previewRaw, 80);
-      } else {
-        preview = _previewRaw.slice(0, 80).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-      }
+      let preview;
+      preview = String(_opDisplay != null ? _opDisplay : (sec.content || '')).slice(0, 80).replace(/&/g, '&amp;').replace(/</g, '&lt;');
       // ★3.1.44：「默认展开正文」开启时，正文分区直接平铺、不渲染折叠条（用户明确要求）；
       //   代码/操作块/思考/标签等其他分区仍走原折叠逻辑，不受开关影响。
       if (_cwDefaultExpandBody && _isBodySec) {
@@ -7356,7 +7283,7 @@ html[data-theme="dark"] .chat-msg.assistant .bubble pre{background:#161618}
         return;
       }
       html += '<div class="cp-section ' + cls + '">';
-      html += '<div class="cp-section-header' + ((isCollapsed && preview) ? ' has-preview' : '') + '" data-section-key="' + stateKey + '" data-collapsed="' + (isCollapsed ? 'true' : 'false') + '">';
+      html += '<div class="cp-section-header" data-section-key="' + stateKey + '" data-collapsed="' + (isCollapsed ? 'true' : 'false') + '">';
       html += '<span class="cp-section-icon">' + icon + '</span>';
       html += '<span class="cp-section-label">' + label + '</span>';
       if (isCollapsed && preview) html += '<span class="cp-section-preview">' + preview + '...</span>';
@@ -18585,7 +18512,7 @@ function _sendPanelStyle() {
     '.cw-gen-hint{font-size:10.5px;line-height:1.5;color:var(--muted);padding:2px 0 6px 84px;word-break:break-all}',
     '.cw-gen-hint.warn{color:var(--terra)}',
     '@keyframes cwSendCardIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}',
-    '@media(max-width:900px),(pointer:coarse) and (max-height:600px){.send-content-panel{height:100%;max-height:100%;min-height:0;overflow:hidden}.send-content-panel .cw-send-panel{width:100%;height:100%;max-height:100%;min-height:0;display:flex;flex-direction:column;overflow:hidden}.cw-send-cols{flex:1 1 0;min-height:0;-webkit-overflow-scrolling:touch;overflow-y:auto;overscroll-behavior:contain;padding-bottom:max(18px,env(safe-area-inset-bottom))}.cw-send-cols>.cw-send-col.active{min-height:0}.cw-send-tabs{-webkit-overflow-scrolling:touch}/* ★3.1.45 移动端左栏：4 个分类 tab 均分不裁切；底栏批量钮一行、主按钮独占一行；卡片字号放大 */.cw-send-tabs{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;padding:8px 10px;overflow-x:visible}.cw-send-tab{flex:none;width:100%;min-width:0;padding:9px 2px;font-size:12px;border-radius:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.cw-send-foot{gap:8px;padding:10px 12px calc(12px + env(safe-area-inset-bottom))}.cw-send-foot .cw-preset{flex:1 1 0;min-height:38px;padding:0 6px;font-size:12px;border-radius:10px}.cw-send-foot .cw-send-done{flex:1 1 100%;min-height:42px;font-size:14px;border-radius:12px;margin-left:0}.cw-send-card{padding:11px 12px;gap:10px}.cw-send-title{font-size:13px}.cw-send-desc{font-size:12px;line-height:1.55}.cw-send-tok{font-size:10.5px}.cw-send-head b{font-size:15px}.cw-send-head span{font-size:11.5px}}',
+    '@media(max-width:900px),(pointer:coarse) and (max-height:600px){.send-content-panel{height:100%;max-height:100%;min-height:0;overflow:hidden}.send-content-panel .cw-send-panel{width:100%;height:100%;max-height:100%;min-height:0;display:flex;flex-direction:column;overflow:hidden}.cw-send-cols{flex:1 1 0;min-height:0;-webkit-overflow-scrolling:touch;overflow-y:auto;overscroll-behavior:contain;padding-bottom:max(18px,env(safe-area-inset-bottom))}.cw-send-cols>.cw-send-col.active{min-height:0}.cw-send-tabs{-webkit-overflow-scrolling:touch}}',
     // ★v3.1.26 PC 左栏：旧结构只有 .cw-send-cols 内部滚动，鼠标落在生成设置/提示词卡片上滚轮无效。
     //   PC 改为整个面板单一滚动容器：所有区块随面板滚动，分类 Tab 吸顶、底部操作条吸底，滚轮 anywhere 可用。
     '@media(min-width:901px){.send-content-panel .cw-send-panel{overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain}.send-content-panel .cw-send-cols{flex:0 0 auto;min-height:0;overflow:visible}.send-content-panel .cw-send-tabs{position:sticky;top:0;z-index:6;background:var(--surface);box-shadow:0 1px 0 var(--hairline)}.send-content-panel .cw-send-foot{position:sticky;bottom:0;z-index:6;background:var(--surface);box-shadow:0 -1px 0 var(--hairline)}.send-content-panel .cw-send-head{background:var(--surface)}}',
@@ -18820,11 +18747,6 @@ function _cwShowChangelogModal() {
   const old = D.getElementById('cwChangelogModal');
   if (old && old.parentNode) old.parentNode.removeChild(old);
   const ENTRIES = [
-    { v: '3.1.45', date: '2026-12-15', items: [
-      'AI 聊天里折叠分区（正文）的预览摘要改为内联 Markdown 富文本渲染：**加粗**、*斜体*、行内代码、http/https 链接等符号直接生效，不再显示裸星号 / 反引号；操作块、代码块、思考与标签分区仍保持转义纯文本，保留源码语义。',
-      '移动端新增常驻三栏切换条（发送内容 / 聊天 / 角色预览），替代此前只能靠滑动手势切换；切换条位于主面板流内、不随三栏横向滑动，键盘弹起时自动隐藏，当前栏高亮并同步 aria-selected。',
-      '移动端界面整体优化：聊天气泡宽度按 AI / 用户分别放宽、composer 工具按钮触控高度与间距收紧；左栏四个分类 tab 改为均分网格不再横向裁切，底部批量按钮一行、「回到聊天」主按钮独占一行并加大触控；右侧预览卡片密度与字号优化、「新增备用开场白」按钮全宽触控；「更多」菜单在手机上变为底部抽屉（大圆角 + 底部安全区），统一触控尺寸与安全区留白。'
-    ]},
     { v: '3.1.44', date: '2026-12-15', items: [
       '「更多 → 偏好 → 默认展开正文」开启后，AI 回复的正文分区直接平铺显示、不再渲染「答 正文 收起」折叠条（代码 / 操作块 / 思考 / 标签等分区仍保留各自折叠，不受影响）；关闭开关恢复原有折叠条与点击展开行为，切换即时重渲染。',
       '强化 Agent 聊天正文的 Markdown 规范：系统提示词把「跟用户说明的话」从一句话要求扩成完整强制清单（标题层级、段落空行、加粗 / 行内码、无序 / 有序列表、GFM 表格、引用、分隔线、代码围栏与标记成对闭合，禁止糊成一大段或用非 Markdown 符号代替结构），前端 fmtBubble 已支持对应渲染；::: 操作块内的世界书条目 content / description / 开场白仍遵循各自字段规范（条目 YAML 中文格式、描述分段分点），不整体套 Markdown 围栏。'
@@ -25917,8 +25839,6 @@ function buildPrompt(cardData, cardGenerated, messages, agentDirective) {
         bindPreviewControls();
         bindScrollControls();
         bindSwipeGesture();
-        // ★3.1.45 移动端常驻三栏切换条：bindEvents 在 renderChatUI 渲染完成后调用，此时 .app/.main 已就绪，幂等补建（openEditor 顶层首次尝试可能早于 iframe DOM）
-        try { _ensureMobilePanelTabs(); } catch (_mptBindErr) {}
       }
 
       // ★v242 bindClearInput（从 bindEvents 抽出，依赖同闭包，签名不变）
@@ -26038,8 +25958,6 @@ function buildPrompt(cardData, cardGenerated, messages, agentDirective) {
         try {
           const mainEl = doc.querySelector('.main');
           if (!mainEl) return;
-          // ★3.1.45 切面板时幂等确保移动切换条存在（首次渲染时序 / DOM 重建兜底）
-          try { _ensureMobilePanelTabs(); } catch (_mptLazyErr) {}
           const panelName = (name === 'send' || name === 'preview') ? name : 'chat';
           mainEl.classList.toggle('tab-send', panelName === 'send');
           mainEl.classList.toggle('tab-preview', panelName === 'preview');
@@ -26068,54 +25986,7 @@ function buildPrompt(cardData, cardGenerated, messages, agentDirective) {
             }
           });
           try { window.__cwActiveMainPanel = panelName; } catch (_) {}
-          // ★3.1.45 同步移动端三栏切换条激活态
-          try {
-            const _mpt = doc.getElementById('cwMobilePanelTabs');
-            if (_mpt) {
-              _mpt.querySelectorAll('.cw-mpt-btn').forEach(function(b) {
-                const _on = b.getAttribute('data-panel') === panelName;
-                b.classList.toggle('active', _on);
-                b.setAttribute('aria-selected', _on ? 'true' : 'false');
-              });
-            }
-          } catch (_mptErr) {}
         } catch (_) {}
-      }
-      // ★3.1.45 移动端常驻三栏切换条：作为 .app 流内子项插到 .main 前（不参与 .main 横向滑动），
-      //   桌面端由 CSS display:none 隐藏；点击走 __cwSetMainPanel，与滑动手势并存。
-      function _ensureMobilePanelTabs() {
-        try {
-          const existed = doc.getElementById('cwMobilePanelTabs');
-          if (existed) return existed;
-          const app = doc.querySelector('.app');
-          const mainEl = doc.querySelector('.main');
-          if (!app || !mainEl) return null;
-          const bar = doc.createElement('nav');
-          bar.id = 'cwMobilePanelTabs';
-          bar.className = 'cw-mobile-panel-tabs';
-          bar.setAttribute('role', 'tablist');
-          bar.setAttribute('aria-label', '面板切换');
-          const _mptItems = [
-            ['send', 'list', '发送内容'],
-            ['chat', 'chat', '聊天'],
-            ['preview', 'eye', '角色预览']
-          ];
-          _mptItems.forEach(function(it) {
-            const b = doc.createElement('button');
-            b.type = 'button';
-            b.className = 'cw-mpt-btn';
-            b.setAttribute('role', 'tab');
-            b.setAttribute('data-panel', it[0]);
-            b.setAttribute('aria-selected', 'false');
-            b.innerHTML = svgIcon(it[1], 16) + '<span>' + it[2] + '</span>';
-            b.addEventListener('click', function() {
-              try { if (typeof window.__cwSetMainPanel === 'function') window.__cwSetMainPanel(it[0]); } catch (_) {}
-            });
-            bar.appendChild(b);
-          });
-          app.insertBefore(bar, mainEl);
-          return bar;
-        } catch (_) { return null; }
       }
       try {
         let _panelResizeTimer = null;
@@ -26128,12 +25999,6 @@ function buildPrompt(cardData, cardGenerated, messages, agentDirective) {
         }, { passive: true });
       } catch (_) {}
       _cwMountGlobal('__cwSetMainPanel', _setActiveMainPanel);
-
-      // ★3.1.45 移动端常驻三栏切换条（发送/聊天/预览），与滑动手势并存；桌面 CSS 隐藏
-      try {
-        const _mptBar = _ensureMobilePanelTabs();
-        if (_mptBar) _setActiveMainPanel(window.__cwActiveMainPanel || 'chat');
-      } catch (_mptInitErr) {}
 
       // ★v242 bindSwipeGesture（从 bindEvents 抽出，依赖同闭包，签名不变）
       function bindSwipeGesture() {
