@@ -560,9 +560,9 @@ assert.match(v329, /setCurrentMessages\(_cardMsgs\)/, '导入消息应经统一�
 assert.match(v329, /rerenderChatMessages\(\)/, '导入后应重渲染消息');
 assert.match(v329, /saveToStorage\(\)/, '导入后应持久化');
 // ⑦ 版本号三处同步
-assert.equal(v329.match(/const CW_EXT_VERSION = '([^']+)'/)[1], '3.1.49');
-assert.equal(index.match(/const VERSION = '([^']+)'/)[1], '3.1.49');
-assert.equal(manifest.version, '3.1.49');
+assert.equal(v329.match(/const CW_EXT_VERSION = '([^']+)'/)[1], '3.1.50');
+assert.equal(index.match(/const VERSION = '([^']+)'/)[1], '3.1.50');
+assert.equal(manifest.version, '3.1.50');
 
 // ===== 3.1.46：去掉黄色暂停 UI + 长按真正停止 =====
 assert.doesNotMatch(v329, /svgIcon\('stop', 16, 'stop-icon'\)/, '生成中不再注入黄色暂停方块图标');
@@ -637,7 +637,7 @@ assert.match(v329, /v: '3\.1\.48'/, '应用内更新日志应有 3.1.48 条目')
 
 // ===== 3.1.49：展开态对齐手机豆包（隐藏 ⊕ / 移动近全屏 / 细滚动条） =====
 assert.match(v329, /#composer\.is-expanded #chatAttachBtn\{display:none\}/, '展开态应隐藏 ⊕，只留蓝色 ↑');
-assert.match(v329, /cwComposerExpandUp/, '移动展开应有上滑进入动画');
+assert.match(v329, /cwComposerExpandIn/, '展开应有进入动画（3.1.50 更名）');
 assert.match(v329, /height:100dvh/, '移动展开应近全屏（100dvh）');
 assert.match(v329, /::-webkit-scrollbar\{width:5px\}/, '超 3 行滚动应显示细滚动条');
 assert.match(v329, /v: '3\.1\.49'/, '应用内更新日志应有 3.1.49 条目');
@@ -646,6 +646,16 @@ assert.match(v329, /html\.cw-composer-fullscreen \.chat-panel\{transform:none !i
 assert.match(v329, /classList\.add\('cw-composer-fullscreen'\)/, '打开展开时应加全屏 class');
 assert.match(v329, /classList\.remove\('cw-composer-fullscreen'\)/, '收起展开时应移除全屏 class');
 assert.match(v329, /#composer\.is-expanded \.cw-composer-expand\{top:max\(10px,env\(safe-area-inset-top,0px\)\)/, '移动展开钮应避让顶部安全区');
+
+// ===== 3.1.50：展开/收起双向动画状态机 =====
+assert.match(v329, /cwComposerExpandOut/, '应有收起退出关键帧');
+assert.match(v329, /cwComposerExpandInPc/, '应有 PC 展开进入关键帧');
+assert.match(v329, /cwComposerExpandOutPc/, '应有 PC 收起退出关键帧');
+assert.match(v329, /is-closing/, '收起应先进入 is-closing 状态播放退出动画');
+assert.match(v329, /function _cwFinishComposerClose\(/, '应有收起动画收尾函数');
+assert.match(v329, /animationend/, '应收听退出动画结束');
+assert.match(v329, /__cwCloseTimer/, '应有收起超时兜底定时器');
+assert.match(v329, /v: '3\.1\.50'/, '应用内更新日志应有 3.1.50 条目');
 
 // ===== 3.1.34：左上角模型徽章 / 世界书条目窄窗防挤压 / 条目吸顶与折叠滚动校正 =====
 assert.match(v329, /id="cwModelBadge"/, '顶栏应有当前模型徽章容器');

@@ -1615,7 +1615,7 @@
   //      全部内容当思考——消息[4] 实测思考 82→670 字全部进折叠，正文干净，假操作块消失。
   const CARDER_VERSION = 'v329.59';
   // ★v3.1.25：扩展自身版本号（index.js 注入 window.__cwBuildTag；兜底常量与 index.js/manifest/package 同步）
-  const CW_EXT_VERSION = '3.1.49';
+  const CW_EXT_VERSION = '3.1.50';
   function _cwExtVersion() {
     try {
       if (typeof window !== 'undefined' && window.__cwBuildTag) return String(window.__cwBuildTag);
@@ -18760,6 +18760,10 @@ function _cwShowChangelogModal() {
   const old = D.getElementById('cwChangelogModal');
   if (old && old.parentNode) old.parentNode.removeChild(old);
   const ENTRIES = [
+    { v: '3.1.50', date: '2026-12-16', items: [
+      '主输入区展开 / 收起动画优化为双向连贯过渡：移动端展开自底部上滑进入、收起对称下滑退出，PC 居中大卡缩放淡入、缩小淡出，展开 / 收起图标带弹性切换；收起时先播放退出动画再移除展开态（animationend + 480ms 超时兜底），快速反复开合可正确打断重入，遮罩淡入淡出与面板同步。',
+      '修复旧版收起无退出动画（移动移除 class 瞬切、PC 固定高度回到 auto 无法过渡）的生硬感；展开态不再叠加 height 过渡，改由 transform / opacity 主导，多端动画曲线统一；3.1.49 的展开隐藏 ⊕、移动近全屏贴边、细滚动条与解除移动栏 transform 包含块等行为保留。'
+    ]},
     { v: '3.1.49', date: '2026-12-15', items: [
       '对照手机豆包真机录屏细化主输入区展开态：进入展开大编辑面板后底部只保留蓝色圆形 ↑ 发送钮、隐藏 ⊕（收起回内嵌后恢复），发送钮在展开态略放大并右对齐；移动端展开由带边距圆角浮卡改为近全屏白色编辑页贴边显示（去圆角 / 投影与压暗遮罩、自底部上滑进入、顶 / 底留安全区），PC 仍为居中大卡。',
       '超过 3 行的文本区内部滚动时显示 5px 细滚动条（color-mix 取主题墨色透明度，明暗自适应），展开态文本顶部对齐、弹性填满并独立滚动；内嵌态 1/2/3 行分档、右上角展开钮、⊕ 粗描边圆圈与 3.1.47 网格面板均保持不变。'
@@ -27720,7 +27724,7 @@ function buildPrompt(cardData, cardGenerated, messages, agentDirective) {
 .composer{display:flex;flex-direction:column;align-items:stretch;gap:0;max-width:860px;margin:0 auto;
   padding:11px 12px 9px;border-radius:22px;background:var(--surface);border:1px solid var(--hairline);
   box-shadow:0 6px 22px rgba(15,23,42,.06);
-  transition:border-color .15s ease,box-shadow .15s ease,height .28s cubic-bezier(.32,.72,0,1),border-radius .2s ease}
+  transition:border-color .15s ease,box-shadow .15s ease,border-radius .2s ease}
 .composer:focus-within{border-color:var(--accent-border);box-shadow:0 8px 26px rgba(15,23,42,.08),0 0 0 3px var(--accent-soft)}
 .composer .chat-input{flex:0 0 auto;width:100%;min-height:26px;max-height:none;padding:2px 4px 4px;border:none;background:transparent;
   box-shadow:none;font-size:15px;line-height:1.5;resize:none;color:var(--ink);vertical-align:top;overflow-y:hidden}
@@ -27752,7 +27756,7 @@ function buildPrompt(cardData, cardGenerated, messages, agentDirective) {
   display:none;align-items:center;justify-content:center;cursor:pointer;z-index:2;padding:0;transition:background .15s,color .15s}
 .composer.can-expand .cw-composer-expand{display:inline-flex}
 .cw-composer-expand:hover{background:var(--surface-soft);color:var(--ink)}
-.cw-composer-expand svg{width:18px;height:18px}
+.cw-composer-expand svg{width:18px;height:18px;animation:cwComposerIconPop .28s cubic-bezier(.34,1.56,.64,1)}
 /* 展开态：向上扩展为大编辑面板（移动近全屏 / PC 居中大卡），按钮变收起图标 */
 #composer.is-expanded{position:fixed;left:10px;right:10px;bottom:10px;top:auto;width:auto;max-width:none;margin:0;
   height:min(80vh,660px);border-radius:24px;z-index:1250;box-shadow:0 24px 70px rgba(15,23,42,.28)}
@@ -27782,7 +27786,7 @@ function buildPrompt(cardData, cardGenerated, messages, agentDirective) {
   /* 移动展开：近全屏白页贴边（对齐豆包 f_027），自底部上滑进入，底部留安全区 */
   #composer.is-expanded{left:0;right:0;top:0;bottom:0;width:100%;height:100dvh;max-height:none;border-radius:0;
     padding:max(12px,env(safe-area-inset-top)) 12px 0;
-    box-shadow:none;animation:cwComposerExpandUp .28s cubic-bezier(.32,.72,0,1)}
+    box-shadow:none}
   #composer.is-expanded .composer-bar{margin-top:6px;padding-bottom:max(10px,env(safe-area-inset-bottom))}
   #composer.is-expanded .btn-send{width:42px;height:42px}
   /* 展开钮避开顶部状态栏安全区 */
@@ -27794,7 +27798,18 @@ function buildPrompt(cardData, cardGenerated, messages, agentDirective) {
   html.cw-composer-fullscreen .app,
   html.cw-composer-fullscreen .chat-panel{transform:none !important}
 }
-@keyframes cwComposerExpandUp{from{transform:translateY(100%);opacity:.4}to{transform:translateY(0);opacity:1}}
+/* ★3.1.50 展开/收起双向动画：移动上滑进入/下滑退出，PC 缩放淡入/缩小淡出；is-closing 播退出后由 JS 移除 class */
+#composer.is-expanded:not(.is-closing){animation:cwComposerExpandIn .30s cubic-bezier(.32,.72,0,1) both}
+#composer.is-expanded.is-closing{animation:cwComposerExpandOut .26s cubic-bezier(.55,.06,.68,.19) both}
+@media (min-width:640px){
+  #composer.is-expanded:not(.is-closing){animation-name:cwComposerExpandInPc;animation-duration:.30s;animation-timing-function:cubic-bezier(.22,.61,.36,1)}
+  #composer.is-expanded.is-closing{animation-name:cwComposerExpandOutPc;animation-duration:.22s;animation-timing-function:cubic-bezier(.55,.06,.68,.19)}
+}
+@keyframes cwComposerExpandIn{from{transform:translateY(100%);opacity:.35}to{transform:translateY(0);opacity:1}}
+@keyframes cwComposerExpandOut{from{transform:translateY(0);opacity:1}to{transform:translateY(100%);opacity:.35}}
+@keyframes cwComposerExpandInPc{from{transform:translateX(-50%) translateY(16px) scale(.965);opacity:0}to{transform:translateX(-50%) translateY(0) scale(1);opacity:1}}
+@keyframes cwComposerExpandOutPc{from{transform:translateX(-50%) translateY(0) scale(1);opacity:1}to{transform:translateX(-50%) translateY(12px) scale(.97);opacity:0}}
+@keyframes cwComposerIconPop{from{transform:scale(.55) rotate(-40deg);opacity:0}to{transform:scale(1) rotate(0);opacity:1}}
 /* —— 加号底部 sheet —— */
 .cw-plus-sheet{position:fixed;inset:0;z-index:1100;pointer-events:none}
 .cw-plus-sheet.is-open{pointer-events:auto}
@@ -28027,7 +28042,11 @@ function buildPrompt(cardData, cardGenerated, messages, agentDirective) {
       }
       function _cwOpenComposerExpand() {
         const composer = doc.getElementById('composer');
-        if (!composer || composer.classList.contains('is-expanded')) return;
+        if (!composer) return;
+        // 收起退出动画进行中又点开：先立即结束旧收起，避免残留监听/定时器误关新展开
+        if (composer.classList.contains('is-closing')) _cwFinishComposerClose();
+        if (composer.classList.contains('is-expanded')) return;
+        composer.classList.remove('is-closing');
         composer.classList.add('is-expanded');
         try { doc.documentElement.classList.add('cw-composer-fullscreen'); } catch (_) {}
         const mask = doc.getElementById('cwComposerExpandMask');
@@ -28038,12 +28057,28 @@ function buildPrompt(cardData, cardGenerated, messages, agentDirective) {
       }
       function _cwCloseComposerExpand() {
         const composer = doc.getElementById('composer');
-        if (!composer || !composer.classList.contains('is-expanded')) return;
+        if (!composer || !composer.classList.contains('is-expanded') || composer.classList.contains('is-closing')) return;
+        // 先播退出动画（保留 is-expanded 并加 is-closing），动画结束后再移除展开态，保证缩小动画可见
+        composer.classList.add('is-closing');
+        const mask = doc.getElementById('cwComposerExpandMask');
+        if (mask) mask.classList.remove('is-open');
+        _cwSetComposerExpandIcon(false);
+        const onEnd = function (e) { if (e && e.target !== composer) return; _cwFinishComposerClose(); };
+        composer.__cwCloseAnimHandler = onEnd;
+        composer.addEventListener('animationend', onEnd);
+        composer.__cwCloseTimer = setTimeout(function () { _cwFinishComposerClose(); }, 480);
+      }
+      // 收起动画收尾：移除展开/收起 class、遮罩与全屏标记，恢复内嵌自适应
+      function _cwFinishComposerClose() {
+        const composer = doc.getElementById('composer');
+        if (!composer) return;
+        if (composer.__cwCloseTimer) { clearTimeout(composer.__cwCloseTimer); composer.__cwCloseTimer = null; }
+        if (composer.__cwCloseAnimHandler) { composer.removeEventListener('animationend', composer.__cwCloseAnimHandler); composer.__cwCloseAnimHandler = null; }
+        composer.classList.remove('is-closing');
         composer.classList.remove('is-expanded');
         try { doc.documentElement.classList.remove('cw-composer-fullscreen'); } catch (_) {}
         const mask = doc.getElementById('cwComposerExpandMask');
         if (mask) mask.classList.remove('is-open');
-        _cwSetComposerExpandIcon(false);
         const ta = doc.getElementById('chatInput');
         requestAnimationFrame(function () { try { _cwAutoGrowComposer(ta); } catch (_) {} });
       }
