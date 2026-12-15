@@ -2,6 +2,8 @@
 
 写在酒馆里的 AI 写卡 Agent：一句需求进去，角色卡字段、世界书条目、正则、脚本各自落到酒馆真正的位置。
 
+> 版本 **3.1.42**：放宽 MVU 开场白口径——不再强制 `<UpdateVariable>` 内变量非空、移除空值 warn 与导出告警（空值合法性由本卡第3条更新规则与 zod schema 决定）；开场白改为遵循本卡第5条变量输出格式（`<UpdateVariable>+<Analysis>+<JSONPatch>`、replace/delta/insert/remove/move）与第3条变量更新规则，规则允许的 `{}`/`[]`/null/空串可保留、不编造，禁止非法 JSON/未知操作/路径错位。
+>
 > 版本 **3.1.41**：MVU 开场白 `<UpdateVariable>` 内变量强制非空——新增空变量检测（`<initvar>` YAML 叶子空值 / `<JSONPatch>` 空 value，父容器键与数值 0、布尔 false 不误报），校验 warn + 导出 console 告警；主提示词、手动开场白模板、MVU InitVar 规范同步要求开局块填实，静态 `[InitVar]` 条目的 `{}` 动态占位不受影响。
 >
 > 版本 **3.1.40**：开场白改为按需生成（默认不主动写，明确要求或点「生成开场白」才生成）；MVU 卡开场白强制含 `<UpdateVariable>` 开局初始化块与 `<StatusPlaceHolderImpl/>`（校验 warn + 导出告警，不自动编造变量块）；修复 MVU 状态栏一次更新刷新全部楼层——状态栏 iframe 加楼层守卫，仅最新楼层监听变量更新事件，历史楼层保留快照。
@@ -23,6 +25,16 @@
 > 版本 **3.1.32**：写卡器 329.59 原脚本在酒馆扩展里恢复成原版完整 Agent。UI、存档、悬浮图标、生成循环、行级编辑语义全部照原版；只修了“真实写入酒馆”这一层。
 >
 > 3.0.11 修复世界书开关落盘：兼容层在原生 `TavernHelper` 可用时改为优先走原生世界书 API，`[InitVar]初始变量` 等条目按 `disabled` 正确落盘；并恢复“世界书名”显式输入（留空跟随角色卡名），不再被旧卡名粘住。仓库内旧 v2 模块与失效测试已删除。
+
+## v3.1.42：MVU 开场白改为「遵循输出格式与更新规则」，不再强制变量非空
+
+- **背景**：3.1.41 曾按「开场白 `<UpdateVariable>` 内各个变量不为空」加入提示词铁律与 `_cwCheckMvuOpeningEmptyVars` 空值检测（保存 warn `MVU_OPENING_EMPTY_INITVAR` + 导出 console 告警）。用户反馈「也不用一定，按照角色卡的变量输出格式和变量更新规则就行」——MVU 协议中动态集合 `{}`/`[]`、nullable `null`、初始空串在该卡 schema 与更新规则允许时是合法初始状态，脱离卡片规则的静态判空会误报。
+- **提示词纠偏（4 处）**：主系统提示词开场白1、备用开场白、手动「生成开场白」`prompts.opening` 模板、`MVU_INITVAR_SPEC` 方案A/B，统一从「禁止空值 / 必须填到叶子值」改为「**格式与更新规则合规优先**」：
+  - 结构遵循第5条 `[mvu_update]变量输出格式`：`<UpdateVariable>` + `<Analysis>` + `<JSONPatch>`（开场白开局块用 `<initvar>` 全量或 `<JSONPatch>` 增量），JSONPatch 操作限 `replace/delta/insert/remove/move`；
+  - 路径 / 类型 / 操作语义遵循第3条 `[mvu_update]变量更新规则`（check/type/range、delta/replace 语义、`_`/`$` 只读字段禁改），并与第1条 zod schema、第2条 `[InitVar]` 字字对应；
+  - 值按 schema 与规则填写，**规则允许的 `{}`/`[]`/`null`/空串可正常使用，不强制非空、不为凑满值编造与设定不符的数据**；仍禁止非法 JSON、未知操作、路径错位、改写只读字段与 `待生成/xxx/TODO` 占位。
+- **校验层调整**：删除 `_cwCheckMvuOpeningEmptyVars` 函数与 `window.__cwCheckMvuOpeningEmptyVars` 钩子，移除 `validateCardData` 的 `MVU_OPENING_EMPTY_INITVAR` warn 与 `buildExportCard` 的导出空值 console.warn；**保留** 3.1.40 的 `_cwCheckMvuOpeningTags` 标签存在性校验（`<UpdateVariable>` 与 `<StatusPlaceHolderImpl/>` 必须存在，仅 warn 不阻断）。空值是否合法交给该卡自身规则与 MVU 运行时 schema 校验，写卡器不做脱离上下文的判空。
+- **验证**：`node --check` 与 `tests/v329-port.test.mjs` 全绿；3.1.41 空值检测用例随函数移除，新增 3.1.42 断言（函数定义与 warn code 已移除、提示词新口径与 5 种操作、changelog 条目）；真机主世界钩子与 UI 版本号验证。
 
 ## v3.1.41：MVU 开场白 UpdateVariable 内变量非空校验
 

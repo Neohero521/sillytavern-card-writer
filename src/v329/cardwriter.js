@@ -1615,7 +1615,7 @@
   //      全部内容当思考——消息[4] 实测思考 82→670 字全部进折叠，正文干净，假操作块消失。
   const CARDER_VERSION = 'v329.59';
   // ★v3.1.25：扩展自身版本号（index.js 注入 window.__cwBuildTag；兜底常量与 index.js/manifest/package 同步）
-  const CW_EXT_VERSION = '3.1.41';
+  const CW_EXT_VERSION = '3.1.42';
   function _cwExtVersion() {
     try {
       if (typeof window !== 'undefined' && window.__cwBuildTag) return String(window.__cwBuildTag);
@@ -5797,11 +5797,8 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
       _mvuOpenMissing.forEach(function(msg) {
         issues.push({ level: 'warn', code: 'MVU_OPENING_MISSING_TAGS', msg: 'MVU 开场白不合规：' + msg, path: 'first_mes' });
       });
-      // ★3.1.41：开场白 <UpdateVariable> 内变量不得为空（initvar 叶子空值 / JSONPatch 空 value）
-      const _mvuOpenEmpty = _cwCheckMvuOpeningEmptyVars(cd.first_mes, cd.alternate_greetings, _hasMvuForOpening);
-      _mvuOpenEmpty.forEach(function(msg) {
-        issues.push({ level: 'warn', code: 'MVU_OPENING_EMPTY_INITVAR', msg: 'MVU 开场白初始化变量为空：' + msg, path: 'first_mes' });
-      });
+      // ★3.1.42：不再对开场白 UpdateVariable 做空值告警——空集合 / null / 空串是否合法由本卡第3条更新规则与第1条 schema 决定；
+      // 仅保留 3.1.40 的标签存在性校验（<UpdateVariable>/<StatusPlaceHolderImpl/>），格式与规则合规由提示词引导 AI 遵循。
     } catch (_mvuOpenErr) {}
 
     // ---- 条目结构与触发词 ----
@@ -10048,10 +10045,10 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
     '【世界观描述与开场白生成（参考 chara_card_v3 模板字段结构）】\n' +
     '- 世界观描述：::: set description\n（完整世界观描述正文，覆盖世界核心设定：地理/历史/势力/规则/种族等，用分段+要点列出）\n:::\n' +
     '- 开场白1（★按需生成，默认不输出）：仅当用户明确要求「写开场白 / 开局 / 第一句话 / 开场」时，才输出 ::: set first_mes，正文尽量详细（场景描写→动作驱动→内心独白→自然对话→结尾留钩）；用户未要求时不要为了卡片完整而主动生成，直接跳过本字段。\n' +
-    '  · 若本卡使用 MVU 变量系统（含 [InitVar] 或 <UpdateVariable> 体系）：开场白1 必须包含 <UpdateVariable> 开局初始化块（<initvar>YAML 初始值</initvar> 或 <JSONPatch>[...]</JSONPatch>，用于设定该开局变量），并在整条开场白最后一行输出 <StatusPlaceHolderImpl/>（状态栏占位符，保存时也会兜底补全）；<UpdateVariable> 块放在正文之后、占位符之前。非 MVU 卡不要手写 <StatusPlaceHolderImpl/>（保存时自动补）。\n  · ★3.1.41 开局变量非空铁律：<UpdateVariable> 内 <initvar> 的每个变量都必须给具体初始值，禁止裸键留空（变量名后无值）、null/~、空字符串 ""、空数组 []、空对象 {} 或 待生成/xxx/TODO 等占位文案；嵌套对象/数组要一直填到叶子值（例如 物品: {木剑: {数量: 1, 描述: "一把旧木剑"}}），数值 0 与布尔 false 是合法初始值、不算空；<JSONPatch> 的 add/replace 操作 value 同样不得为 null/空串/[]/{}。注意静态 [InitVar] 世界书条目里的动态集合仍可用 {} 占位（zod prefault），但开场白开局块代表这一局的具体状态，必须填实。\n' +
+    '  · 若本卡使用 MVU 变量系统（含 [InitVar] 或 <UpdateVariable> 体系）：开场白1 必须包含 <UpdateVariable> 开局初始化块（<initvar>YAML 初始值</initvar> 或 <JSONPatch>[...]</JSONPatch>，用于设定该开局变量），并在整条开场白最后一行输出 <StatusPlaceHolderImpl/>（状态栏占位符，保存时也会兜底补全）；<UpdateVariable> 块放在正文之后、占位符之前。非 MVU 卡不要手写 <StatusPlaceHolderImpl/>（保存时自动补）。\n  · ★3.1.42 开局块遵循本卡格式与更新规则（不强制非空）：<UpdateVariable> 内 <initvar>/<JSONPatch> 的结构、操作与路径必须严格符合本卡第5条 [mvu_update]变量输出格式（<UpdateVariable>+<Analysis>+<JSONPatch>，JSONPatch 操作限 replace/delta/insert/remove/move）与第3条 [mvu_update]变量更新规则（路径、类型、check/type/range、delta/replace 语义、_/$ 只读字段禁改），并与第1条 zod schema、第2条 [InitVar] 初始变量字字对应；值按 schema 与规则填写，规则允许的空集合 {} / []、nullable null、初始空串可正常使用，不必为“非空”编造与设定不符的值；但禁止非法 JSON、未知操作、路径错位、改写 _/$ 只读字段，也不要输出 待生成/xxx/TODO 占位文案。\n' +
     '  示例：::: set first_mes\n（开场白正文……）\n<UpdateVariable>\n<initvar>\n（该开局初始变量 YAML，仅 MVU 卡需要）\n</initvar>\n</UpdateVariable>\n<StatusPlaceHolderImpl/>\n:::\n' +
     '- 开场白2/3（★按需生成，默认不输出；多条用---分割）：仅在用户明确要求备用开场白时输出 ::: set alternate_greetings，每条300-500字、多条用单独一行 ---分割--- 分隔，{{宏}}成对闭合。\n' +
-    '  · MVU 卡：每条备用开场白同样必须包含 <UpdateVariable> 开局初始化块（块内每个变量都要填具体值、不得为空，口径同开场白1 的 3.1.41 非空铁律）并以 <StatusPlaceHolderImpl/> 作为最后一行；非 MVU 卡不要手写 <StatusPlaceHolderImpl/>。\n' +
+    '  · MVU 卡：每条备用开场白同样必须包含 <UpdateVariable> 开局初始化块（块内结构、操作与路径同样遵循本卡第5条变量输出格式与第3条变量更新规则，规则允许的空值可保留，不强制非空）并以 <StatusPlaceHolderImpl/> 作为最后一行；非 MVU 卡不要手写 <StatusPlaceHolderImpl/>。\n' +
     '  示例：::: set alternate_greetings\n（开场白2正文……）\n<UpdateVariable>…</UpdateVariable>\n<StatusPlaceHolderImpl/>\n---分割---\n（开场白3正文）\n:::\n' +
     '- 性格总结：::: set personality\n（自由描述世界/角色性格特征，如"沉稳睿智、外冷内热"，长短不限，按需展开）\n:::\n' +
     '- 场景：::: set scenario\n（互动发生的环境与背景设定，包括地点、氛围、当前状态）\n:::\n' +
@@ -13538,153 +13535,6 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
   }
   try { window.__cwCheckMvuOpeningTags = _cwCheckMvuOpeningTags; } catch (_mvuOpenHookErr) {}
 
-  // ===== ★v3.1.41 MVU 开场白 UpdateVariable 内部变量非空检测 =====
-  // 仅检查开场白文本（first_mes / alternate_greetings）内 <UpdateVariable> 开局块：
-  //   · <initvar> YAML：叶子键值为空（裸 key:、null/~、"" /''、[] /{}、块标量无内容）→ 提示；
-  //     父容器键（冒号后无值但下一行是更深缩进子键）不算空；数值 0 / 布尔 false 为合法值。
-  //   · <JSONPatch>：add/replace 的 value 为 null/空串/空数组/空对象 → 提示；remove/move 无 value 合法不查。
-  // 非 MVU、空开场白、无 UpdateVariable 块均跳过；仅 warn 不阻断，不自动编造初始值。
-  function _cwCheckMvuOpeningEmptyVars(firstMes, altGreetings, hasMvu) {
-    const problems = [];
-    if (!hasMvu) return problems;
-
-    // 提取开场白中所有 <UpdateVariable>…</UpdateVariable>（未闭合则取到文末）
-    function extractUpdateBlocks(text) {
-      const blocks = [];
-      const re = /<UpdateVariable\b[^>]*>([\s\S]*?)(?:<\/UpdateVariable\s*>|$)/gi;
-      let m;
-      while ((m = re.exec(text)) !== null) {
-        const inner = m[1] || '';
-        if (inner.trim()) blocks.push(inner);
-      }
-      return blocks;
-    }
-
-    // 提取块内指定标签（<initvar> / <JSONPatch>），兼容未闭合
-    function extractInnerTag(inner, tag) {
-      const out = [];
-      const re = new RegExp('<' + tag + '\\b[^>]*>([\\s\\S]*?)(?:</' + tag + '\\s*>|$)', 'gi');
-      let m;
-      while ((m = re.exec(inner)) !== null) {
-        if (m[1] && m[1].trim()) out.push(m[1]);
-      }
-      return out;
-    }
-
-    // 剥离 YAML 行尾注释（引号外、# 前为空白或行首）
-    function stripYamlComment(line) {
-      let inS = false, inD = false;
-      for (let i = 0; i < line.length; i++) {
-        const ch = line[i];
-        if (ch === "'" && !inD) inS = !inS;
-        else if (ch === '"' && !inS) inD = !inD;
-        else if (ch === '#' && !inS && !inD && (i === 0 || /\s/.test(line[i - 1]))) {
-          return line.slice(0, i);
-        }
-      }
-      return line;
-    }
-
-    // 判定标量原始值是否为空；返回原因字符串，非空返回 null，块标量返回 __BLOCK__
-    function scalarEmptyReason(raw) {
-      const v = String(raw == null ? '' : raw).trim();
-      if (v === '') return '空值（冒号后未填写）';
-      const qm = v.match(/^(["'])([\s\S]*)\1$/);
-      if (qm) return qm[2].trim() === '' ? '空字符串' : null;
-      const low = v.toLowerCase();
-      if (low === 'null' || low === '~') return 'null 空值';
-      if (v === '[]') return '空数组 []';
-      if (v === '{}') return '空对象 {}';
-      if (/^[|>][+-]?\s*$/.test(v)) return '__BLOCK__';
-      return null;
-    }
-
-    function scanInitvarYaml(yaml, label) {
-      const rawLines = String(yaml).split(/\r?\n/);
-      const rows = [];
-      for (let i = 0; i < rawLines.length; i++) {
-        const original = rawLines[i];
-        if (!original.trim() || /^\s*#/.test(original)) { rows.push(null); continue; }
-        const line = stripYamlComment(original);
-        const lead = (line.match(/^(\s*)/) || ['', ''])[1].length;
-        const dash = line.slice(lead).match(/^-\s+/);
-        const col = lead + (dash ? dash[0].length : 0);
-        const km = line.match(/^(\s*)(?:-\s+)?(?:"([^"]*)"|'([^']*)'|([A-Za-z0-9_$\u4e00-\u9fa5.\-]+))\s*:\s*(.*?)\s*$/);
-        if (!km) { rows.push({ col: col, key: null, raw: '' }); continue; }
-        const key = km[2] != null ? km[2] : (km[3] != null ? km[3] : km[4]);
-        rows.push({ col: col, key: key, raw: km[5] || '' });
-      }
-      for (let i = 0; i < rows.length; i++) {
-        const r = rows[i];
-        if (!r || r.key == null) continue;
-        const reason = scalarEmptyReason(r.raw);
-        if (!reason) continue;
-        if (reason === '__BLOCK__') {
-          let hasBody = false;
-          for (let j = i + 1; j < rows.length; j++) {
-            const q = rows[j];
-            if (!q) continue;
-            if (q.col > r.col) { hasBody = true; break; }
-            if (q.col <= r.col) break;
-          }
-          if (!hasBody) problems.push(label + ' 变量「' + r.key + '」为块标量但无内容，请填写具体初始值');
-          continue;
-        }
-        // 裸键空值：若下一非空行缩进更深，说明是父映射容器（如 世界: 下有 日期:），跳过
-        if (String(r.raw).trim() === '') {
-          let isContainer = false;
-          for (let j = i + 1; j < rows.length; j++) {
-            const q = rows[j];
-            if (!q) continue;
-            if (q.col > r.col) { isContainer = true; break; }
-            if (q.col <= r.col) break;
-          }
-          if (isContainer) continue;
-        }
-        problems.push(label + ' 变量「' + r.key + '」' + reason + '，请填写具体初始值（数值 0、布尔 false 为合法值，不算空）');
-      }
-    }
-
-    function scanJsonPatch(jsonText, label) {
-      let arr;
-      try {
-        let t = String(jsonText).trim().replace(/^```json\s*/i, '').replace(/```\s*$/, '').trim();
-        arr = JSON.parse(t);
-      } catch (_e) { return; } // 非法 JSON 不在本检测范围（由其他校验 / AI 修正负责）
-      if (!Array.isArray(arr)) return;
-      arr.forEach(function (op, idx) {
-        if (!op || typeof op !== 'object') return;
-        const action = String(op.op || '').toLowerCase();
-        if (action !== 'add' && action !== 'replace') return; // remove/move 无 value 合法
-        if (!('value' in op)) return;
-        const v = op.value;
-        let reason = null;
-        if (v === null) reason = 'null';
-        else if (typeof v === 'string' && v.trim() === '') reason = '空字符串';
-        else if (Array.isArray(v) && v.length === 0) reason = '空数组 []';
-        else if (typeof v === 'object' && v !== null && Object.keys(v).length === 0) reason = '空对象 {}';
-        if (reason) {
-          const path = op.path ? '（路径 ' + op.path + '）' : '';
-          problems.push(label + ' JSONPatch 第' + (idx + 1) + '条 ' + action + ' 操作的 value 为' + reason + path + '，请填写具体初始值');
-        }
-      });
-    }
-
-    const checkOne = function (label, text) {
-      const s = String(text == null ? '' : text);
-      if (!s.trim()) return; // 按需生成：空开场白不检查
-      extractUpdateBlocks(s).forEach(function (inner) {
-        extractInnerTag(inner, 'initvar').forEach(function (yaml) { scanInitvarYaml(yaml, label); });
-        extractInnerTag(inner, 'JSONPatch').forEach(function (jp) { scanJsonPatch(jp, label); });
-      });
-    };
-    checkOne('开场白1(first_mes)', firstMes);
-    const alts = Array.isArray(altGreetings) ? altGreetings : [];
-    for (let i = 0; i < alts.length; i++) checkOne('备用开场白' + (i + 1), alts[i]);
-    return problems;
-  }
-  try { window.__cwCheckMvuOpeningEmptyVars = _cwCheckMvuOpeningEmptyVars; } catch (_mvuOpenEmptyHookErr) {}
-
   // ===== 续写拼接：把续写内容无损接到截断文本后面（去重复围栏行/行重叠/半行重叠）=====
   function stitchContinuation(prev, next) {
     let base = String(prev || '').replace(/\r\n/g, '\n');
@@ -17076,7 +16926,7 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
     '  · ★职责边界：zod 脚本只负责变量定义、类型/范围规定和简单映射（clamp/pickBy/takeRight 等），不要塞入复杂业务逻辑、不要为此引入不必要的中间状态变量；复杂逻辑由状态栏界面或独立酒馆助手脚本实现\n\n' +
     '【不同开局不同初始值（对齐 MVU ZOD 指南）】\n' +
     '  · 方案A（全量覆盖）：备用开场白（alternate_greetings）中用 <initvar>...</initvar> 包裹该开局完整 YAML——有 <initvar> 块的开局完全忽略 [InitVar] 条目\n' +
-    '  · 方案B（增量）：只在 <UpdateVariable><JSONPatch>[...]</JSONPatch></UpdateVariable> 里写与默认开局不同的变量\n  · ★3.1.41 开场白开局块非空：方案A 的 <initvar> 与方案B 的 <JSONPatch> 都代表该开局的具体状态，每个变量必须填到叶子值，禁止裸键留空、null、空串、空数组 []、空对象 {} 或 待生成/xxx/TODO 占位（数值 0、布尔 false 为合法值）；静态 [InitVar] 世界书条目内的 {} 动态集合占位不受此限（那是 zod schema 默认模板），但开场白开局块必须填实。\n\n' +
+    '  · 方案B（增量）：只在 <UpdateVariable><JSONPatch>[...]</JSONPatch></UpdateVariable> 里写与默认开局不同的变量\n  · ★3.1.42 开场白开局块遵循格式与更新规则（不强制非空）：方案A 的 <initvar> 与方案B 的 <JSONPatch> 都按第5条 [mvu_update]变量输出格式（<UpdateVariable>+<Analysis>+<JSONPatch>，replace/delta/insert/remove/move）与第3条 [mvu_update]变量更新规则书写，路径/操作/类型与第1条 zod schema、第2条 [InitVar] 一致；规则允许的 {} / [] / null / 空串可作为初始值，不必为非空编造数据；禁止非法 JSON、未知操作、路径错位与改写 _/$ 只读字段。静态 [InitVar] 条目内的 {} 动态集合占位（zod prefault）与开场白开局块均以本卡规则为准。\n\n' +
     '【你必须做的事（1/2/3/4/8条由你生成；5/6/7条写卡器自动创建）】\n' +
     '  第1条 zod脚本 / 第2条 InitVar / 第3条 更新规则 / 第8条 状态栏HTML——由你按顺序输出；第4/5/6/7条固定模板由写卡器自动创建量输出。';
 
@@ -18764,6 +18614,10 @@ function _cwShowChangelogModal() {
   const old = D.getElementById('cwChangelogModal');
   if (old && old.parentNode) old.parentNode.removeChild(old);
   const ENTRIES = [
+    { v: '3.1.42', date: '2026-12-15', items: [
+      '应反馈放宽 MVU 开场白口径：不再强制 <UpdateVariable> 内每个变量非空，移除 3.1.41 的空值 warn（MVU_OPENING_EMPTY_INITVAR）与导出空值告警——空集合 {} / []、nullable null、初始空串是否合法由该卡第3条 [mvu_update]变量更新规则与第1条 zod schema 决定，脱离卡片规则的静态判空会误报。',
+      '开场白生成提示词改为「格式与更新规则合规优先」：<UpdateVariable> 的 <initvar>/<JSONPatch> 结构、操作（replace/delta/insert/remove/move）与路径严格遵循本卡第5条变量输出格式与第3条变量更新规则，并与 zod schema / [InitVar] 对应；规则允许的空值可保留、不编造数据，同时禁止非法 JSON、未知操作、路径错位与改写 _/$ 只读字段。保留 3.1.40 的 <UpdateVariable>/<StatusPlaceHolderImpl/> 标签存在性校验。'
+    ]},
     { v: '3.1.41', date: '2026-12-15', items: [
       'MVU 开场白 <UpdateVariable> 内变量非空：新增 _cwCheckMvuOpeningEmptyVars 纯函数，解析开场白 <UpdateVariable> 块内 <initvar> YAML 的叶子空值（裸键留空、null/~、空字符串、空数组 []、空对象 {}、块标量无内容）与 <JSONPatch> add/replace 的空 value；父映射容器键（下有更深缩进子键）不误报，数值 0 与布尔 false 视为合法值。校验面板对空变量推 warn（code=MVU_OPENING_EMPTY_INITVAR，不阻断保存），导出 / 写入最终关口 console 告警；非 MVU、空开场白、无 UpdateVariable 块自动跳过。',
       '提示词三处强化开局块填实：主系统提示词开场白1、手动「生成开场白」模板、MVU_INITVAR_SPEC 方案A/B 均要求开场白 <initvar>/<JSONPatch> 每个变量填到叶子值，禁止空值与占位文案；同时明确静态 [InitVar] 世界书条目的 {} 动态集合占位（zod prefault）不受此限，只有开场白开局块代表这一局具体状态、必须填实。'
@@ -23906,11 +23760,7 @@ function buildPrompt(cardData, cardGenerated, messages, agentDirective) {
       if (_mvuOpenMissingExport.length) {
         console.warn('[export] MVU 开场白缺少必需标签：\n - ' + _mvuOpenMissingExport.join('\n - '));
       }
-      // ★3.1.41：导出 / 写入最终关口复核开场白 UpdateVariable 内是否存在空变量
-      const _mvuOpenEmptyExport = _cwCheckMvuOpeningEmptyVars(cardFirstMes, cardAltGreetings, hasMVUEntries);
-      if (_mvuOpenEmptyExport.length) {
-        console.warn('[export] MVU 开场白 UpdateVariable 存在空变量：\n - ' + _mvuOpenEmptyExport.join('\n - '));
-      }
+      // ★3.1.42：不再做空值告警（空值是否合法由本卡更新规则 / schema 决定），仅保留 3.1.40 标签存在性复核。
     } catch (_mvuOpenExportErr) {}
     const cardSysPrompt = toCRLF(cd.system_prompt || '');
     const cardCreatorNotes = toCRLF(cd.creator_notes || '我的写卡器创建');
@@ -30602,7 +30452,7 @@ function saveToStorage() {
         const prompts = {
           next: '下一步我该做什么？请根据「当前创作进度总览」分析三大领域缺口（角色卡主体/世界书条目；MVU 8步工作流：' + MVU_8STEPS_SHORT + '；前端界面正则），给出2-3条具体可执行的建议，并说明每条建议会丰富哪个方向。用简洁列表呈现。',
           summary: '帮我作为写卡Agent梳理当前创作进度：\n1) 角色卡主体：名称/世界观描述/开场白/世界书条目现状\n2) MVU变量系统：按8条顺序检查完成情况（' + MVU_8STEPS_SHORT + '）\n3) 前端界面：正文美化正则与结构化数据面板状态\n4) 还缺什么、推荐的下一步。用简洁列表呈现。',
-          opening: '请根据现有世界观设定生成开场白。开场白1用 ::: set first_mes（500-800字：场景描写→主角出场→冲突/悬念→结尾留钩；用 {{char}}/{{user}} 代角色与玩家名，可结合 {{time}}/{{date}}/{{random}}/{{pick}}/{{idleDuration}}/{{roll}} 等酒馆宏增强真实感，但禁止占位符/未定文案）；同时生成2条以上备选开场白用 ::: set alternate_greetings（每条300-500字、多条用单独一行---分割，与开场白1不同的场景/视角/时机；酒馆聊天界面可切换，{{charFirstMessage::N}} 可取第N条；★占位标签与MVU：若本卡是 MVU 变量系统（含 [InitVar]/<UpdateVariable> 体系），每条开场白（first_mes 与 alternate_greetings）都必须含 <UpdateVariable> 开局初始化块（<initvar>YAML</initvar> 或 <JSONPatch>），且块内每个变量必须填具体初始值、不得为空（禁止裸键留空、null、空串、空数组/空对象、待生成/xxx 占位；数值 0 与布尔 false 合法），并以 <StatusPlaceHolderImpl/> 作为最后一行；非 MVU 卡不要手写 <StatusPlaceHolderImpl/>，保存时自动补全。所有{{宏}}必须成对闭合，块尾单独一行:::收尾）。全部用:::操作块输出。',
+          opening: '请根据现有世界观设定生成开场白。开场白1用 ::: set first_mes（500-800字：场景描写→主角出场→冲突/悬念→结尾留钩；用 {{char}}/{{user}} 代角色与玩家名，可结合 {{time}}/{{date}}/{{random}}/{{pick}}/{{idleDuration}}/{{roll}} 等酒馆宏增强真实感，但禁止占位符/未定文案）；同时生成2条以上备选开场白用 ::: set alternate_greetings（每条300-500字、多条用单独一行---分割，与开场白1不同的场景/视角/时机；酒馆聊天界面可切换，{{charFirstMessage::N}} 可取第N条；★占位标签与MVU：若本卡是 MVU 变量系统（含 [InitVar]/<UpdateVariable> 体系），每条开场白（first_mes 与 alternate_greetings）都必须含 <UpdateVariable> 开局初始化块（<initvar>YAML</initvar> 或 <JSONPatch>），且块内结构/操作/路径严格遵循本卡第5条变量输出格式与第3条变量更新规则（JSONPatch 操作限 replace/delta/insert/remove/move，路径与 zod schema / [InitVar] 对应；规则允许的空集合/null/空串可保留，不强制非空、不编造，禁止非法 JSON 与未知操作），并以 <StatusPlaceHolderImpl/> 作为最后一行；非 MVU 卡不要手写 <StatusPlaceHolderImpl/>，保存时自动补全。所有{{宏}}必须成对闭合，块尾单独一行:::收尾）。全部用:::操作块输出。',
           generate_entry: '请帮我自由生成世界书条目（不限制标签前缀，用户要什么就生成什么）。只用:::upsert操作块输出，生成/修改条目时按需填写会影响生效的字段（触发型必填 keys/constant=false，常驻型 constant=true，需要自定义位置的写 position/depth/order/selectiveLogic/probability 等），其余保持默认；正文用YAML中文格式。★优先级智能分配：按条目类型选 position 与 constant——世界观/底层规则/人设总纲/系统条目→constant=true 常驻(position=0或4,order 60~120)；人物/NPC/地点档案→position=1(人物档案区,order 100~150)；当前剧情/任务/实时状态→position=4(at_depth,低depth,order 150~250,常驻)；示例→position=5~6；作者注→2~3；注入点→7。同一张卡体现层级差异，严禁全部堆在 position=1 且非常驻。',
           init_var: '请帮我设计MVU变量系统（注意：变量相关内容一律走MVU体系，不要做成普通条目）：先收集我的变量需求（角色/世界观/场景/需要追踪什么状态）；若我已说清需求或让你看着办，则按8条固定顺序**一次回复批量生成全部条目**（第1条zod脚本→第7条占位提醒连续输出，前7条完成后可继续生成第8条状态栏HTML）。\n' +
             '★条目命名铁律：第2条 [InitVar]初始变量、第3条 [mvu_update]变量更新规则、第4条 变量列表（无前缀）、第5条 [mvu_update]变量输出格式、第6条 [mvu_update]变量输出格式强调、第7条 <状态栏>占位符提醒——comment 必须逐字使用这些标准名，**严禁 [MVU] 或任何其他自创前缀**（否则写卡器无法自动归类、会重复堆积、mvu_update 分流失效）。\n' +

@@ -560,9 +560,9 @@ assert.match(v329, /setCurrentMessages\(_cardMsgs\)/, '导入消息应经统一�
 assert.match(v329, /rerenderChatMessages\(\)/, '导入后应重渲染消息');
 assert.match(v329, /saveToStorage\(\)/, '导入后应持久化');
 // ⑦ 版本号三处同步
-assert.equal(v329.match(/const CW_EXT_VERSION = '([^']+)'/)[1], '3.1.41');
-assert.equal(index.match(/const VERSION = '([^']+)'/)[1], '3.1.41');
-assert.equal(manifest.version, '3.1.41');
+assert.equal(v329.match(/const CW_EXT_VERSION = '([^']+)'/)[1], '3.1.42');
+assert.equal(index.match(/const VERSION = '([^']+)'/)[1], '3.1.42');
+assert.equal(manifest.version, '3.1.42');
 
 // ===== 3.1.34：左上角模型徽章 / 世界书条目窄窗防挤压 / 条目吸顶与折叠滚动校正 =====
 assert.match(v329, /id="cwModelBadge"/, '顶栏应有当前模型徽章容器');
@@ -860,67 +860,25 @@ assert.ok(v329.includes('多楼层联动治理（3.1.40）'), 'MVU_EXTRA_SPEC �
 // ④ 更新日志含 3.1.40
 assert.match(v329, /v: '3\.1\.40'/, '应用内更新日志应有 3.1.40 条目');
 
-// ===== 3.1.41：MVU 开场白 UpdateVariable 内变量非空 =====
-// ① _cwCheckMvuOpeningEmptyVars 纯函数（new Function 提取函数体，不含 window 钩子）
-{
-  const body = v329.slice(v329.indexOf('function _cwCheckMvuOpeningEmptyVars('), v329.indexOf('try { window.__cwCheckMvuOpeningEmptyVars')) +
-    '\nreturn _cwCheckMvuOpeningEmptyVars;';
-  const checkEmpty = new Function(body)();
-  // 非 MVU 跳过
-  assert.deepEqual(checkEmpty('<UpdateVariable><initvar>x:</initvar></UpdateVariable>', [], false), [], '非 MVU 卡不应检查空变量');
-  // 空开场白跳过
-  assert.deepEqual(checkEmpty('', [], true), [], '空开场白应跳过空变量检测');
-  assert.deepEqual(checkEmpty('   ', [''], true), [], '空白开场白应跳过');
-  // initvar YAML 叶子空值：裸键 / 空串 / null / 空数组 / 空对象（世界 为父容器应跳过）
-  const yamlEmpty = [
-    '<UpdateVariable><initvar>',
-    '世界:',
-    '  日期: 2025-10-22',
-    '  天气:',
-    '  心情: ""',
-    '  状态: null',
-    '  背包: []',
-    '  标志: {}',
-    '</initvar></UpdateVariable>'
-  ].join('\n');
-  const r1 = checkEmpty(yamlEmpty, [], true);
-  assert.equal(r1.length, 5, '应检出天气裸键/心情空串/状态null/背包[]/标志{} 共5项，实际 ' + r1.length + '：' + r1.join(' | '));
-  assert.ok(r1.some(m => m.includes('天气') && m.includes('空值')), '应定位裸键 天气');
-  assert.ok(r1.some(m => m.includes('心情') && m.includes('空字符串')), '应定位空串 心情');
-  assert.ok(r1.some(m => m.includes('状态') && m.includes('null')), '应定位 null 状态');
-  assert.ok(r1.some(m => m.includes('背包') && m.includes('[]')), '应定位空数组 背包');
-  assert.ok(r1.some(m => m.includes('标志') && m.includes('{}')), '应定位空对象 标志');
-  // 父容器键不误报：世界: 下有缩进子键
-  const yamlContainer = '<UpdateVariable><initvar>\n世界:\n  日期: 2025-10-22\n  时间: 09:00\n</initvar></UpdateVariable>';
-  assert.deepEqual(checkEmpty(yamlContainer, [], true), [], '父映射容器键不应误报为空');
-  // 合法值 0 / false / 引号内 null / 嵌套对象均非空
-  const yamlValid = '<UpdateVariable><initvar>\n好感度: 0\n$成就:\n  知彼知己: false\n  代号: "null"\n  物品: {木剑: {数量: 1}}\n</initvar></UpdateVariable>';
-  assert.deepEqual(checkEmpty(yamlValid, [], true), [], '0/false/引号字符串/嵌套对象均应视为非空');
-  // 行尾注释不影响值判定
-  const yamlComment = '<UpdateVariable><initvar>\n好感度: 20  # 0-100\n心情: 平静 # 枚举\n</initvar></UpdateVariable>';
-  assert.deepEqual(checkEmpty(yamlComment, [], true), [], '带行尾注释的非空值不应误报');
-  // JSONPatch：add/replace 空 value 检出；remove 无 value 豁免
-  const jpEmpty = '<UpdateVariable><JSONPatch>[{"op":"add","path":"/世界/天气","value":""},{"op":"replace","path":"/世界/状态","value":null},{"op":"add","path":"/背包","value":[]},{"op":"remove","path":"/旧字段"}]</JSONPatch></UpdateVariable>';
-  const r2 = checkEmpty(jpEmpty, [], true);
-  assert.equal(r2.length, 3, 'JSONPatch add空串/replace null/add空数组 应报3项，remove 豁免，实际 ' + r2.length);
-  assert.ok(r2.some(m => m.includes('天气') && m.includes('空字符串')), '应定位 JSONPatch 天气空串');
-  assert.ok(r2.some(m => m.includes('状态') && m.includes('null')), '应定位 JSONPatch 状态 null');
-  // 正常 JSONPatch 不报错
-  const jpOk = '<UpdateVariable><JSONPatch>[{"op":"add","path":"/世界/天气","value":"晴"},{"op":"replace","path":"/好感度","value":15}]</JSONPatch></UpdateVariable>';
-  assert.deepEqual(checkEmpty(jpOk, [], true), [], '正常 JSONPatch value 不应报错');
-  // 多开场白分别定位
-  const r3 = checkEmpty('<UpdateVariable><initvar>好感度:</initvar></UpdateVariable>', ['<UpdateVariable><initvar>心情: null</initvar></UpdateVariable>'], true);
-  assert.equal(r3.length, 2, 'first_mes + 1 条 alt 各 1 项');
-  assert.ok(r3[0].includes('开场白1(first_mes)'), '首项应定位 first_mes');
-  assert.ok(r3[1].includes('备用开场白1'), '次项应定位备用开场白1');
-  // 无 UpdateVariable 块返回空（缺失由 _cwCheckMvuOpeningTags 负责）
-  assert.deepEqual(checkEmpty('纯正文无标签', [], true), [], '无 UpdateVariable 块不应报空变量');
-}
-// ② 接入与提示词字符串断言
-assert.ok(v329.includes('MVU_OPENING_EMPTY_INITVAR'), '校验面板应有空变量 warn code');
-assert.ok(v329.includes('_cwCheckMvuOpeningEmptyVars(cardFirstMes, cardAltGreetings, hasMVUEntries)'), '导出装配应复核开场白空变量');
-assert.ok(v329.includes('开局变量非空铁律'), '主提示词应有开局变量非空铁律');
-assert.ok(v329.includes('开场白开局块非空'), 'MVU_INITVAR_SPEC 应有开局块非空说明');
-assert.match(v329, /v: '3\.1\.41'/, '应用内更新日志应有 3.1.41 条目');
+// ===== 3.1.42：MVU 开场白改为遵循输出格式/更新规则，不再强制非空 =====
+// ① 3.1.41 空值检测函数与 warn 接入应已移除（changelog 历史文本里出现函数名/code 不算）
+assert.ok(!/function _cwCheckMvuOpeningEmptyVars\(/.test(v329), '空值检测函数定义应已移除');
+assert.ok(!v329.includes("code: 'MVU_OPENING_EMPTY_INITVAR'"), '保存校验不应再 push 空值 warn code');
+assert.ok(!v329.includes('_cwCheckMvuOpeningEmptyVars(cardFirstMes, cardAltGreetings, hasMVUEntries)'), '导出关口不应再调用空值检测');
+// ② 3.1.40 标签存在性校验保留
+assert.ok(v329.includes('function _cwCheckMvuOpeningTags('), '3.1.40 标签校验函数应保留');
+assert.ok(v329.includes('MVU_OPENING_MISSING_TAGS'), '标签缺失 warn code 应保留');
+// ③ 提示词新口径：格式/规则合规、允许规则内空值、五种操作
+assert.ok(v329.includes('开局块遵循本卡格式与更新规则'), '主提示词应有 3.1.42 格式规则合规口径');
+assert.ok(v329.includes('不强制非空'), '应明确不强制非空');
+assert.ok(v329.includes('replace/delta/insert/remove/move'), '应列出 JSONPatch 五种操作');
+assert.ok(v329.includes('第5条 [mvu_update]变量输出格式'), '应引用第5条变量输出格式');
+assert.ok(v329.includes('第3条 [mvu_update]变量更新规则'), '应引用第3条变量更新规则');
+assert.ok(v329.includes('规则允许的空集合'), '应说明规则允许的空集合可保留');
+// ④ 旧的一刀切非空铁律文案应已从提示词移除（3.1.41 changelog 历史条目不含这些短语）
+assert.ok(!v329.includes('开局变量非空铁律'), '旧 3.1.41 非空铁律提示词应已替换');
+assert.ok(!v329.includes('开场白开局块非空'), '旧 MVU spec 非空标题应已替换');
+// ⑤ 更新日志含 3.1.42
+assert.match(v329, /v: '3\.1\.42'/, '应用内更新日志应有 3.1.42 条目');
 
 console.log('v329 移植结构检查通过');
