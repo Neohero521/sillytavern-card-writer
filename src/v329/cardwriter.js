@@ -1615,7 +1615,7 @@
   //      全部内容当思考——消息[4] 实测思考 82→670 字全部进折叠，正文干净，假操作块消失。
   const CARDER_VERSION = 'v329.59';
   // ★v3.1.25：扩展自身版本号（index.js 注入 window.__cwBuildTag；兜底常量与 index.js/manifest/package 同步）
-  const CW_EXT_VERSION = '3.1.44';
+  const CW_EXT_VERSION = '3.1.46';
   function _cwExtVersion() {
     try {
       if (typeof window !== 'undefined' && window.__cwBuildTag) return String(window.__cwBuildTag);
@@ -3653,11 +3653,10 @@ svg.ic{display:inline-block;vertical-align:-.18em;flex-shrink:0;transition:color
 .btn-send.is-waiting .send-icon{display:none}
 .btn-send.is-waiting .send-spinner{display:block}
 /* 生成中：隐藏发送箭头和 spinner，改显示"停止"方块 */
-.btn-send .stop-icon{display:none;color:#fff}
-.btn-send.is-waiting .stop-icon{display:block}
-.btn-send.is-waiting .send-spinner{display:none}   /* 覆盖：生成中用停止图标替代 spinner */
+.btn-send .stop-icon{display:none!important;color:#fff}
+/* 生成中不再显示黄色暂停方块：spinner 由上方 .is-waiting .send-spinner{display:block} 显示；停止统一由长按手势触发 */
 /* 已请求停止：按钮变琥珀色提示 */
-.btn-send.is-aborting{background:linear-gradient(135deg,var(--amber),#a16207)!important;animation:pulse-send 1.4s infinite}
+.btn-send.is-aborting{background:var(--ink-soft)!important;animation:none}
 @keyframes spin{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:9px 17px;border:none;border-radius:var(--radius-sm);font-size:.8em;cursor:pointer;font-weight:600;transition:all .2s cubic-bezier(.4,0,.2,1);font-family:inherit;letter-spacing:.15px;position:relative;overflow:hidden}
 .btn svg{width:15px;height:15px;transition:transform .2s ease}
@@ -5303,7 +5302,7 @@ html[data-theme="dark"] .chat-msg.assistant .bubble pre{background:#161618}
 .composer.is-busy{border-color:var(--accent-border)}
 .composer .btn-send.is-waiting{background:var(--ink);color:var(--surface)}
 .composer .btn-send.is-waiting:hover:not(:disabled){background:var(--ink-soft);color:var(--surface)}
-.composer .btn-send.is-aborting{background:var(--amber);color:#fff}
+.composer .btn-send.is-aborting{background:var(--ink-soft);color:var(--surface)}
 .composer .chat-input::-webkit-scrollbar{width:6px;height:6px}
 .composer .chat-input::-webkit-scrollbar-thumb{background:var(--line);border-radius:3px}
 /* 空输入时隐藏字数与进度条，保持界面干净 */
@@ -5496,8 +5495,8 @@ html[data-theme="dark"] .chat-msg.assistant .bubble pre{background:#161618}
   max-width:calc(100% - 10px);
   height:3px;
   border-radius:999px;
-  background:linear-gradient(90deg,#fbbf24,var(--amber,#f59e0b),#fb923c);
-  box-shadow:0 0 8px rgba(245,158,11,.9);
+  background:linear-gradient(90deg,rgba(255,255,255,.72),#fff);
+  box-shadow:0 0 8px rgba(255,255,255,.55);
   opacity:0;
   pointer-events:none;
   transition:opacity .12s ease;
@@ -5505,13 +5504,9 @@ html[data-theme="dark"] .chat-msg.assistant .bubble pre{background:#161618}
 }
 .composer .btn-send.is-waiting.is-stop-holding::after{opacity:1}
 .composer .btn-send.is-waiting.is-stop-holding{
-  background:color-mix(in srgb,var(--ink) 78%,var(--amber,#f59e0b))!important;
-  box-shadow:0 0 0 4px rgba(245,158,11,.16),0 7px 20px rgba(245,158,11,.22)!important;
+  background:var(--ink-soft)!important;
+  box-shadow:0 0 0 4px rgba(255,255,255,.10),0 7px 20px rgba(0,0,0,.22)!important;
   transform:scale(.96);
-}
-.composer .btn-send.is-waiting.is-stop-holding .stop-icon{
-  color:#fff7e6;
-  animation:cwStopIconBreathe .55s ease-in-out infinite alternate;
 }
 .composer .btn-send.is-waiting:active:not(:disabled){transform:scale(.96)}
 @keyframes cwStopIconBreathe{
@@ -5601,7 +5596,7 @@ html[data-theme="dark"] .chat-msg.assistant .bubble pre{background:#161618}
 }
 @media(prefers-reduced-motion:reduce){
   .app{animation:none}
-  .composer .btn-send.is-waiting.is-stop-holding .stop-icon{animation:none}
+  .composer .btn-send.is-waiting .send-spinner{animation:none}
   .composer .btn-send.is-waiting{transition:none}
 }
 /* 极矮横屏（常见于手机横屏 + 键盘）：保留输入/发送与顶栏，收起次要工作流栏，
@@ -18747,6 +18742,10 @@ function _cwShowChangelogModal() {
   const old = D.getElementById('cwChangelogModal');
   if (old && old.parentNode) old.parentNode.removeChild(old);
   const ENTRIES = [
+    { v: '3.1.46', date: '2026-12-15', items: [
+      '生成中发送按钮不再显示黄色圆形暂停方块：改为中性深色底 + 旋转 spinner，长按过程保留底部进度条与按压缩放反馈（进度条由琥珀色改为白色），停止中不再使用琥珀黄脉冲，避免“黄色暂停一直挂着却没真正停下”的误导。',
+      '长按停止改为真正中断：requestAbort 在视觉请求 abort、按 generation_id 精准 stopGenerationById 之外，无条件兜底调用 stopAllGeneration 与 ST 原生 stopGeneration，并同步停止 Agent 循环；新增 6 秒停止看门狗——若底层请求因停止函数缺失 / 不响应 abort 而未在 finally 复位，强制解锁发送按钮与状态（迟到结果仍由 _abortRequested 检查点丢弃，不写入卡片），生成正常结束时 finally 清除看门狗。'
+    ]},
     { v: '3.1.44', date: '2026-12-15', items: [
       '「更多 → 偏好 → 默认展开正文」开启后，AI 回复的正文分区直接平铺显示、不再渲染「答 正文 收起」折叠条（代码 / 操作块 / 思考 / 标签等分区仍保留各自折叠，不受影响）；关闭开关恢复原有折叠条与点击展开行为，切换即时重渲染。',
       '强化 Agent 聊天正文的 Markdown 规范：系统提示词把「跟用户说明的话」从一句话要求扩成完整强制清单（标题层级、段落空行、加粗 / 行内码、无序 / 有序列表、GFM 表格、引用、分隔线、代码围栏与标记成对闭合，禁止糊成一大段或用非 Markdown 符号代替结构），前端 fmtBubble 已支持对应渲染；::: 操作块内的世界书条目 content / description / 开场白仍遵循各自字段规范（条目 YAML 中文格式、描述分段分点），不整体套 Markdown 围栏。'
@@ -24672,6 +24671,7 @@ function buildPrompt(cardData, cardGenerated, messages, agentDirective) {
       // 文本流走 stopGenerationById；v327.3 图片视觉请求走独立 AbortController（Generate.signal）。
       // 两者都不可用时仍以标志丢弃迟到结果，不写入 cardData、不追加聊天记录。
       let _abortRequested = false;
+      let _cwAbortWatchdog = 0; // 长按停止看门狗：底层请求超时未退出时强制解锁 UI（迟到结果仍丢弃）
 
       function requestAbort() {
         if (!isGenerating) return;
@@ -24679,45 +24679,65 @@ function buildPrompt(cardData, cardGenerated, messages, agentDirective) {
         _abortRequested = true;
         try { window.__cwAbortRequested = true; } catch (_wa) {}
 
-        // 图片 quiet 视觉请求不走 generation_id；先触发其 AbortController。
+        // ① 图片 quiet 视觉请求不走 generation_id：先触发其独立 AbortController。
         try { if (typeof window.__cwVisionAbort === 'function') window.__cwVisionAbort(); } catch (_vab) {}
-        // ===== 真中断：调用酒馆助手(JS-Slash-Runner) stopGenerationById 精准停止本次生成 =====
+
+        // ② 文本流：优先按 generation_id 精准停止（酒馆助手 JS-Slash-Runner stopGenerationById）。
         const _genId = window.__cwCurrentGenId;
         if (_genId) {
-          let _stopped = false;
           try {
             const _stopById = _tavernFn('stopGenerationById');
-            if (_stopById) {
-              _stopById(_genId);
-              _stopped = true;
-            }
+            if (_stopById) _stopById(_genId);
           } catch (e) {
-            console.warn('[写卡器] stopGenerationById 调用失败，尝试 stopAllGeneration', e);
+            console.warn('[写卡器] stopGenerationById 调用失败，继续全局兜底停止', e);
           }
-          // 不可用/调用失败 → 兜底全局停止（写卡器同一时间只有一个请求，误伤概率低）
-          if (!_stopped) {
-            try {
-              const _stopAll = _tavernFn('stopAllGeneration');
-              if (_stopAll) _stopAll();
-            } catch (e2) { logWarn('stopAllGeneration', e2); }
-          }
-        } else if (window.__cwVisionRequestActive) {
-          try {
-            const _stopVisionGenerating = _tavernFn('stopAllGeneration');
-            if (_stopVisionGenerating) _stopVisionGenerating();
-          } catch (_vstopErr) {}
         }
 
-        // 若 Agent 循环正在跑，一并停掉循环（当前步仍会等 AI 返回后被丢弃）
+        // ③ 无条件兜底：写卡器同一时间只有一个生成，且为用户主动长按停止，
+        //    即使 genId 缺失 / 酒馆助手不可用 / 精准停止失败，也尝试全局停止与 ST 原生停止，
+        //    避免只置 _abortRequested 标志、底层 HTTP 流仍在跑的“假停止”。
+        try {
+          const _stopAll = _tavernFn('stopAllGeneration');
+          if (_stopAll) _stopAll();
+        } catch (e2) { try { console.warn('[写卡器] stopAllGeneration 调用失败', e2); } catch (_) {} }
+        try {
+          const _stopNative = _tavernFn('stopGeneration');
+          if (_stopNative) _stopNative();
+        } catch (e3) { try { console.warn('[写卡器] stopGeneration 调用失败', e3); } catch (_) {} }
+
+        // ④ Agent 循环一并停止（当前步网络请求已由 ②③ 中断，循环标志同步置 false）。
         try { if (agentLoopActive) stopAgentLoop(); } catch (_e) {}
+
+        // ⑤ UI：中性“停止中”（不再使用琥珀黄脉冲），并启动看门狗兜底复位。
         const _sb = doc.getElementById('sendBtn');
         if (_sb) {
           try { _cwResetStopHold(false); } catch (_holdErr) {}
           _sb.classList.add('is-aborting');
-          _sb.title = '已请求停止，等待当前 AI 响应结束…';
-          _sb.setAttribute('aria-label', '已请求停止，等待当前 AI 响应结束');
+          _sb.title = '正在停止生成…';
+          _sb.setAttribute('aria-label', '正在停止生成');
         }
-        showToast('⏹ 已请求停止——AI 响应返回后本次结果将被丢弃', 'info', 5000);
+        showToast('⏹ 正在停止生成…', 'info', 3000);
+
+        // ⑥ 看门狗：若底层请求在 6s 内未走 finally 复位（停止函数缺失 / 请求不响应 abort），
+        //    强制解除按钮锁定，避免“停止中”永久卡住；_abortRequested 仍为 true，
+        //    旧请求迟到结果会在 callAIChat 检查点被丢弃，不会写入卡片。
+        try { if (_cwAbortWatchdog) clearTimeout(_cwAbortWatchdog); } catch (_wd0) {}
+        _cwAbortWatchdog = setTimeout(function () {
+          _cwAbortWatchdog = 0;
+          try {
+            if (isGenerating || (typeof agentLoopActive !== 'undefined' && agentLoopActive)) {
+              try { if (agentLoopActive) stopAgentLoop(); } catch (_wdA) {}
+              try { setGenerating(false); } catch (_wdG) {}
+              try { setEnabled(true); } catch (_wdE) {}
+              const _sb2 = doc.getElementById('sendBtn');
+              if (_sb2) {
+                _sb2.classList.remove('is-waiting', 'is-aborting', 'is-stop-holding');
+                _sb2.style.setProperty('--cw-stop-progress', '0%');
+              }
+              showToast('⏹ 已强制停止：界面已解锁，迟到的生成结果将被丢弃', 'warning', 5000);
+            }
+          } catch (_wdErr) {}
+        }, 6000);
       }
       let cardGenerated = false;
       let progress = 0;
@@ -41187,6 +41207,7 @@ async function clearSnapshotsAfter(msgIndex) {
         } finally {
           _abortRequested = false;
           try { window.__cwAbortRequested = false; } catch (_abF) {}
+          try { if (_cwAbortWatchdog) { clearTimeout(_cwAbortWatchdog); _cwAbortWatchdog = 0; } } catch (_wdF) {}
           // ★v203 #8 RunningStatus：生成结束清除状态
           _hSetRunningStatus('');
           try {
@@ -41326,9 +41347,8 @@ async function clearSnapshotsAfter(msgIndex) {
             sendBtn.classList.remove('empty');
             sendBtn.title = '生成中：长按约 1 秒停止';
             sendBtn.setAttribute('aria-label', '生成中，长按约 1 秒停止');
-            // 生成中把 send-icon 位置换成 stop-icon（CSS 控制显隐）
+            // 生成中只保留发送箭头（CSS 隐藏）+ spinner；不再注入黄色暂停方块，停止统一由长按手势触发
             sendBtn.innerHTML = svgIcon('arrowUp', 18, 'send-icon') +
-                                svgIcon('stop', 16, 'stop-icon') +
                                 svgIcon('spinner', 18, 'send-spinner ic-spin');
           }
           if (enabled) {
