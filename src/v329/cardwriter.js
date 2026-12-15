@@ -1615,7 +1615,7 @@
   //      全部内容当思考——消息[4] 实测思考 82→670 字全部进折叠，正文干净，假操作块消失。
   const CARDER_VERSION = 'v329.59';
   // ★v3.1.25：扩展自身版本号（index.js 注入 window.__cwBuildTag；兜底常量与 index.js/manifest/package 同步）
-  const CW_EXT_VERSION = '3.1.47';
+  const CW_EXT_VERSION = '3.1.48';
   function _cwExtVersion() {
     try {
       if (typeof window !== 'undefined' && window.__cwBuildTag) return String(window.__cwBuildTag);
@@ -18760,6 +18760,10 @@ function _cwShowChangelogModal() {
   const old = D.getElementById('cwChangelogModal');
   if (old && old.parentNode) old.parentNode.removeChild(old);
   const ENTRIES = [
+    { v: '3.1.48', date: '2026-12-15', items: [
+      '修复编辑靠前的用户消息后点向上箭头（修改并重试）未撤回后续内容的问题：现在会先无条件截断该用户消息之后的全部消息（含后续用户消息与 AI 回复）并回滚对应卡片修改，再以修改后的内容重新生成；不再依赖其后第一条必须是 AI 回复。',
+      '主输入区复刻豆包长方形圆角 composer：文本区在上、底部按钮行在下，⊕ 改为粗描边圆圈并加粗加号；输入框按行数自适应（1 行基础高度、2 行增高、达到 3 行显示右上角展开按钮、超过 3 行文本区内部滚动），点展开按钮输入区向上扩展为大编辑面板（移动近全屏 / PC 居中大卡），按钮变为收起图标，Esc / 遮罩可收起；保留 3.1.47 的 ⊕ 更多操作网格面板、蓝色 ↑ 发送钮与全部原 id / 事件。'
+    ]},
     { v: '3.1.47', date: '2026-12-15', items: [
       '输入区改为豆包风胶囊（手机 / PC 统一形态）：空态只保留最右侧 ⊕，输入内容或添加附件后 ⊕ 平滑左移、右侧滑入蓝色圆形 ↑ 发送钮；生成中发送钮常驻（spinner + 长按停止），不再显示多余的相机 / 语音入口与清空钮占位，输入框聚焦光标与多行自适应保留。',
       '新增 ⊕ 底部图标网格面板（参考豆包加号面板样式）：点 ⊕ 时图标旋转为 ×、面板自底部上滑并带遮罩，点遮罩 / × / Esc 关闭；深度思考、资料优先、上下文用量、上传图片 / 文件、Agent / MVU / 前端 / 继续 / 重做 / 查看进度 / 清空等全部快捷动作，以及发送内容、写入酒馆、导入角色卡、阶段百分比与保存状态统一收进面板网格，顶栏仅保留「更多」与「关闭」。所有控件保留原 id 与事件，仅在渲染后迁移 DOM 节点，开关高亮、上下文弹层、动态动作条重建与长按停止等行为保持不变。'
@@ -25871,6 +25875,7 @@ function buildPrompt(cardData, cardGenerated, messages, agentDirective) {
         try { _cwInjectPlusSheetStyle(); } catch (_cwStyleErr) {}
         try { _cwMigrateToPlusSheet(); } catch (_cwMigErr) {}
         try { _cwBindPlusSheet(); } catch (_cwBindErr) {}
+        try { _cwInitComposerExpand(); } catch (_cwExpandErr) {}
         // ★v271：input / sendBtn 已在 openEditor 闭包层声明（见该处注释），这里只赋值不重复声明
         input = doc.getElementById('chatInput');
         sendBtn = doc.getElementById('sendBtn');
@@ -26487,8 +26492,7 @@ function buildPrompt(cardData, cardGenerated, messages, agentDirective) {
               if (_histIdx >= _inputHistory.length) { _histIdx = -1; input.value = _histDraft; }
               else input.value = _inputHistory[_histIdx];
             }
-            input.style.height = 'auto';
-            input.style.height = input.scrollHeight + 'px';
+            try { if (typeof _cwAutoGrowComposer === 'function') _cwAutoGrowComposer(input); else { input.style.height = 'auto'; input.style.height = input.scrollHeight + 'px'; } } catch (_) { input.style.height = 'auto'; input.style.height = input.scrollHeight + 'px'; }
             return;
           }
           if (e.key !== 'Enter') return;
@@ -26539,8 +26543,7 @@ function buildPrompt(cardData, cardGenerated, messages, agentDirective) {
             _inputGrowRaf = requestAnimationFrame(function() {
               _inputGrowRaf = null;
               if (!_inputEl || !_inputEl.isConnected) return;
-              _inputEl.style.height = 'auto';
-              _inputEl.style.height = _inputEl.scrollHeight + 'px';
+              try { if (typeof _cwAutoGrowComposer === 'function') _cwAutoGrowComposer(_inputEl); else { _inputEl.style.height = 'auto'; _inputEl.style.height = _inputEl.scrollHeight + 'px'; } } catch (_) { _inputEl.style.height = 'auto'; _inputEl.style.height = _inputEl.scrollHeight + 'px'; }
             });
           } catch (_growErr) {}
         });
@@ -27709,32 +27712,62 @@ function buildPrompt(cardData, cardGenerated, messages, agentDirective) {
         const style = doc.createElement('style');
         style.id = 'cw-plus-sheet-style';
         style.textContent = `
-/* ========== ★3.1.47 豆包风胶囊 composer + 加号底部网格面板（全端统一） ========== */
-.composer{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;max-width:860px;margin:0 auto;
-  padding:7px 8px 7px 18px;border-radius:999px;background:var(--surface);border:1px solid var(--hairline);
-  box-shadow:0 6px 22px rgba(15,23,42,.06);transition:border-color .15s ease,box-shadow .15s ease}
+/* ========== ★3.1.48 豆包风长方形圆角 composer（文本区+底部按钮行）+ 加号网格面板 ========== */
+.composer{display:flex;flex-direction:column;align-items:stretch;gap:0;max-width:860px;margin:0 auto;
+  padding:11px 12px 9px;border-radius:22px;background:var(--surface);border:1px solid var(--hairline);
+  box-shadow:0 6px 22px rgba(15,23,42,.06);
+  transition:border-color .15s ease,box-shadow .15s ease,height .28s cubic-bezier(.32,.72,0,1),border-radius .2s ease}
 .composer:focus-within{border-color:var(--accent-border);box-shadow:0 8px 26px rgba(15,23,42,.08),0 0 0 3px var(--accent-soft)}
-.composer .chat-input{flex:1 1 auto;min-width:120px;width:auto;min-height:40px;max-height:140px;padding:8px 0;
-  border:none;background:transparent;box-shadow:none;font-size:15px;line-height:1.5;resize:none;color:var(--ink);vertical-align:middle}
-.composer-bar{display:flex;flex:0 0 auto;align-items:center;gap:6px;margin-top:0}
+.composer .chat-input{flex:0 0 auto;width:100%;min-height:26px;max-height:none;padding:2px 4px 4px;border:none;background:transparent;
+  box-shadow:none;font-size:15px;line-height:1.5;resize:none;color:var(--ink);vertical-align:top;overflow-y:hidden}
+.composer.can-expand .chat-input{padding-right:38px}
+.composer-bar{display:flex;flex:0 0 auto;align-items:center;gap:8px;margin-top:6px}
 .composer-left{display:none !important}
-.composer-right{display:flex;align-items:center;gap:6px;flex:0 0 auto}
+.composer-right{display:flex;align-items:center;gap:8px;margin-left:auto;flex:0 0 auto}
 .composer .chat-clear-input{display:none !important}
-.composer #chatAttachBtn{width:38px;height:38px;border-radius:50%;border:none;background:transparent;color:var(--ink-soft);
-  transition:background .15s,color .15s,transform .25s cubic-bezier(.4,0,.2,1)}
-.composer #chatAttachBtn:hover{background:var(--surface-soft);color:var(--accent-deep)}
-.composer #chatAttachBtn.is-open{transform:rotate(45deg);background:var(--surface-soft);color:var(--accent-deep)}
-.composer .btn-send{width:0;height:38px;padding:0;margin:0;border:none;border-radius:50%;background:var(--accent);color:#fff;
+/* ⊕ 圆圈 + 粗加号（复刻豆包：外圈描边、加号加粗） */
+.composer #chatAttachBtn{width:36px;height:36px;border-radius:50%;border:2.4px solid var(--ink);background:transparent;color:var(--ink);
+  display:inline-flex;align-items:center;justify-content:center;padding:0;flex:0 0 auto;
+  transition:background .15s,color .15s,transform .25s cubic-bezier(.4,0,.2,1),border-color .15s}
+.composer #chatAttachBtn svg{width:20px;height:20px;stroke-width:2.8}
+.composer #chatAttachBtn:hover{background:var(--surface-soft);color:var(--accent-deep);border-color:var(--accent-deep)}
+.composer #chatAttachBtn.is-open{transform:rotate(45deg);background:var(--surface-soft);color:var(--accent-deep);border-color:var(--accent-deep)}
+.composer .btn-send{width:0;height:36px;padding:0;margin:0;border:none;border-radius:50%;background:var(--accent);color:#fff;
   display:inline-flex;align-items:center;justify-content:center;overflow:hidden;opacity:0;flex:0 0 auto;
   transition:width .22s cubic-bezier(.4,0,.2,1),opacity .18s ease,background .15s,transform .1s}
-.composer.has-text .btn-send,.composer.is-busy .btn-send{width:38px;opacity:1}
+.composer.has-text .btn-send,.composer.is-busy .btn-send{width:36px;opacity:1}
 .composer .btn-send:hover:not(:disabled){background:var(--accent-deep)}
 .composer .btn-send:active:not(:disabled){transform:scale(.94)}
 .composer .btn-send.empty{opacity:0}
 .composer.is-busy .btn-send,.composer.is-busy .btn-send.is-waiting{background:var(--ink);color:var(--surface)}
-.composer .chat-img-preview,.composer .chat-files{flex:0 0 100%;margin:0 0 2px}
+.composer .chat-img-preview,.composer .chat-files{flex:0 0 100%;margin:0 0 4px}
 .composer-drop{display:none}
 .cw-migrated-hidden{display:none !important}
+/* 展开按钮：达到 3 行时出现在文本区右上角（↗ 向外展开） */
+.cw-composer-expand{position:absolute;top:9px;right:10px;width:30px;height:30px;border:none;border-radius:9px;background:transparent;color:var(--muted);
+  display:none;align-items:center;justify-content:center;cursor:pointer;z-index:2;padding:0;transition:background .15s,color .15s}
+.composer.can-expand .cw-composer-expand{display:inline-flex}
+.cw-composer-expand:hover{background:var(--surface-soft);color:var(--ink)}
+.cw-composer-expand svg{width:18px;height:18px}
+/* 展开态：向上扩展为大编辑面板（移动近全屏 / PC 居中大卡），按钮变收起图标 */
+#composer.is-expanded{position:fixed;left:10px;right:10px;bottom:10px;top:auto;width:auto;max-width:none;margin:0;
+  height:min(80vh,660px);border-radius:24px;z-index:1250;box-shadow:0 24px 70px rgba(15,23,42,.28)}
+#composer.is-expanded .chat-input{flex:1 1 auto;height:auto !important;min-height:0;overflow-y:auto;padding-right:12px}
+#composer.is-expanded .composer-bar{margin-top:8px}
+.cw-composer-expand-mask{position:fixed;inset:0;z-index:1240;background:rgba(15,23,42,.42);opacity:0;pointer-events:none;transition:opacity .24s ease}
+.cw-composer-expand-mask.is-open{opacity:1;pointer-events:auto}
+@media (min-width:640px){
+  #composer.is-expanded{left:50%;right:auto;transform:translateX(-50%);width:min(880px,calc(100vw - 48px));bottom:24px;height:min(74vh,660px)}
+}
+@media (max-width:480px){
+  .composer{padding:9px 10px 8px;border-radius:20px}
+  .composer .chat-input{font-size:16px;min-height:26px}
+  .composer #chatAttachBtn{width:34px;height:34px;border-width:2.2px}
+  .composer #chatAttachBtn svg{width:18px;height:18px}
+  .composer .btn-send{height:34px}
+  .composer.has-text .btn-send,.composer.is-busy .btn-send{width:34px}
+  #composer.is-expanded{left:8px;right:8px;bottom:8px;height:calc(100vh - 16px);border-radius:22px}
+}
 /* —— 加号底部 sheet —— */
 .cw-plus-sheet{position:fixed;inset:0;z-index:1100;pointer-events:none}
 .cw-plus-sheet.is-open{pointer-events:auto}
@@ -27817,11 +27850,6 @@ function buildPrompt(cardData, cardGenerated, messages, agentDirective) {
 #cmPanel{z-index:1300 !important}
 /* 移动端微调（全端统一形态，仅尺寸/安全区适配） */
 @media (max-width:480px){
-  .composer{padding:6px 6px 6px 14px}
-  .composer .chat-input{font-size:16px;min-height:38px}
-  .composer #chatAttachBtn{width:36px;height:36px}
-  .composer .btn-send{height:36px}
-  .composer.has-text .btn-send,.composer.is-busy .btn-send{width:36px}
   .cw-sheet-grid{grid-template-columns:repeat(4,1fr);gap:8px}
   #cwPlusSheet .cw-sheet-grid > button,#cwPlusSheet .cw-sheet-grid > .pill-btn,#cwPlusSheet .cw-sheet-grid > .context-meter{min-height:68px;padding:10px 4px;font-size:11px;border-radius:16px}
   #cwPlusSheet .ctx-actions{grid-template-columns:repeat(4,1fr);gap:8px}
@@ -27924,6 +27952,122 @@ function buildPrompt(cardData, cardGenerated, messages, agentDirective) {
         }
       }
 
+      // ===== ★3.1.48 主 composer 豆包化：行数分档自适应 + 展开/收起大编辑面板 =====
+      function _cwAutoGrowComposer(ta) {
+        try {
+          if (!ta) return;
+          const composer = doc.getElementById('composer');
+          if (!composer) return;
+          const cs = doc.defaultView.getComputedStyle(ta);
+          const lh = parseFloat(cs.lineHeight) || (parseFloat(cs.fontSize) || 15) * 1.5;
+          const padY = (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0);
+          const expanded = composer.classList.contains('is-expanded');
+          if (expanded) {
+            // 展开态：textarea 弹性填满大面板，内部滚动
+            ta.style.height = '';
+            ta.style.overflowY = 'auto';
+            composer.classList.add('can-expand');
+            return;
+          }
+          // 内嵌态：先 auto 测完整内容高，按行数分档（1 行基础 / 2 行增高 / 3 行封顶+展开钮 / >3 行滚动）
+          ta.style.height = 'auto';
+          const contentH = ta.scrollHeight;
+          const lines = Math.max(1, Math.round((contentH - padY) / lh));
+          const MAX_LINES = 3;
+          const maxH = padY + lh * MAX_LINES;
+          if (lines <= 1) {
+            ta.style.height = (padY + lh) + 'px';
+            ta.style.overflowY = 'hidden';
+            composer.classList.remove('can-expand');
+          } else if (lines === 2) {
+            ta.style.height = (padY + lh * 2) + 'px';
+            ta.style.overflowY = 'hidden';
+            composer.classList.remove('can-expand');
+          } else {
+            ta.style.height = maxH + 'px';
+            const over = contentH > maxH + 1;
+            ta.style.overflowY = over ? 'auto' : 'hidden';
+            composer.classList.add('can-expand');
+          }
+        } catch (_e) {}
+      }
+      function _cwSetComposerExpandIcon(open) {
+        const btn = doc.getElementById('cwComposerExpandBtn');
+        if (!btn) return;
+        try { btn.innerHTML = svgIcon(open ? 'shrink' : 'expand', 18); } catch (_) {}
+        btn.setAttribute('aria-label', open ? '收起输入区' : '展开输入区');
+        btn.title = open ? '收起输入区' : '展开输入区';
+      }
+      function _cwOpenComposerExpand() {
+        const composer = doc.getElementById('composer');
+        if (!composer || composer.classList.contains('is-expanded')) return;
+        composer.classList.add('is-expanded');
+        const mask = doc.getElementById('cwComposerExpandMask');
+        if (mask) mask.classList.add('is-open');
+        _cwSetComposerExpandIcon(true);
+        const ta = doc.getElementById('chatInput');
+        requestAnimationFrame(function () { try { _cwAutoGrowComposer(ta); if (ta) { ta.scrollTop = 0; ta.focus(); } } catch (_) {} });
+      }
+      function _cwCloseComposerExpand() {
+        const composer = doc.getElementById('composer');
+        if (!composer || !composer.classList.contains('is-expanded')) return;
+        composer.classList.remove('is-expanded');
+        const mask = doc.getElementById('cwComposerExpandMask');
+        if (mask) mask.classList.remove('is-open');
+        _cwSetComposerExpandIcon(false);
+        const ta = doc.getElementById('chatInput');
+        requestAnimationFrame(function () { try { _cwAutoGrowComposer(ta); } catch (_) {} });
+      }
+      function _cwToggleComposerExpand() {
+        const composer = doc.getElementById('composer');
+        if (!composer) return;
+        if (composer.classList.contains('is-expanded')) _cwCloseComposerExpand();
+        else _cwOpenComposerExpand();
+      }
+      function _cwInitComposerExpand() {
+        try {
+          const composer = doc.getElementById('composer');
+          if (!composer) return;
+          let btn = doc.getElementById('cwComposerExpandBtn');
+          if (!btn) {
+            btn = doc.createElement('button');
+            btn.type = 'button';
+            btn.id = 'cwComposerExpandBtn';
+            btn.className = 'cw-composer-expand';
+            btn.setAttribute('aria-label', '展开输入区');
+            btn.title = '展开输入区';
+            try { btn.innerHTML = svgIcon('expand', 18); } catch (_) {}
+            composer.appendChild(btn);
+          }
+          if (!btn.__cwBound) {
+            btn.__cwBound = true;
+            btn.addEventListener('click', function (e) { e.preventDefault(); e.stopPropagation(); _cwToggleComposerExpand(); });
+          }
+          let mask = doc.getElementById('cwComposerExpandMask');
+          if (!mask) {
+            mask = doc.createElement('div');
+            mask.id = 'cwComposerExpandMask';
+            mask.className = 'cw-composer-expand-mask';
+            doc.body.appendChild(mask);
+          }
+          if (!mask.__cwBound) {
+            mask.__cwBound = true;
+            mask.addEventListener('click', function () { _cwCloseComposerExpand(); });
+          }
+          if (!doc.__cwComposerEscBound) {
+            doc.__cwComposerEscBound = true;
+            doc.addEventListener('keydown', function (e) {
+              if (!e || e.key !== 'Escape') return;
+              const sheet = doc.getElementById('cwPlusSheet');
+              if (sheet && sheet.classList.contains('is-open')) return; // 先让加号面板处理 Esc
+              const composer = doc.getElementById('composer');
+              if (composer && composer.classList.contains('is-expanded')) { e.preventDefault(); _cwCloseComposerExpand(); }
+            });
+          }
+          // 初始化一次高度（草稿恢复 / 历史输入）
+          requestAnimationFrame(function () { try { _cwAutoGrowComposer(doc.getElementById('chatInput')); } catch (_) {} });
+        } catch (_e) {}
+      }
       function updateSendBtnPulse() {
         const input = doc.getElementById('chatInput');
         const btn = doc.getElementById('sendBtn');
@@ -32905,6 +33049,13 @@ async function clearSnapshotsAfter(msgIndex) {
         }
         // 该用户消息下的AI回答索引 = userIdx+1
         const aiIdx = userIdx + 1;
+        // ★3.1.48 该用户消息之后第一条 AI 回复（可能隔着连续用户消息/其他消息），用于快照回滚
+        const firstAiAfter = (function () {
+          for (let _fk = userIdx + 1; _fk < msgs.length; _fk++) {
+            if (msgs[_fk].role === 'assistant') return _fk;
+          }
+          return -1;
+        })();
         // 抓对照（基线 = 该用户消息之前的第一条快照）
         let _entryPairs2 = [];
         try {
@@ -32931,22 +33082,26 @@ async function clearSnapshotsAfter(msgIndex) {
           }
           delete _msgChangeMap[_aiIdxForFb2];
         } catch (_fb) {}
-        if (aiIdx < msgs.length && msgs[aiIdx].role === 'assistant') {
-          // 存在AI回答：★v292 恢复截断语义——回滚到该回答应用前快照、删除该回答及其后
-          //   所有消息（之前的内容完整保留）；新回答顶替原位置生成
-          // ★v317.2：仅当该回答改过卡才回滚（辅助消息无改动记录 → 跳过 restore，
-          //   杜绝兜底回退误删此前内容）
+        // ★3.1.48 修复：编辑靠前的用户消息点「向上箭头（修改并重试）」时，必须先撤回该消息
+        //   之后的所有内容（含后续用户消息与 AI 回复）。旧逻辑仅在 userIdx+1 紧邻 assistant 时才
+        //   splice，若其后第一条不是 assistant（连续用户消息/工具或系统消息穿插）就完全不截断，
+        //   导致后续消息残留、新回答追加到末尾。现改为无条件截断到 userIdx+1。
+        const _hasTrailing = (userIdx + 1 < msgs.length);
+        let _okRb = true;
+        if (firstAiAfter >= 0) {
+          // 存在 AI 回答：回滚到第一条 AI 回答应用前快照（仅当它改过卡；辅助消息跳过 restore）
           try { _cwPreRevokeBackup = { cardData: JSON.parse(JSON.stringify(cardData)), at: Date.now() }; } catch (_) {}
-          const _targetChangedRb = _msgHasChangeRecord(aiIdx) ? !!_msgChangeMap[aiIdx] : await _hasSnapshotAt(aiIdx);
-          const _okRb = _targetChangedRb ? await restoreCardDataSnapshot(aiIdx) : true;
-          msgs.splice(aiIdx);
-          await clearSnapshotsAfter(aiIdx - 1);
-          _clearCpSectionStatesAfter(aiIdx - 1);   // 迭代1·E4
+          const _targetChangedRb = _msgHasChangeRecord(firstAiAfter) ? !!_msgChangeMap[firstAiAfter] : await _hasSnapshotAt(firstAiAfter);
+          _okRb = _targetChangedRb ? await restoreCardDataSnapshot(firstAiAfter) : true;
+        }
+        if (_hasTrailing) {
+          // 无条件截断：保留 [0..userIdx]（含被编辑的用户消息），移除其后所有消息（无论紧邻角色）
+          msgs.length = userIdx + 1;
+          await clearSnapshotsAfter(userIdx);
+          _clearCpSectionStatesAfter(userIdx);   // 迭代1·E4
           showToast(_okRb
-            ? '✅ 已回滚该回答对角色卡的修改并重新生成'
-            : '⚠️ 已重新生成（未找到该回答前的快照，角色卡可能保留旧修改；如不对可撤回新回答后告诉我）', _okRb ? 'success' : 'warning', 6000);
-        } else {
-          // 没有AI回答：★v292 不动消息数组（保留全部），仅触发新生成
+            ? '✅ 已撤回该消息之后的全部内容并重新生成'
+            : '⚠️ 已撤回后续内容并重新生成（未找到回答前快照，角色卡可能保留旧修改）', _okRb ? 'success' : 'warning', 6000);
         }
         saveToStorage();
         progress = calcProgress();

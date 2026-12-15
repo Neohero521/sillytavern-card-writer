@@ -560,9 +560,9 @@ assert.match(v329, /setCurrentMessages\(_cardMsgs\)/, '导入消息应经统一�
 assert.match(v329, /rerenderChatMessages\(\)/, '导入后应重渲染消息');
 assert.match(v329, /saveToStorage\(\)/, '导入后应持久化');
 // ⑦ 版本号三处同步
-assert.equal(v329.match(/const CW_EXT_VERSION = '([^']+)'/)[1], '3.1.47');
-assert.equal(index.match(/const VERSION = '([^']+)'/)[1], '3.1.47');
-assert.equal(manifest.version, '3.1.47');
+assert.equal(v329.match(/const CW_EXT_VERSION = '([^']+)'/)[1], '3.1.48');
+assert.equal(index.match(/const VERSION = '([^']+)'/)[1], '3.1.48');
+assert.equal(manifest.version, '3.1.48');
 
 // ===== 3.1.46：去掉黄色暂停 UI + 长按真正停止 =====
 assert.doesNotMatch(v329, /svgIcon\('stop', 16, 'stop-icon'\)/, '生成中不再注入黄色暂停方块图标');
@@ -606,6 +606,34 @@ assert.match(v329, /#cwPlusSheet \.ctx-actions\{display:grid/, 'Agent 动作条�
 assert.match(v329, /grid-template-columns:repeat\(4,1fr\)/, '网格应为 4 列图标布局');
 assert.match(v329, /#cwPlusSheet \.attach-menu\{position:static/, '附件菜单在面板内应改为静态网格');
 assert.match(v329, /v: '3\.1\.47'/, '应用内更新日志应有 3.1.47 条目');
+
+// ===== 3.1.48：编辑用户消息截断后续 + 豆包风长方形圆角 composer =====
+// 编辑靠前用户消息点 ↑（修改并重试）必须无条件截断该消息之后全部内容
+assert.match(v329, /★3\.1\.48 修复：编辑靠前的用户消息/, '应有 3.1.48 编辑截断修复注释');
+assert.match(v329, /firstAiAfter/, 'regenerateAnswerBelow 应计算其后第一条 AI 回复用于快照回滚');
+assert.match(v329, /_hasTrailing/, '应判断该用户消息之后是否存在消息');
+assert.match(v329, /msgs\.length = userIdx \+ 1/, '编辑用户消息重试应截断到该用户消息（保留本条、删除其后全部）');
+assert.match(v329, /clearSnapshotsAfter\(userIdx\)/, '截断后应清理该用户消息之后的快照');
+// 主 composer 豆包化：上下结构 / 长方形圆角 / 粗圆圈 ⊕ / 行数分档 / 展开面板
+assert.match(v329, /function _cwAutoGrowComposer\(/, '应有 composer 行数分档自适应函数');
+assert.match(v329, /function _cwInitComposerExpand\(/, '应有展开功能幂等初始化函数');
+assert.match(v329, /function _cwOpenComposerExpand\(/, '应有展开大面板函数');
+assert.match(v329, /function _cwCloseComposerExpand\(/, '应有收起大面板函数');
+assert.match(v329, /function _cwToggleComposerExpand\(/, '应有展开/收起切换函数');
+assert.match(v329, /cwComposerExpandBtn/, '应有文本区右上角展开按钮（运行时创建）');
+assert.match(v329, /cwComposerExpandMask/, '应有展开态遮罩（运行时创建）');
+assert.match(v329, /_cwInitComposerExpand\(\)/, 'bindEvents 渲染后应初始化展开功能');
+assert.match(v329, /_cwAutoGrowComposer\(_inputEl\)/, 'textarea input 自适应应接入分档函数');
+assert.match(v329, /\.composer\{display:flex;flex-direction:column/, 'composer 应为文本区+按钮行的上下结构');
+assert.match(v329, /border-radius:22px/, 'composer 应为长方形圆角（非 999 全胶囊）');
+assert.match(v329, /\.composer #chatAttachBtn\{width:36px;height:36px;border-radius:50%;border:2\.4px solid var\(--ink\)/, '⊕ 应为粗描边圆圈');
+assert.match(v329, /stroke-width:2\.8/, '⊕ 加号应加粗');
+assert.match(v329, /\.composer\.can-expand \.cw-composer-expand\{display:inline-flex/, '达到 3 行应显示展开按钮');
+assert.match(v329, /MAX_LINES = 3/, '内嵌态最多 3 行');
+assert.match(v329, /over \? 'auto' : 'hidden'/, '超过 3 行时文本区内部滚动');
+assert.match(v329, /#composer\.is-expanded\{position:fixed/, '展开态应为 fixed 大编辑面板');
+assert.match(v329, /#composer\.is-expanded \.chat-input\{flex:1 1 auto/, '展开态 textarea 应弹性填满');
+assert.match(v329, /v: '3\.1\.48'/, '应用内更新日志应有 3.1.48 条目');
 
 // ===== 3.1.34：左上角模型徽章 / 世界书条目窄窗防挤压 / 条目吸顶与折叠滚动校正 =====
 assert.match(v329, /id="cwModelBadge"/, '顶栏应有当前模型徽章容器');
