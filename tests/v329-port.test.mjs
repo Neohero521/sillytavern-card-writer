@@ -560,9 +560,9 @@ assert.match(v329, /setCurrentMessages\(_cardMsgs\)/, '导入消息应经统一�
 assert.match(v329, /rerenderChatMessages\(\)/, '导入后应重渲染消息');
 assert.match(v329, /saveToStorage\(\)/, '导入后应持久化');
 // ⑦ 版本号三处同步
-assert.equal(v329.match(/const CW_EXT_VERSION = '([^']+)'/)[1], '3.1.44');
-assert.equal(index.match(/const VERSION = '([^']+)'/)[1], '3.1.44');
-assert.equal(manifest.version, '3.1.44');
+assert.equal(v329.match(/const CW_EXT_VERSION = '([^']+)'/)[1], '3.1.45');
+assert.equal(index.match(/const VERSION = '([^']+)'/)[1], '3.1.45');
+assert.equal(manifest.version, '3.1.45');
 
 // ===== 3.1.34：左上角模型徽章 / 世界书条目窄窗防挤压 / 条目吸顶与折叠滚动校正 =====
 assert.match(v329, /id="cwModelBadge"/, '顶栏应有当前模型徽章容器');
@@ -920,5 +920,24 @@ assert.ok(v329.includes('标记必须成对闭合'), '应要求 Markdown 标记�
 assert.ok(v329.includes('世界书条目用 YAML 中文格式'), '应保留条目 YAML 规范边界');
 // ③ 更新日志含 3.1.44
 assert.match(v329, /v: '3\.1\.44'/, '应用内更新日志应有 3.1.44 条目');
+
+// ===== 3.1.45：折叠预览内联 Markdown 渲染 + 移动端常驻三栏切换条 =====
+// ① 折叠预览：正文走内联 MD 渲染，操作块/代码/思考/标签保持转义纯文本
+assert.ok(v329.includes('function renderInlineMdPreview('), '应有折叠预览内联 Markdown 渲染函数');
+assert.ok(v329.includes('renderInlineMdPreview(_previewRaw, 80)'), '正文分区折叠预览应调用内联渲染');
+assert.ok(v329.includes('_isBodyPreview'), '应区分正文与操作块/代码分区');
+assert.ok(v329.includes('cp-section-preview'), '折叠预览容器类应保留');
+assert.ok(v329.includes('has-preview'), '有预览时 header 应加 has-preview 类以收缩 label');
+assert.match(v329, /\.cp-section-preview\{[^}]*flex:1 1 auto/, '预览条应弹性占满剩余宽度而非固定 200px');
+assert.ok(v329.includes('cp-preview-code'), '预览内行内代码应有样式类');
+// ② 移动端常驻三栏切换条（发送/聊天/预览）
+assert.ok(v329.includes('cw-mobile-panel-tabs'), '应有移动端三栏切换条容器');
+assert.ok(v329.includes('_ensureMobilePanelTabs'), '应有切换条懒创建函数');
+assert.ok(v329.includes('data-panel'), '切换按钮应有 data-panel 标识');
+assert.ok(v329.includes('__cwSetMainPanel(it[0])'), '切换条点击应调用面板切换');
+assert.ok(v329.includes("querySelectorAll('.cw-mpt-btn')"), '面板切换应同步切换条激活态');
+assert.ok(v329.includes('.cw-mobile-panel-tabs{display:none}'), '桌面端切换条应默认隐藏');
+assert.ok(v329.includes('.cw-mobile-panel-tabs{display:flex'), '移动媒体查询内应显示切换条');
+assert.ok(v329.includes('html.cw-keyboard-open .cw-mobile-panel-tabs{display:none}'), '键盘弹起应隐藏切换条');
 
 console.log('v329 移植结构检查通过');
