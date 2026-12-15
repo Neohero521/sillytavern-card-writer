@@ -560,9 +560,9 @@ assert.match(v329, /setCurrentMessages\(_cardMsgs\)/, '导入消息应经统一�
 assert.match(v329, /rerenderChatMessages\(\)/, '导入后应重渲染消息');
 assert.match(v329, /saveToStorage\(\)/, '导入后应持久化');
 // ⑦ 版本号三处同步
-assert.equal(v329.match(/const CW_EXT_VERSION = '([^']+)'/)[1], '3.1.42');
-assert.equal(index.match(/const VERSION = '([^']+)'/)[1], '3.1.42');
-assert.equal(manifest.version, '3.1.42');
+assert.equal(v329.match(/const CW_EXT_VERSION = '([^']+)'/)[1], '3.1.43');
+assert.equal(index.match(/const VERSION = '([^']+)'/)[1], '3.1.43');
+assert.equal(manifest.version, '3.1.43');
 
 // ===== 3.1.34：左上角模型徽章 / 世界书条目窄窗防挤压 / 条目吸顶与折叠滚动校正 =====
 assert.match(v329, /id="cwModelBadge"/, '顶栏应有当前模型徽章容器');
@@ -880,5 +880,31 @@ assert.ok(!v329.includes('开局变量非空铁律'), '旧 3.1.41 非空铁律�
 assert.ok(!v329.includes('开场白开局块非空'), '旧 MVU spec 非空标题应已替换');
 // ⑤ 更新日志含 3.1.42
 assert.match(v329, /v: '3\.1\.42'/, '应用内更新日志应有 3.1.42 条目');
+
+// ===== 3.1.43：豆包风气泡 + 点击气泡直编 + composer 编辑区 =====
+// ① 气泡皮肤：豆包蓝用户气泡/白下划线、AI 淡灰卡片、窄屏响应式
+assert.ok(v329.includes('--cw-db-blue:#0064FC'), '应有豆包蓝变量');
+assert.ok(v329.includes('--cw-db-ai-bg:#F5F5F5'), '应有 AI 淡灰底变量');
+assert.ok(v329.includes('.chat-msg.user .bubble{'), '应有用户气泡样式规则');
+assert.ok(v329.includes('text-decoration:underline'), '用户气泡应有白色下划线');
+assert.ok(v329.includes('.chat-msg.assistant .bubble{'), '应有 AI 气泡样式规则');
+assert.ok(v329.includes('@media (max-width:720px),(pointer:coarse)'), '应有窄屏/触屏响应式规则');
+// ② 用户消息点击气泡直进编辑（AI 保留操作条）
+assert.ok(v329.includes("logWarn('bubbleEdit'"), '用户气泡点击应直调编辑并带诊断');
+assert.ok(v329.includes('用户消息（对标手机端豆包）单击气泡主体直接进入编辑'), '应有用户消息直编分流说明');
+// ③ 编辑区 composer 化
+assert.ok(v329.includes('cw-edit-card'), '编辑弹窗应有 composer 卡片');
+assert.ok(v329.includes('cw-edit-textarea'), '应有 composer 文本框');
+assert.ok(v329.includes('cw-edit-send'), '应有蓝色圆形主按钮');
+assert.ok(v329.includes('cw-edit-mask'), '应有编辑遮罩');
+assert.ok(v329.includes('cwEditMoreMenu'), '应有 ⊕ 更多菜单');
+assert.ok(v329.includes('mask._cwOnVV'), '应接入 visualViewport 键盘避让');
+assert.ok(v329.includes('cwSheetUp'), '窄屏底部抽屉应有上滑动画');
+assert.ok(v329.includes('id="editMsgInlineRetry"'), '主按钮应复用修改并重试 id');
+assert.ok(v329.includes('id="editMsgInlineOk"'), '次按钮应复用仅保存 id');
+assert.ok(v329.includes('id="editMsgTextInline"'), '文本框应复用原 id');
+assert.ok(v329.includes('Ctrl/⌘+Enter'), '应提示快捷键');
+// ④ 更新日志含 3.1.43
+assert.match(v329, /v: '3\.1\.43'/, '应用内更新日志应有 3.1.43 条目');
 
 console.log('v329 移植结构检查通过');

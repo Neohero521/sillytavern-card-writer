@@ -1615,7 +1615,7 @@
   //      全部内容当思考——消息[4] 实测思考 82→670 字全部进折叠，正文干净，假操作块消失。
   const CARDER_VERSION = 'v329.59';
   // ★v3.1.25：扩展自身版本号（index.js 注入 window.__cwBuildTag；兜底常量与 index.js/manifest/package 同步）
-  const CW_EXT_VERSION = '3.1.42';
+  const CW_EXT_VERSION = '3.1.43';
   function _cwExtVersion() {
     try {
       if (typeof window !== 'undefined' && window.__cwBuildTag) return String(window.__cwBuildTag);
@@ -4901,6 +4901,120 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
 .msg-act.is-danger:hover{background:var(--terra-soft);color:var(--terra-text)}
 .msg-act-sep{width:1px;height:14px;background:var(--hairline);margin:0 1px;flex:0 0 auto}
 @media(pointer:coarse){.msg-act{padding:6px 10px}.chat-msg .msg-actions{padding:3px 4px}}
+
+/* ================= ★3.1.43 豆包风聊天气泡（用户蓝实心+白下划线 / AI 淡灰卡片 / 响应式字号） ================= */
+:root{
+  --cw-db-blue:#0064FC;
+  --cw-db-blue-deep:#0057D9;
+  --cw-db-ai-bg:#F5F5F5;
+  --cw-db-ai-ink:#1D1D1D;
+  --cw-db-ai-code-bg:#FFFFFF;
+}
+html[data-theme="dark"]{
+  --cw-db-blue:#2F7BFF;
+  --cw-db-blue-deep:#1F66E0;
+  --cw-db-ai-bg:#232324;
+  --cw-db-ai-ink:#E9ECF2;
+  --cw-db-ai-code-bg:rgba(255,255,255,.08);
+}
+/* 用户气泡：豆包蓝实心 + 白字 + 白色多行下划线（对标手机端可点编辑视觉） */
+.chat-messages .chat-msg.user .bubble{
+  background:var(--cw-db-blue);
+  color:#fff;
+  border:1px solid transparent;
+  border-radius:20px 20px 6px 20px;
+  padding:11px 16px;
+  font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Segoe UI",sans-serif;
+  font-size:var(--fs-base);
+  line-height:1.68;
+  letter-spacing:.01em;
+  box-shadow:0 6px 18px rgba(0,100,252,.22);
+  text-decoration:underline;
+  text-decoration-color:rgba(255,255,255,.62);
+  text-decoration-thickness:1.5px;
+  text-underline-offset:.30em;
+  text-decoration-skip-ink:none;
+  word-break:break-word;
+}
+.chat-msg.user .bubble a{color:#fff;text-decoration:underline;text-decoration-color:rgba(255,255,255,.85)}
+.chat-msg.user .bubble code{background:rgba(255,255,255,.18);color:#fff;border:1px solid rgba(255,255,255,.22);border-radius:5px;padding:1px 5px;text-decoration:none}
+.chat-msg.user .bubble pre{background:rgba(0,0,0,.18);border-color:rgba(255,255,255,.20);text-decoration:none}
+.chat-msg.user .bubble pre code{background:transparent;border:none;color:#fff;text-decoration:none}
+.chat-msg.user .bubble blockquote{border-left-color:rgba(255,255,255,.55);color:rgba(255,255,255,.94);text-decoration:none}
+.chat-msg.user .bubble .code-copy-btn{background:rgba(255,255,255,.16);color:#fff;border-color:rgba(255,255,255,.28);text-decoration:none}
+.chat-msg.user .bubble img{border-radius:12px}
+/* AI 气泡：淡灰圆角卡片 + 近黑字 + 行内 code 白底（对标视频非用户消息气泡） */
+.chat-messages .chat-msg.assistant .bubble{
+  background:var(--cw-db-ai-bg);
+  color:var(--cw-db-ai-ink);
+  border:1px solid var(--hairline);
+  border-radius:20px;
+  padding:12px 16px;
+  font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Segoe UI",sans-serif;
+  font-size:var(--fs-base);
+  line-height:1.72;
+  box-shadow:var(--el-1);
+}
+.chat-msg.assistant .bubble code{background:var(--cw-db-ai-code-bg);border:1px solid var(--hairline);color:var(--cw-db-ai-ink)}
+.chat-msg.assistant .bubble pre{background:var(--surface);border-color:var(--hairline)}
+html[data-theme="dark"] .chat-msg.assistant .bubble pre{background:#161618}
+.chat-msg.assistant .bubble .dsh-think{background:var(--surface);border-color:var(--hairline)}
+/* 流式生成中的临时气泡保持透明，完成 rerender 后再套灰卡片 */
+#streamPreview .bubble{background:transparent!important;border:none!important;padding:0!important;box-shadow:none!important}
+/* 窄屏 / 触屏：正文放大到 15px、气泡更贴边、圆角收敛 */
+@media (max-width:720px),(pointer:coarse){
+  .chat-messages .chat-msg.user .bubble,.chat-messages .chat-msg.assistant .bubble{font-size:15px;line-height:1.7;padding:11px 14px}
+  .chat-messages .chat-msg.user .bubble{border-radius:18px 18px 6px 18px}
+  .chat-messages .chat-msg.assistant .bubble{border-radius:18px}
+}
+/* PC 精细指针：hover 用户消息即浮现操作条（复制/撤回/重试），单击气泡主体仍直进编辑 */
+@media (hover:hover) and (pointer:fine){
+  .chat-msg.user:hover .msg-actions{opacity:1;visibility:visible;transform:none;pointer-events:auto;max-height:46px;margin-top:5px;padding:3px 5px;box-shadow:0 6px 20px rgba(27,27,28,.09)}
+}
+
+/* ★3.1.43 消息编辑 composer 卡片（对标手机端图一/二/三：白大圆角 + 相机/⊕/蓝↑ + 三态） */
+.cw-edit-mask{z-index:100000;display:flex;align-items:center;justify-content:center;padding:24px 16px}
+.cw-edit-card{width:min(680px,94vw);max-height:88vh;display:flex;flex-direction:column;background:var(--surface);border:1px solid var(--hairline);border-radius:22px;box-shadow:var(--el-3);overflow:hidden;animation:cwEditIn .24s cubic-bezier(.2,.8,.3,1)}
+@keyframes cwEditIn{from{opacity:0;transform:translateY(14px) scale(.985)}to{opacity:1;transform:none}}
+.cw-edit-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:14px 16px 4px}
+.cw-edit-title{display:inline-flex;align-items:center;gap:7px;font-size:var(--fs-md);font-weight:650;color:var(--ink)}
+.cw-edit-title svg{color:var(--accent)}
+.cw-edit-close{width:30px;height:30px;border:none;border-radius:50%;background:transparent;color:var(--muted);display:inline-flex;align-items:center;justify-content:center;cursor:pointer;transition:background .14s,color .14s}
+.cw-edit-close:hover{background:var(--surface-soft);color:var(--ink)}
+.cw-edit-hint{font-size:var(--fs-xs);line-height:1.6;color:var(--muted);padding:2px 16px 8px}
+.cw-edit-composer{position:relative;margin:0 12px 12px;background:var(--surface-soft);border:1px solid var(--hairline);border-radius:22px;padding:10px 12px 8px;transition:border-color .15s,box-shadow .15s}
+.cw-edit-composer:focus-within{border-color:var(--accent-border);box-shadow:0 0 0 3px var(--accent-soft)}
+.cw-edit-textarea{width:100%;display:block;border:none;outline:none;background:transparent;resize:none;font-family:inherit;font-size:15px;line-height:1.62;color:var(--ink);padding:4px 38px 6px 6px;max-height:38vh;box-sizing:border-box}
+.cw-edit-textarea::placeholder{color:var(--muted)}
+.cw-edit-expand{position:absolute;top:8px;right:8px;width:28px;height:28px;border:none;border-radius:8px;background:transparent;color:var(--muted);display:inline-flex;align-items:center;justify-content:center;cursor:pointer;opacity:.75}
+.cw-edit-expand:hover{background:var(--surface);color:var(--ink);opacity:1}
+.cw-edit-bar{display:flex;align-items:center;gap:8px;margin-top:4px}
+.cw-edit-icon{width:36px;height:36px;border:none;border-radius:50%;background:transparent;color:var(--ink-soft);display:inline-flex;align-items:center;justify-content:center;cursor:pointer;transition:background .14s,color .14s,transform .1s}
+.cw-edit-icon:hover{background:var(--surface);color:var(--ink)}
+.cw-edit-icon:active{transform:scale(.94)}
+.cw-edit-spacer{flex:1}
+.cw-edit-save{height:36px;padding:0 15px;border-radius:18px;border:1px solid var(--hairline);background:var(--surface);color:var(--ink-soft);font-size:var(--fs-sm);font-weight:550;cursor:pointer;transition:background .14s,color .14s,border-color .14s}
+.cw-edit-save:hover{background:var(--surface-soft);color:var(--ink);border-color:var(--line)}
+.cw-edit-send{width:40px;height:40px;border:none;border-radius:50%;background:var(--cw-db-blue);color:#fff;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;box-shadow:0 5px 14px rgba(0,100,252,.34);transition:background .14s,transform .1s,box-shadow .14s}
+.cw-edit-send:hover:not(:disabled){background:var(--cw-db-blue-deep);transform:translateY(-1px)}
+.cw-edit-send:active:not(:disabled){transform:scale(.93)}
+.cw-edit-send:disabled{background:var(--surface-sink);color:var(--muted);box-shadow:none;cursor:not-allowed}
+.cw-edit-moremenu{position:absolute;left:52px;bottom:52px;z-index:5;min-width:168px;background:var(--surface);border:1px solid var(--hairline);border-radius:14px;box-shadow:var(--el-3);padding:6px;display:flex;flex-direction:column;gap:2px}
+.cw-edit-moremenu[hidden]{display:none}
+.cw-edit-moremenu button{display:flex;align-items:center;gap:9px;width:100%;padding:8px 10px;border:none;border-radius:9px;background:transparent;color:var(--ink-soft);font-size:var(--fs-sm);font-family:inherit;text-align:left;cursor:pointer}
+.cw-edit-moremenu button:hover{background:var(--surface-soft);color:var(--ink)}
+.cw-edit-card.is-expanded{width:min(980px,96vw);max-height:96vh}
+.cw-edit-card.is-expanded .cw-edit-textarea{min-height:46vh;max-height:62vh}
+/* 窄屏/触屏：底部抽屉 + 键盘避让 + 安全区 */
+@media (max-width:720px),(pointer:coarse){
+  .cw-edit-mask{align-items:flex-end;padding:0}
+  .cw-edit-card{width:100%;max-width:100%;max-height:94vh;border-radius:22px 22px 0 0;padding-bottom:env(safe-area-inset-bottom);animation:cwSheetUp .28s cubic-bezier(.2,.8,.3,1);margin-bottom:var(--cw-kb,0px);transition:margin-bottom .12s ease}
+  @keyframes cwSheetUp{from{transform:translateY(100%)}to{transform:none}}
+  .cw-edit-textarea{font-size:16px;max-height:34vh}
+  .cw-edit-card.is-expanded{border-radius:0;height:100vh;max-height:100vh}
+  .cw-edit-card.is-expanded .cw-edit-textarea{min-height:52vh;max-height:66vh}
+  .cw-edit-moremenu{bottom:70px}
+}
 /* 空状态：安静、克制 */
 .chat-empty{gap:var(--sp-3);min-height:100%;padding:var(--sp-6) var(--sp-4)}
 .chat-empty .ce-icon{width:44px;height:44px;border-radius:12px;background:var(--surface-soft);color:var(--muted);box-shadow:none}
@@ -7745,7 +7859,9 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
     plus: 'M12 5v14M5 12h14',
     settings: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z',
     moon: 'M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z',
-    sun: 'M12 17a5 5 0 1 0 0-10 5 5 0 0 0 0 10zM12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42'
+    sun: 'M12 17a5 5 0 1 0 0-10 5 5 0 0 0 0 10zM12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42',
+    expand: 'M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7',
+    shrink: 'M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7'
   };
 
   /**
@@ -18614,6 +18730,12 @@ function _cwShowChangelogModal() {
   const old = D.getElementById('cwChangelogModal');
   if (old && old.parentNode) old.parentNode.removeChild(old);
   const ENTRIES = [
+    { v: '3.1.43', date: '2026-12-15', items: [
+      '聊天气泡改为豆包风视觉（参考手机端录屏与三张编辑区截图）：用户消息由灰底深字改为豆包蓝 #0064FC 实心气泡 + 白字 + 白色半透明多行下划线 + 柔和蓝色投影，大圆角、尾角略收；AI 消息由透明无气泡改为淡灰 #F5F5F5 圆角卡片 + 近黑字 #1D1D1D，行内代码用白底胶囊；窄屏/触屏正文放大到 15px、行高放宽、系统无衬线字体，暗色主题同步适配（蓝气泡提亮、AI 灰卡转深灰），流式生成中的临时气泡保持透明、完成后再套卡片。',
+      '点击气泡直接进入编辑：用户消息单击气泡主体即打开编辑（对标手机端「点蓝色消息→底部修改抽屉」），不再先弹操作条；AI 消息因含思考行/代码块/折叠分区，保留「修改/复制/撤回/重试」胶囊操作条避免误触。PC 精细指针下 hover 用户气泡浮现操作条，复制/撤回/重试入口不丢；点击图片、链接、代码、折叠头或正在选中文本时不触发编辑。',
+      '消息编辑区 composer 化：旧的居中 640px 弹窗升级为参考图一/二/三的大圆角 composer 卡片——白色圆角卡 + 柔阴影、左侧相机、右侧 ⊕ 与蓝色圆形 ↑ 主按钮，空内容时主按钮禁用、有内容高亮，文本框多行自适应高度，右上角展开全屏编辑；窄屏/触屏变为底部抽屉并通过 visualViewport 做键盘避让与底部安全区适配。主按钮为「修改并重试」（支持 Ctrl/⌘+Enter），次按钮「仅保存」；⊕ 菜单兜底提供复制原文/撤回本条/重试生成/展开全屏，移动端用户消息也能访问这些操作。完整复用既有保存校验、图片 payload 保留、AI 改动 diff 反馈与修改后重试语义。',
+      '本轮未做：图三的语音输入按钮（写卡器当前无语音输入能力，避免放假按钮）；相机按钮本轮仅保留本条已有图片、不新做图片上传管线（后续可接主输入框图片上传）。'
+    ]},
     { v: '3.1.42', date: '2026-12-15', items: [
       '应反馈放宽 MVU 开场白口径：不再强制 <UpdateVariable> 内每个变量非空，移除 3.1.41 的空值 warn（MVU_OPENING_EMPTY_INITVAR）与导出空值告警——空集合 {} / []、nullable null、初始空串是否合法由该卡第3条 [mvu_update]变量更新规则与第1条 zod schema 决定，脱离卡片规则的静态判空会误报。',
       '开场白生成提示词改为「格式与更新规则合规优先」：<UpdateVariable> 的 <initvar>/<JSONPatch> 结构、操作（replace/delta/insert/remove/move）与路径严格遵循本卡第5条变量输出格式与第3条变量更新规则，并与 zod schema / [InitVar] 对应；规则允许的空值可保留、不编造数据，同时禁止非法 JSON、未知操作、路径错位与改写 _/$ 只读字段。保留 3.1.40 的 <UpdateVariable>/<StatusPlaceHolderImpl/> 标签存在性校验。'
@@ -31314,12 +31436,18 @@ function saveToStorage() {
             //   点「展开/收起」小字只切分区、不弹操作条。
             bubble.addEventListener('click', function(e) {
               const t = e && e.target;
-              if (t && t.closest && t.closest('button,a,input,textarea,select,pre,.cp-section-toggle,.spill-block,.spill-toggle,.dsh-think-row .dsh-think-head,.turn-process-head,.ask-user-card,.code-copy-btn')) return;
+              if (t && t.closest && t.closest('button,a,input,textarea,select,pre,img,.cp-section-toggle,.spill-block,.spill-toggle,.dsh-think-row .dsh-think-head,.turn-process-head,.ask-user-card,.code-copy-btn')) return;
               try {
                 const sel = (doc.defaultView || window).getSelection();
                 if (sel && String(sel).trim()) return;
               } catch (_) {}
               _cwRipple(bubble, e);
+              // ★3.1.43：用户消息（对标手机端豆包）单击气泡主体直接进入编辑；
+              //   AI 消息含思考行/代码块/折叠分区，保留「修改/复制/撤回/重试」操作条，避免误触。
+              if (role === 'user') {
+                try { editMessageContent(msgIdx, role); } catch (_e) { logWarn('bubbleEdit', _e); }
+                return;
+              }
               if (div.getAttribute('data-actions') === '1') div.removeAttribute('data-actions');
               else {
                 _cwCloseMsgActions(div);
@@ -32642,17 +32770,28 @@ async function clearSnapshotsAfter(msgIndex) {
         const hint = isAI ?
           '直接修改AI的回复文本。「保存」仅更新显示内容；点「修改并重试」会保存后按既有重试规则重新生成该回复。' :
           '直接修改本条消息文本。「保存」仅更新显示内容；点「修改并重试」将以新内容重发并重新生成下方AI回复（下方消息按重试规则处理）。';
-        const html = '<div class="modal-content" style="max-width:640px">' +
-          '<h3 style="margin:0 0 8px;color:var(--accent-deep)">' + svgIcon('edit', 16) + ' ' + titleText + '</h3>' +
-          '<div style="font-size:.78em;color:var(--muted);margin-bottom:8px">' + hint + '</div>' +
-          '<textarea id="editMsgTextInline" style="width:100%;min-height:200px;font-size:.88em;padding:10px;border:1px solid var(--line);border-radius:var(--radius);font-family:inherit;resize:vertical;box-sizing:border-box">' + escHtml(editableText) + '</textarea>' +
-          '<div class="modal-actions">' +
-          '<button class="btn" id="editMsgInlineCancel" style="background:var(--surface-soft);color:var(--ink-soft);border:1px solid var(--line)">取消</button>' +
-          '<button class="btn" id="editMsgInlineRetry" title="保存修改并立即重新生成（一次完成）" style="background:var(--accent-soft);color:var(--accent-deep);border:1px solid var(--accent-border)">修改并重试</button>' +
-          '<button class="btn" id="editMsgInlineOk" style="background:var(--accent);color:#fff">保存</button>' +
-          '</div></div>';
+        const html =
+          '<div class="cw-edit-card" role="dialog" aria-modal="true" aria-label="' + (isAI ? '编辑AI消息' : '编辑用户消息') + '">' +
+            '<div class="cw-edit-head">' +
+              '<span class="cw-edit-title">' + svgIcon('edit', 15) + '<span>' + titleText + '</span></span>' +
+              '<button type="button" class="cw-edit-close" id="editMsgInlineCancel" title="关闭（不保存）" aria-label="关闭">' + svgIcon('close', 18) + '</button>' +
+            '</div>' +
+            '<div class="cw-edit-hint">' + hint + '</div>' +
+            '<div class="cw-edit-composer' + (editableText && editableText.trim() ? ' has-text' : '') + '" id="cwEditComposer">' +
+              '<textarea id="editMsgTextInline" class="cw-edit-textarea" rows="3" placeholder="编辑消息内容…（Ctrl/⌘+Enter 修改并重试）">' + escHtml(editableText) + '</textarea>' +
+              '<button type="button" class="cw-edit-expand" id="cwEditExpand" title="展开全屏编辑" aria-label="展开全屏编辑">' + svgIcon('expand', 18) + '</button>' +
+              '<div class="cw-edit-bar">' +
+                '<button type="button" class="cw-edit-icon" id="cwEditImg" title="图片附件（保留本条已有图片）" aria-label="图片">' + svgIcon('image', 22) + '</button>' +
+                '<button type="button" class="cw-edit-icon" id="cwEditMore" title="更多操作" aria-label="更多">' + svgIcon('plus', 22) + '</button>' +
+                '<span class="cw-edit-spacer"></span>' +
+                '<button type="button" class="cw-edit-save" id="editMsgInlineOk">仅保存</button>' +
+                '<button type="button" class="cw-edit-send" id="editMsgInlineRetry" title="保存修改并立即重新生成（一次完成）" aria-label="修改并重试">' + svgIcon('arrowUp', 22) + '</button>' +
+              '</div>' +
+              '<div class="cw-edit-moremenu" id="cwEditMoreMenu" hidden></div>' +
+            '</div>' +
+          '</div>';
         const mask = doc.createElement('div');
-        mask.className = 'modal';
+        mask.className = 'modal cw-edit-mask';
         mask.innerHTML = html;
         doc.body.appendChild(mask);
         // ★ 第13轮：编辑模态与确认模态一致——锁定背景滚动
@@ -32666,6 +32805,10 @@ async function clearSnapshotsAfter(msgIndex) {
         const close = function() {
           // ★ 第13轮：关闭时解锁背景滚动
           try { doc.body.classList.remove('modal-open'); } catch (_) {}
+          try {
+            const _vv2 = (doc.defaultView || window).visualViewport;
+            if (_vv2 && mask._cwOnVV) { _vv2.removeEventListener('resize', mask._cwOnVV); _vv2.removeEventListener('scroll', mask._cwOnVV); }
+          } catch (_) {}
           if (mask.parentNode) mask.parentNode.removeChild(mask);
         };
         doc.getElementById('editMsgInlineCancel').addEventListener('click', close);
@@ -32718,6 +32861,89 @@ async function clearSnapshotsAfter(msgIndex) {
             } catch (_retryErr) { logWarn('editRetry', _retryErr); }
           });
         }
+        // ★3.1.43 composer 化：自适应高度 + 空态禁用主按钮 + 同步 has-text
+        const composer = doc.getElementById('cwEditComposer');
+        const autoGrow = function() {
+          if (!ta) return;
+          ta.style.height = 'auto';
+          const winH = (doc.defaultView && doc.defaultView.innerHeight) ? doc.defaultView.innerHeight : 800;
+          ta.style.height = Math.min(ta.scrollHeight, winH * 0.42) + 'px';
+          if (retryBtn) retryBtn.disabled = !(ta.value && ta.value.trim());
+          if (composer) composer.classList.toggle('has-text', !!(ta.value && ta.value.trim()));
+        };
+        if (ta) { ta.addEventListener('input', autoGrow); autoGrow(); }
+        if (ta) ta.addEventListener('keydown', function(e) {
+          if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); if (retryBtn && !retryBtn.disabled) retryBtn.click(); }
+        });
+        // 展开 / 收起全屏编辑
+        const expBtn = doc.getElementById('cwEditExpand');
+        if (expBtn) expBtn.addEventListener('click', function() {
+          const card = mask.querySelector('.cw-edit-card');
+          if (!card) return;
+          const expanded = card.classList.toggle('is-expanded');
+          expBtn.title = expanded ? '收起全屏编辑' : '展开全屏编辑';
+          try { expBtn.innerHTML = svgIcon(expanded ? 'shrink' : 'expand', 18); } catch (_) {}
+          setTimeout(autoGrow, 60);
+        });
+        // 相机：本轮保留本条已有图片，不新做上传管线（避免半成品）
+        const imgBtn = doc.getElementById('cwEditImg');
+        if (imgBtn) imgBtn.addEventListener('click', function() {
+          if (origImagePayload) showToast('本条消息已含图片，保存时会原样保留', 'success');
+          else showToast('可先在主输入框添加图片，再编辑该消息', 'warning');
+        });
+        // ⊕ 更多：复制原文 / 撤回 / 重试 / 展开（移动端用户消息无操作条，由此兜底）
+        const moreBtn = doc.getElementById('cwEditMore');
+        const moreMenu = doc.getElementById('cwEditMoreMenu');
+        if (moreBtn && moreMenu) {
+          const closeMore = function() { moreMenu.hidden = true; };
+          moreBtn.addEventListener('click', function(e) {
+            e.stopPropagation();
+            const open = moreMenu.hidden;
+            moreMenu.hidden = !open;
+            if (open) {
+              moreMenu.innerHTML =
+                '<button type="button" data-em="copy">' + svgIcon('clipboard', 15) + '<span>复制原文</span></button>' +
+                '<button type="button" data-em="revoke">' + svgIcon('undo', 15) + '<span>撤回本条</span></button>' +
+                '<button type="button" data-em="regen">' + svgIcon('refresh', 15) + '<span>重试生成</span></button>' +
+                '<button type="button" data-em="expand">' + svgIcon('expand', 15) + '<span>展开全屏</span></button>';
+              moreMenu.querySelectorAll('button').forEach(function(b) {
+                b.addEventListener('click', function() {
+                  const k = b.getAttribute('data-em');
+                  closeMore();
+                  if (k === 'copy') { _cwCopyText(origText); return; }
+                  if (k === 'expand') { if (expBtn) expBtn.click(); return; }
+                  if (!commitEdit()) return;
+                  close();
+                  try {
+                    if (k === 'revoke') {
+                      const rr = isAI ? revokeAIMessage(msgIdx, {}) : revokeAfterUserMessage(msgIdx);
+                      if (rr && rr.catch) rr.catch(function(err) { logWarn('editMoreRevoke', err); });
+                    } else if (k === 'regen') {
+                      const rg = isAI ? regenerateAIMessage(msgIdx, { silent: true }) : regenerateAnswerBelow(msgIdx, { silent: true });
+                      if (rg && rg.catch) rg.catch(function(err) { logWarn('editMoreRegen', err); });
+                    }
+                  } catch (_e) { logWarn('editMore', _e); }
+                });
+              });
+            }
+          });
+          doc.addEventListener('click', function(e) { if (!moreMenu.hidden && !moreMenu.contains(e.target)) closeMore(); });
+        }
+        // 移动端键盘避让：visualViewport 高度差写入 --cw-kb，底部抽屉上移
+        try {
+          const _vv = (doc.defaultView || window).visualViewport;
+          if (_vv) {
+            const onVV = function() {
+              const winH = (doc.defaultView || window).innerHeight || _vv.height;
+              const kb = Math.max(0, winH - _vv.height - (_vv.offsetTop || 0));
+              mask.style.setProperty('--cw-kb', kb + 'px');
+            };
+            _vv.addEventListener('resize', onVV);
+            _vv.addEventListener('scroll', onVV);
+            mask._cwOnVV = onVV;
+            onVV();
+          }
+        } catch (_) {}
       }
 
       // ===== ★v317 流式预览（deepseek-harness ReasoningRow 1:1：💭思考 + 流式摘要 + shimmer + 折叠）=====
