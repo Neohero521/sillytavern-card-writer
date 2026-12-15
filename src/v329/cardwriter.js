@@ -1615,7 +1615,7 @@
   //      全部内容当思考——消息[4] 实测思考 82→670 字全部进折叠，正文干净，假操作块消失。
   const CARDER_VERSION = 'v329.59';
   // ★v3.1.25：扩展自身版本号（index.js 注入 window.__cwBuildTag；兜底常量与 index.js/manifest/package 同步）
-  const CW_EXT_VERSION = '3.1.39';
+  const CW_EXT_VERSION = '3.1.40';
   function _cwExtVersion() {
     try {
       if (typeof window !== 'undefined' && window.__cwBuildTag) return String(window.__cwBuildTag);
@@ -5786,9 +5786,18 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
     } else if (descLen < 100) {
       issues.push({ level: 'warn', code: 'DESC_SHORT', msg: '世界观描述过短（' + descLen + '字，建议≥200）', path: 'description' });
     }
-    if (!cd.first_mes || !String(cd.first_mes).trim()) {
-      issues.push({ level: 'warn', code: 'FIRST_MES_EMPTY', msg: '开场白为空', path: 'first_mes' });
-    }
+    // ★3.1.40：开场白改为按需生成（仅用户明确要求时才写），空 first_mes 不再作为校验告警
+    // （MVU 卡的状态栏占位符由保存/导出装配兜底，不依赖 first_mes 非空）
+    // ★3.1.40：MVU 卡开场白必须含 <UpdateVariable> 与 <StatusPlaceHolderImpl/>（仅 warn，不阻断保存）
+    try {
+      const _hasMvuForOpening = entries.some(function(e) {
+        return isMVUEntry((e && e.comment) || '', (e && e.content) || '');
+      });
+      const _mvuOpenMissing = _cwCheckMvuOpeningTags(cd.first_mes, cd.alternate_greetings, _hasMvuForOpening);
+      _mvuOpenMissing.forEach(function(msg) {
+        issues.push({ level: 'warn', code: 'MVU_OPENING_MISSING_TAGS', msg: 'MVU 开场白不合规：' + msg, path: 'first_mes' });
+      });
+    } catch (_mvuOpenErr) {}
 
     // ---- 条目结构与触发词 ----
     const seenComments = {};
@@ -7493,7 +7502,7 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
     '</div>' +
     '<div class="welcome">' +
     '<h2>' + svgIcon('sparkle', 22, 'welcome-ic') + ' 开始一张新的角色卡</h2>' +
-    '<p>说出你想要的世界、角色，或者一个界面。我会把它写成一张可以直接用的酒馆角色卡——世界观、世界书条目、开场白，需要的话再加上 MVU 变量系统和前端界面。</p>' +
+    '<p>说出你想要的世界、角色，或者一个界面。我会把它写成一张可以直接用的酒馆角色卡——世界观、世界书条目，开场白按需生成，需要时再加上 MVU 变量系统和前端界面。</p>' +
     // ★ 检测到存档时给出明确提示，避免用户误以为"点击图标 = 自动继续上次"
     (hasSavedData() ?
       '<div class="welcome-saved-note">' +
@@ -8264,17 +8273,33 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
     '      // ... 更多变量\n' +
     '    }\n' +
     '\n' +
+    '    // 楼层守卫：仅最新 assistant 楼层实时监听全局变量更新；历史楼层只渲染本楼层快照，不随最新变量联动刷新\n' +
+    '    function _cwIsLatestStatusMessage() {\n' +
+    '      try {\n' +
+    '        var mid = (typeof getMessageId === "function") ? getMessageId() : null;\n' +
+    '        if (mid === null || mid === undefined) return true; // 取不到楼层上下文时回退原行为，保证最新楼层正常\n' +
+    '        var msgs = (typeof getChatMessages === "function") ? getChatMessages(-1) : null;\n' +
+    '        if (!msgs || !msgs.length) return true;\n' +
+    '        var last = msgs[msgs.length - 1];\n' +
+    '        var lastId = last && (last.message_id !== undefined ? last.message_id : last.id);\n' +
+    '        if (lastId === undefined || lastId === null) return true;\n' +
+    '        return String(mid) === String(lastId);\n' +
+    '      } catch (e) { return true; }\n' +
+    '    }\n' +
     '    async function init() {\n' +
     '      await waitGlobalInitialized(\'Mvu\');\n' +
-    '      await waitUntil(() => _.has(getVariables({type: \'message\'}), \'stat_data\'));\n' +
-    '      populateCharacterData();\n' +
+    '      // 优先用当前楼层 message 变量渲染（楼层快照）；未挂载时回退全局变量\n' +
+    '      var _floorVars = null;\n' +
+    '      try { _floorVars = getVariables({type: "message"}); } catch (e) { _floorVars = null; }\n' +
+    '      populateCharacterData(_floorVars && Object.keys(_floorVars).length ? _floorVars : undefined);\n' +
+    '      // 仅最新楼层监听变量更新事件；历史楼层保持快照，避免一次更新刷新全部楼层状态栏\n' +
+    '      if (_cwIsLatestStatusMessage()) {\n' +
+    '        eventOn(Mvu.events.VARIABLE_UPDATE_ENDED, (variables) => {\n' +
+    '          populateCharacterData(variables);\n' +
+    '        });\n' +
+    '      }\n' +
     '\n' +
-    '      // 监听变量更新事件，实现自动刷新（回调里直接用事件参数，不要再调 getAllVariables()）\n' +
-    '      eventOn(Mvu.events.VARIABLE_UPDATE_ENDED, (variables) => {\n' +
-    '        populateCharacterData(variables);\n' +
-    '      });\n' +
-    '\n' +
-    '      $(\'.section-header\').on(\'click\', function () {\n' +
+    '      $(".section-header").on("click", function () {\n' +
     '        toggleSection($(this));\n' +
     '      });\n' +
     '    }\n' +
@@ -10017,8 +10042,12 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
     '\n' +
     '【世界观描述与开场白生成（参考 chara_card_v3 模板字段结构）】\n' +
     '- 世界观描述：::: set description\n（完整世界观描述正文，覆盖世界核心设定：地理/历史/势力/规则/种族等，用分段+要点列出）\n:::\n' +
-    '- 开场白1：::: set first_mes\n（开场白正文，尽量详细，结构：场景描写→动作驱动→内心独白→自然对话→结尾留钩；开场白决定角色的交流风格，越长后续回复越不容易过短）\n:::\n' +
-    '- 开场白2/3（以此类推，多条用---分割）：::: set alternate_greetings\n（开场白2正文，每条300-500字；不要手写<StatusPlaceHolderImpl/>占位标签，保存时自动补；{{宏}}成对闭合）\n---分割---\n（开场白3正文）\n:::\n' +
+    '- 开场白1（★按需生成，默认不输出）：仅当用户明确要求「写开场白 / 开局 / 第一句话 / 开场」时，才输出 ::: set first_mes，正文尽量详细（场景描写→动作驱动→内心独白→自然对话→结尾留钩）；用户未要求时不要为了卡片完整而主动生成，直接跳过本字段。\n' +
+    '  · 若本卡使用 MVU 变量系统（含 [InitVar] 或 <UpdateVariable> 体系）：开场白1 必须包含 <UpdateVariable> 开局初始化块（<initvar>YAML 初始值</initvar> 或 <JSONPatch>[...]</JSONPatch>，用于设定该开局变量），并在整条开场白最后一行输出 <StatusPlaceHolderImpl/>（状态栏占位符，保存时也会兜底补全）；<UpdateVariable> 块放在正文之后、占位符之前。非 MVU 卡不要手写 <StatusPlaceHolderImpl/>（保存时自动补）。\n' +
+    '  示例：::: set first_mes\n（开场白正文……）\n<UpdateVariable>\n<initvar>\n（该开局初始变量 YAML，仅 MVU 卡需要）\n</initvar>\n</UpdateVariable>\n<StatusPlaceHolderImpl/>\n:::\n' +
+    '- 开场白2/3（★按需生成，默认不输出；多条用---分割）：仅在用户明确要求备用开场白时输出 ::: set alternate_greetings，每条300-500字、多条用单独一行 ---分割--- 分隔，{{宏}}成对闭合。\n' +
+    '  · MVU 卡：每条备用开场白同样必须包含 <UpdateVariable> 开局初始化块并以 <StatusPlaceHolderImpl/> 作为最后一行；非 MVU 卡不要手写 <StatusPlaceHolderImpl/>。\n' +
+    '  示例：::: set alternate_greetings\n（开场白2正文……）\n<UpdateVariable>…</UpdateVariable>\n<StatusPlaceHolderImpl/>\n---分割---\n（开场白3正文）\n:::\n' +
     '- 性格总结：::: set personality\n（自由描述世界/角色性格特征，如"沉稳睿智、外冷内热"，长短不限，按需展开）\n:::\n' +
     '- 场景：::: set scenario\n（互动发生的环境与背景设定，包括地点、氛围、当前状态）\n:::\n' +
     '- 对话示例：::: set mes_example\n（1-2组示例对话，每组前用<START>标签分隔，{{user}}代表用户、{{char}}代表角色，示范角色的说话风格与语气）\n:::\n' +
@@ -13478,6 +13507,32 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
   }
   try { window.__cwCloseAngleTags = _cwCloseUnclosedAngleTags; } catch (_caHookErr) {}
 
+  // ===== ★v3.1.40 MVU 开场白标签检测 =====
+  // MVU 卡的开场白（first_mes / alternate_greetings）必须含 <UpdateVariable> 开局初始化块与
+  // <StatusPlaceHolderImpl/> 占位符；空开场白（按需未生成）跳过。仅检测 + 告警，不自动编造
+  // <UpdateVariable> YAML（非法 initvar 会导致 MVU 开局解析失败），StatusPlaceHolder 由装配层兜底追加。
+  function _cwCheckMvuOpeningTags(firstMes, altGreetings, hasMvu) {
+    const missing = [];
+    if (!hasMvu) return missing;
+    const checkOne = function (label, text) {
+      const s = String(text == null ? '' : text);
+      if (!s.trim()) return; // 开场白按需生成：空开场白不检查
+      if (s.indexOf('<UpdateVariable') < 0) {
+        missing.push(label + ' 缺少 <UpdateVariable> 开局初始化块（<initvar> 或 <JSONPatch>）');
+      }
+      if (s.indexOf('<StatusPlaceHolderImpl') < 0) {
+        missing.push(label + ' 缺少 <StatusPlaceHolderImpl/> 状态栏占位符');
+      }
+    };
+    checkOne('开场白1(first_mes)', firstMes);
+    const alts = Array.isArray(altGreetings) ? altGreetings : [];
+    for (let i = 0; i < alts.length; i++) {
+      checkOne('备用开场白' + (i + 1), alts[i]);
+    }
+    return missing;
+  }
+  try { window.__cwCheckMvuOpeningTags = _cwCheckMvuOpeningTags; } catch (_mvuOpenHookErr) {}
+
   // ===== 续写拼接：把续写内容无损接到截断文本后面（去重复围栏行/行重叠/半行重叠）=====
   function stitchContinuation(prev, next) {
     let base = String(prev || '').replace(/\r\n/g, '\n');
@@ -15484,7 +15539,7 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
     const descLen = String(cd.description || '').length;
     lines.push('· 主体：名称' + (cd.name ? '✅' : '✗') +
                ' / 描述' + (descLen >= 200 ? '✅' : (descLen > 0 ? '偏短(' + descLen + '字)' : '✗')) +
-               ' / 开场白' + (cd.first_mes ? '✅' : '✗'));
+               ' / 开场白' + (cd.first_mes ? '✅' : '—（按需生成）'));
     lines.push('· 世界书：普通条目 ' + nonMvu.length + ' 条（常驻 ' +
                nonMvu.filter(function(e) { return e.constant; }).length + ' / 触发 ' +
                nonMvu.filter(function(e) { return !e.constant; }).length + '）');
@@ -15605,7 +15660,8 @@ html[data-theme="dark"] .chat-msg[data-actions="1"] .msg-actions{box-shadow:0 6p
     '━━━ 酒馆正则三件套（MVU 楼层显示治理，写卡器已内置固定正则1-6，AI 不必重复创建）━━━\n' +
     '· ①仅格式思维链（promptOnly=true）：从提示词移除 <Analysis> 段；②只发送最新2楼的变量更新（promptOnly=true、markdownOnly=false）：隐藏楼层里 <UpdateVariable>/<JSONPatch>/<initvar> 原始块，防止 AI 重复读更新内容浪费上下文；\n' +
     '· ③[美化]变量更新中 / [美化]变量完成（markdownOnly=true、promptOnly=false）：把 <UpdateVariable> 美化渲染为可读的变量变更面板（更新中=进行时样式，完成=定稿样式）；\n' +
-    '· 状态栏占位：<StatusPlaceHolderImpl/> 配两条正则——[不发送]隐藏状态栏标记（promptOnly 从提示词剥离，不发给 AI）+ [美化]MVU状态栏（markdownOnly 渲染显示层）。\n\n' +
+    '· 状态栏占位：<StatusPlaceHolderImpl/> 配两条正则——[不发送]隐藏状态栏标记（promptOnly 从提示词剥离，不发给 AI）+ [美化]MVU状态栏（markdownOnly 渲染显示层）。\n' +
+    '· ★多楼层联动治理（3.1.40）：状态栏 iframe 必须用 _cwIsLatestStatusMessage() 守卫——仅最新 assistant 楼层监听 VARIABLE_UPDATE_ENDED 实时刷新，历史楼层只渲染本楼层 message 变量快照、不监听全局事件，避免一次变量更新把所有历史楼层状态栏一起刷新；占位符只在当前最新回复末尾输出一次，不在开场白 / 历史回顾里重复。\n\n' +
     '━━━ [mvu_plot] / [mvu_update] 双前缀三档分流 ━━━\n' +
     '· 前缀只出现在楼层正文的 <UpdateVariable> 命令里，用于把更新分流给不同 AI：\n' +
     '  ① [mvu_plot] 前缀 → 只发剧情 AI（楼层正文可见，更新 AI 不解析）；② [mvu_update] 前缀 → 只发更新 AI（不在楼层正文，由更新 AI 解析）；③ 无前缀 → 双方都发。\n' +
@@ -18556,6 +18612,11 @@ function _cwShowChangelogModal() {
   const old = D.getElementById('cwChangelogModal');
   if (old && old.parentNode) old.parentNode.removeChild(old);
   const ENTRIES = [
+    { v: '3.1.40', date: '2026-12-15', items: [
+      '开场白改为按需生成：主系统提示词不再默认引导 AI 输出 first_mes / alternate_greetings，仅在用户明确要求写开场白 / 开局 / 第一句话，或手动点「生成开场白」按钮时才生成；空开场白不再报校验告警，进度行显示「—（按需生成）」。',
+      'MVU 卡开场白强制双标签：使用 MVU 变量系统时，开场白1 与每条备用开场白都必须含 <UpdateVariable> 开局初始化块（<initvar> 或 <JSONPatch>）并以 <StatusPlaceHolderImpl/> 收尾；非 MVU 卡不手写占位标签。新增 _cwCheckMvuOpeningTags 检测，校验面板对缺失项给出 warn（不阻断保存），导出 / 写入最终关口 console 告警；StatusPlaceHolder 仍由装配层兜底追加，UpdateVariable 不自动编造以避免非法 YAML 导致开局解析失败。',
+      '修复 MVU 状态栏「一次更新刷新全部楼层」：状态栏 iframe 新增 _cwIsLatestStatusMessage() 楼层守卫，仅最新 assistant 楼层监听 VARIABLE_UPDATE_ENDED 实时刷新，历史楼层只渲染本楼层 message 变量快照、不监听全局事件；第7条占位符提醒改为仅当前最新回复末尾输出一次，MVU 正则说明同步多楼层治理。'
+    ]},
     { v: '3.1.39', date: '2026-12-15', items: [
       '修复 AI 偶发把 XML 风格开标签写成漏结尾尖括号（如 <Analysis 后直接换行或紧接下一个 <）导致后续解析 / 渲染吞内容：AI 回复最终清洗时自动补全——遇到下一个标签形态的 < 前先补 >，全文结束仍未闭合也在末尾补 >；仅处理 <字母 或 </字母 开头的标签形态，``` 代码围栏、::: 操作块内的 script/regex 代码与行内代码整体跳过，避免把 i<n 等比较运算符误补成标签。'
     ]},
@@ -19933,11 +19994,11 @@ function buildPrompt(cardData, cardGenerated, messages, agentDirective) {
       '  · 脚本一律 `::: upsert script:脚本名`（**严禁 ```javascript/typescript/js 代码块包裹脚本**，散装代码块只是兜底识别）；修改脚本重发 upsert / 行级编辑，删除：`::: delete script:脚本名`。\n' +
       '  · 除变量结构脚本外，可自由生成任意功能脚本与正则（工具脚本/数据清洗/界面增强等）：正则用 `::: upsert regex:正则名` + 配置字段（findRegex/placement/markdownOnly/promptOnly 等，`:` 或 `=` 均可；字段后**必须用 ```html 围栏包裹 HTML**，写卡器自动作为 replaceString（禁止裸 HTML；不要写 replaceString、不要加 `|-`）），删除 `::: delete regex:正则名`。\n\n' +
       '【第8条状态栏】首次创建输出完整 ```html 文档（写卡器自动提取为正则6）；修改一律对 [美化]MVU状态栏 的 replaceString 做行级编辑（_action: replace/insert），禁止整份重输。\n' +
-      '⚠️状态栏 init 固定写法（写错会导致状态栏读不到变量）：await waitGlobalInitialized(\'Mvu\'); populateCharacterData(); eventOn(Mvu.events.VARIABLE_UPDATE_ENDED, (variables) => populateCharacterData(variables)); —— 不要写 waitUntil（iframe 无此全局）；回调签名是 (variables, variables_before_update)，variables 就是 MvuData（含 stat_data），禁止写 data?.new_variables（恒 undefined）。\n' +
+      '⚠️状态栏 init 固定写法（写错会导致状态栏读不到变量）：await waitGlobalInitialized(\'Mvu\'); populateCharacterData(当前楼层 message 变量快照); 仅最新楼层用 _cwIsLatestStatusMessage() 守卫后 eventOn(Mvu.events.VARIABLE_UPDATE_ENDED, (variables) => populateCharacterData(variables))（历史楼层不监听全局更新事件、只渲染本楼层快照，避免一次变量更新把所有历史楼层状态栏一起刷新）；—— 不要写 waitUntil（iframe 无此全局）；回调签名是 (variables, variables_before_update)，variables 就是 MvuData（含 stat_data），禁止写 data?.new_variables（恒 undefined）。\n' +
       '· populateCharacterData()：getAllVariables() → _.get(all_variables,"stat_data.路径",默认值) → $(\'#id\').text(值)；数组 items.map(i=>...).join() 后 .html()；对象 Object.entries 遍历；getAllVariables() 仅用于本函数读取显示。\n' +
       '· init：await waitGlobalInitialized(\'Mvu\') → populateCharacterData() → eventOn(Mvu.events.VARIABLE_UPDATE_ENDED, (variables) => populateCharacterData(variables)) → $(errorCatched(init))；（iframe 里没有 waitUntil，别写）回调签名 (variables, variables_before_update)，variables 是 MvuData（含 stat_data），禁止写 data.new_variables；populateCharacterData 需接受可选参数：function populateCharacterData(vars){ const all_variables = vars || getAllVariables(); ... }；\n' +
       '· ⚠️状态栏运行在隔离 iframe（srcdoc）：**不要写 await waitUntil(...)**（该全局未注入，会 ReferenceError 崩掉 init，导致状态栏不读变量）。楼层变量用 getVariables({type:\'message\'}) 在 populateCharacterData 内容错读取（未挂载返回空对象，用 _.get 默认值渲染，VARIABLE_UPDATE_ENDED 事件驱动随后刷新）。写卡器会在保存时自动注入 waitUntil 兼容兜底（幂等），但你不应依赖它的时序；\n' +
-      '· JS红线：禁止 setInterval/setTimeout 轮询（用事件驱动）；异步接口必须 await；读取防御式 _.get(带默认值)；渲染前判空；_/$ 开头 key 跳过；完整HTML文档（<head>样式脚本+<body>带id DOM）；禁止输出任何注释；布尔值仅✓/✕。**事件回调里不要调 getAllVariables()**（此刻楼层变量还没写回，会读到旧值）；VARIABLE_UPDATE_ENDED 回调签名是 `(variables, variables_before_update)`，第一个参数 variables 就是 MvuData（含 stat_data），直接用它刷新——**禁止写 data.new_variables**（恒 undefined）；\n\n' +
+      '· JS红线：禁止 setInterval/setTimeout 轮询（用事件驱动）；异步接口必须 await；读取防御式 _.get(带默认值)；渲染前判空；_/$ 开头 key 跳过；完整HTML文档（<head>样式脚本+<body>带id DOM）；禁止输出任何注释；布尔值仅✓/✕。**事件回调里不要调 getAllVariables()**（此刻楼层变量还没写回，会读到旧值）；VARIABLE_UPDATE_ENDED 回调签名是 `(variables, variables_before_update)`，第一个参数 variables 就是 MvuData（含 stat_data），直接用它刷新——**禁止写 data.new_variables**（恒 undefined）；历史楼层（_cwIsLatestStatusMessage() 为 false）禁止 eventOn(VARIABLE_UPDATE_ENDED)，只在 init 渲染一次当前楼层快照，不随全局更新联动；\n\n' +
       '【路径一致性铁律】InitVar的YAML键名 ↔ 更新规则路径 ↔ 状态栏_.get路径 ↔ HTML骨架id 字字对应；修改MVU条目/状态栏用相同comment/id覆盖，禁止新增重复条目。\n' +
       '⚠️ 严禁只描述不输出代码块——生成状态栏必须给出完整```html代码块；发现只写了文字立即补代码块再结束本轮\n\n' +
       '【MVU 规范参考（第2条 InitVar 设计 + 第1条 zod 编写 / 修改 / 验证调试）】\n' +
@@ -21223,7 +21284,7 @@ function buildPrompt(cardData, cardGenerated, messages, agentDirective) {
     return [
       '---',
       '状态栏占位提醒:',
-      '  rule: 每次回复的最末尾（正文与 <UpdateVariable> 变量更新块之后），必须单独输出一行状态栏占位符，不得省略、不得改写',
+      '  rule: 仅在当前最新一条回复的最末尾（正文与 <UpdateVariable> 变量更新块之后）单独输出一行状态栏占位符，不得省略、不得改写；同一条回复只输出一次，不要在开场白、历史回顾或非最新楼层重复输出',
       '  format: <StatusPlaceHolderImpl/>'
     ].join('\n');
   }
@@ -23682,6 +23743,14 @@ function buildPrompt(cardData, cardGenerated, messages, agentDirective) {
       }
       return greeting;
     });
+    // ★3.1.40：导出/写入最终关口复核 MVU 开场白标签（StatusPlaceHolder 已在上方兜底追加；
+    //   UpdateVariable 不自动编造，仅 console 告警，提示 AI/用户补开局初始化块）
+    try {
+      const _mvuOpenMissingExport = _cwCheckMvuOpeningTags(cardFirstMes, cardAltGreetings, hasMVUEntries);
+      if (_mvuOpenMissingExport.length) {
+        console.warn('[export] MVU 开场白缺少必需标签：\n - ' + _mvuOpenMissingExport.join('\n - '));
+      }
+    } catch (_mvuOpenExportErr) {}
     const cardSysPrompt = toCRLF(cd.system_prompt || '');
     const cardCreatorNotes = toCRLF(cd.creator_notes || '我的写卡器创建');
     // 优先从 data.depth_prompt 读取（v3规范），回退到 extensions.depth_prompt（v2兼容）
@@ -30372,7 +30441,7 @@ function saveToStorage() {
         const prompts = {
           next: '下一步我该做什么？请根据「当前创作进度总览」分析三大领域缺口（角色卡主体/世界书条目；MVU 8步工作流：' + MVU_8STEPS_SHORT + '；前端界面正则），给出2-3条具体可执行的建议，并说明每条建议会丰富哪个方向。用简洁列表呈现。',
           summary: '帮我作为写卡Agent梳理当前创作进度：\n1) 角色卡主体：名称/世界观描述/开场白/世界书条目现状\n2) MVU变量系统：按8条顺序检查完成情况（' + MVU_8STEPS_SHORT + '）\n3) 前端界面：正文美化正则与结构化数据面板状态\n4) 还缺什么、推荐的下一步。用简洁列表呈现。',
-          opening: '请根据现有世界观设定生成开场白。开场白1用 ::: set first_mes（500-800字：场景描写→主角出场→冲突/悬念→结尾留钩；用 {{char}}/{{user}} 代角色与玩家名，可结合 {{time}}/{{date}}/{{random}}/{{pick}}/{{idleDuration}}/{{roll}} 等酒馆宏增强真实感，但禁止占位符/未定文案）；同时生成2条以上备选开场白用 ::: set alternate_greetings（每条300-500字、多条用单独一行---分割，与开场白1不同的场景/视角/时机；酒馆聊天界面可切换，{{charFirstMessage::N}} 可取第N条；开场白正文不要手写<StatusPlaceHolderImpl/>等系统占位标签，保存时自动补全；所有{{宏}}必须成对闭合，块尾单独一行:::收尾）。全部用:::操作块输出。',
+          opening: '请根据现有世界观设定生成开场白。开场白1用 ::: set first_mes（500-800字：场景描写→主角出场→冲突/悬念→结尾留钩；用 {{char}}/{{user}} 代角色与玩家名，可结合 {{time}}/{{date}}/{{random}}/{{pick}}/{{idleDuration}}/{{roll}} 等酒馆宏增强真实感，但禁止占位符/未定文案）；同时生成2条以上备选开场白用 ::: set alternate_greetings（每条300-500字、多条用单独一行---分割，与开场白1不同的场景/视角/时机；酒馆聊天界面可切换，{{charFirstMessage::N}} 可取第N条；★占位标签与MVU：若本卡是 MVU 变量系统（含 [InitVar]/<UpdateVariable> 体系），每条开场白（first_mes 与 alternate_greetings）都必须含 <UpdateVariable> 开局初始化块（<initvar>YAML</initvar> 或 <JSONPatch>）并以 <StatusPlaceHolderImpl/> 作为最后一行；非 MVU 卡不要手写 <StatusPlaceHolderImpl/>，保存时自动补全。所有{{宏}}必须成对闭合，块尾单独一行:::收尾）。全部用:::操作块输出。',
           generate_entry: '请帮我自由生成世界书条目（不限制标签前缀，用户要什么就生成什么）。只用:::upsert操作块输出，生成/修改条目时按需填写会影响生效的字段（触发型必填 keys/constant=false，常驻型 constant=true，需要自定义位置的写 position/depth/order/selectiveLogic/probability 等），其余保持默认；正文用YAML中文格式。★优先级智能分配：按条目类型选 position 与 constant——世界观/底层规则/人设总纲/系统条目→constant=true 常驻(position=0或4,order 60~120)；人物/NPC/地点档案→position=1(人物档案区,order 100~150)；当前剧情/任务/实时状态→position=4(at_depth,低depth,order 150~250,常驻)；示例→position=5~6；作者注→2~3；注入点→7。同一张卡体现层级差异，严禁全部堆在 position=1 且非常驻。',
           init_var: '请帮我设计MVU变量系统（注意：变量相关内容一律走MVU体系，不要做成普通条目）：先收集我的变量需求（角色/世界观/场景/需要追踪什么状态）；若我已说清需求或让你看着办，则按8条固定顺序**一次回复批量生成全部条目**（第1条zod脚本→第7条占位提醒连续输出，前7条完成后可继续生成第8条状态栏HTML）。\n' +
             '★条目命名铁律：第2条 [InitVar]初始变量、第3条 [mvu_update]变量更新规则、第4条 变量列表（无前缀）、第5条 [mvu_update]变量输出格式、第6条 [mvu_update]变量输出格式强调、第7条 <状态栏>占位符提醒——comment 必须逐字使用这些标准名，**严禁 [MVU] 或任何其他自创前缀**（否则写卡器无法自动归类、会重复堆积、mvu_update 分流失效）。\n' +

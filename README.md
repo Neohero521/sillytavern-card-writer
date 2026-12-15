@@ -2,6 +2,8 @@
 
 写在酒馆里的 AI 写卡 Agent：一句需求进去，角色卡字段、世界书条目、正则、脚本各自落到酒馆真正的位置。
 
+> 版本 **3.1.40**：开场白改为按需生成（默认不主动写，明确要求或点「生成开场白」才生成）；MVU 卡开场白强制含 `<UpdateVariable>` 开局初始化块与 `<StatusPlaceHolderImpl/>`（校验 warn + 导出告警，不自动编造变量块）；修复 MVU 状态栏一次更新刷新全部楼层——状态栏 iframe 加楼层守卫，仅最新楼层监听变量更新事件，历史楼层保留快照。
+>
 > 版本 **3.1.39**：AI 回复最终清洗新增尖括号开标签补全——AI 偶发漏写 `<Analysis` 结尾的 `>` 时，在下一个标签前或全文末尾自动补上；仅处理 `<字母` / `</字母` 标签形态，三反引号代码围栏、`:::` 操作块内 script/regex 与行内代码整体跳过，避免误伤 `i<n` 等比较运算符。
 >
 > 版本 **3.1.38**：「更多 → 偏好」新增「展开时显示任务角标」开关（默认关闭、勾选启用）：开启后主面板展开、AI 生成或写入酒馆时，左下角悬浮球也显示橙红运行角标，方便边看面板边切窗时保持任务状态可见；关闭则维持仅面板收起 / 后台运行时显示。
@@ -19,6 +21,17 @@
 > 版本 **3.1.32**：写卡器 329.59 原脚本在酒馆扩展里恢复成原版完整 Agent。UI、存档、悬浮图标、生成循环、行级编辑语义全部照原版；只修了“真实写入酒馆”这一层。
 >
 > 3.0.11 修复世界书开关落盘：兼容层在原生 `TavernHelper` 可用时改为优先走原生世界书 API，`[InitVar]初始变量` 等条目按 `disabled` 正确落盘；并恢复“世界书名”显式输入（留空跟随角色卡名），不再被旧卡名粘住。仓库内旧 v2 模块与失效测试已删除。
+
+## v3.1.40：开场白按需生成 + MVU 开场白双标签 + 状态栏多楼层联动治理
+
+- **需求1：开场白只有在用户明确需要时生成**。旧主系统提示词把 `::: set first_mes` / `alternate_greetings` 作为默认字段模板，AI 做卡时倾向于默认产出开场白。本版把主提示词开场白段改为「★按需生成，默认不输出」：仅当用户明确要求写开场白 / 开局 / 第一句话 / 开场，或手动点「生成开场白」快捷动作（`prompts.opening`，按钮本身即明确入口，保留）时才输出；未要求直接跳过该字段，不为卡片完整度自动补。同步移除 `FIRST_MES_EMPTY` 校验 warn（按需后空开场白正常，不再黄色告警），结构化观察进度行由 `开场白 ✗` 改为 `—（按需生成）`，欢迎页文案改为「开场白按需生成」。保存 / 合并层（`mergePartial`、40237 正向意图兜底）保持不变——提示词闸门让 AI 默认不输出，用户明确要求时仍正常写入。
+- **需求3：有 MVU 时开场白必须含 `<UpdateVariable>` 与 `<StatusPlaceHolderImpl/>`**。主提示词与手动开场白模板均按「MVU / 非 MVU」区分：MVU 卡的开场白1 与每条备用开场白都必须含 `<UpdateVariable>` 开局初始化块（`<initvar>YAML</initvar>` 或 `<JSONPatch>[...]</JSONPatch>`），并以 `<StatusPlaceHolderImpl/>` 作为整条开场白最后一行；非 MVU 卡不手写占位标签（保存时自动补）。新增自包含纯函数 `_cwCheckMvuOpeningTags(firstMes, altGreetings, hasMvu)`（挂 `window.__cwCheckMvuOpeningTags` 调试钩子）：空开场白跳过，MVU 卡逐条检查两个标签，缺失返回可读原因。接入两处：① `validateCardData` 校验面板对缺失项推 `warn`（code=`MVU_OPENING_MISSING_TAGS`，不阻断保存，`errors` 只收 error/fatal）；② `buildExportCard` 导出 / 写入最终关口在 StatusPlaceHolder 兜底追加后复核，缺失 `console.warn`。**不自动注入 `<UpdateVariable>`**：initvar 需合法 YAML 且与第1条 schema / 第2条 InitVar 路径一致，自动编造易致 MVU 开局解析失败；`<StatusPlaceHolderImpl/>` 仍由 `buildExportCard`（hasMVUEntries 门控）与 `saveStatusBarToCard` 装配层幂等兜底追加。
+- **需求2：MVU 变量更新不要一更新就刷新全部楼层（状态栏问题）**。根因在显示层：固定正则6 `[美化]MVU状态栏` 对所有楼层的 `<StatusPlaceHolderImpl/>` 做 markdownOnly 替换（`min/max_depth=null`、`run_on_edit=true`），每个楼层的状态栏 iframe 又在 `init` 中无参 `populateCharacterData()`（回退 `getAllVariables()` 全局最新值）并监听全局 `VARIABLE_UPDATE_ENDED`，于是任一楼层变量更新，所有历史楼层状态栏实例一起被事件回调刷新；叠加第7条常驻提醒强制 AI 每层回复末尾输出占位符。本版在**生成资产层**修复（MVU 运行时属外部扩展，写卡器只产出正则 / 状态栏脚本 / 条目 / 提示词）：
+  - 状态栏标准模板 `MVU_STATUS_BAR_TEMPLATE` 的 `init` 新增 `_cwIsLatestStatusMessage()` 楼层守卫（`getMessageId()` + `getChatMessages(-1)` 取最后一条 assistant 消息 id 比较；取不到上下文时回退 `true` 保证最新楼层正常）；`init` 优先用 `getVariables({type:"message"})` 当前楼层快照渲染，**仅最新楼层** `eventOn(VARIABLE_UPDATE_ENDED)` 实时刷新，历史楼层不监听全局事件、保持 init 时的楼层快照，不再随最新变量联动。
+  - 现行状态栏生成规范（mvuSpecBlock 第8条 init 固定写法 + JS 红线）同步强制该守卫；`MVU_EXTRA_SPEC` 正则三件套说明新增「多楼层联动治理」段。
+  - 第7条 `<状态栏>占位符提醒` 正文 `generateStatusPlaceholder()` 的 rule 由「每次回复最末尾必须输出」收紧为「仅当前最新一条回复末尾输出一次，不在开场白 / 历史回顾 / 非最新楼层重复」。
+  - 固定正则6 的 `run_on_edit=true` 与深度保持不变：`run_on_edit` 仅在编辑历史消息时按当前变量重渲染该楼层（既有修复，注释明确），与「变量更新事件跨楼层联动」是两条路径；正则深度（min/maxDepth）在 display/prompt 路径基准不同且历史注释存在歧义，本版不贸然限制，避免误伤最新楼层状态栏。若希望历史楼层**完全不显示**状态栏（而非保留快照），可后续在正则6 加经真机验证的深度限制。
+- **验证**：`node --check` 与 `tests/v329-port.test.mjs` 全绿；新增 3.1.40 用例覆盖 `_cwCheckMvuOpeningTags`（非 MVU 跳过 / 空开场白跳过 / MVU 缺标签 / alt 多条）与三条需求的提示词、模板、第7条 rule、守卫字符串断言；真机重启酒馆、cp 四文件后经主世界钩子与 UI 版本号验证。
 
 ## v3.1.39：AI 回复尖括号开标签自动补全（cleanAIReply）
 

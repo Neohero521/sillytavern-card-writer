@@ -560,9 +560,9 @@ assert.match(v329, /setCurrentMessages\(_cardMsgs\)/, '导入消息应经统一�
 assert.match(v329, /rerenderChatMessages\(\)/, '导入后应重渲染消息');
 assert.match(v329, /saveToStorage\(\)/, '导入后应持久化');
 // ⑦ 版本号三处同步
-assert.equal(v329.match(/const CW_EXT_VERSION = '([^']+)'/)[1], '3.1.39');
-assert.equal(index.match(/const VERSION = '([^']+)'/)[1], '3.1.39');
-assert.equal(manifest.version, '3.1.39');
+assert.equal(v329.match(/const CW_EXT_VERSION = '([^']+)'/)[1], '3.1.40');
+assert.equal(index.match(/const VERSION = '([^']+)'/)[1], '3.1.40');
+assert.equal(manifest.version, '3.1.40');
 
 // ===== 3.1.34：左上角模型徽章 / 世界书条目窄窗防挤压 / 条目吸顶与折叠滚动校正 =====
 assert.match(v329, /id="cwModelBadge"/, '顶栏应有当前模型徽章容器');
@@ -712,7 +712,12 @@ assert.match(v329, /禁止重发该操作块的开头行/, '操作块续写禁�
 assert.match(v329, /若断点在 `::: set alternate_greetings` 块内/, '备用开场白块内续写应有专门约束');
 // ⑥ 开场白生成提示词防超长 / 不手写占位标签 / 宏成对
 assert.match(v329, /每条300-500字/, '开场白提示词应限制单条长度');
-assert.match(v329, /不要手写<StatusPlaceHolderImpl\/>等系统占位标签/, '开场白提示词应禁止手写占位标签');
+// 3.1.40：开场白按需生成 + MVU 双标签（旧“一律禁止手写占位标签”改为 MVU/非 MVU 区分）
+assert.ok(v329.includes('★按需生成，默认不输出'), '主提示词应默认不主动生成开场白');
+assert.ok(v329.includes('仅当用户明确要求「写开场白 / 开局 / 第一句话 / 开场」'), '开场白应仅在用户明确要求时生成');
+assert.ok(v329.includes('开场白1 必须包含 <UpdateVariable> 开局初始化块'), 'MVU 开场白1 应强制 UpdateVariable 块');
+assert.ok(v329.includes('每条开场白（first_mes 与 alternate_greetings）都必须含 <UpdateVariable>'), '手动开场白模板应强制 MVU 双标签');
+assert.ok(v329.includes('非 MVU 卡不要手写 <StatusPlaceHolderImpl/>'), '非 MVU 卡仍不应手写占位标签');
 assert.match(v329, /所有\{\{宏\}\}必须成对闭合/, '开场白提示词应要求宏成对闭合');
 // ⑦ 更新日志含 3.1.27
 assert.match(v329, /v: '3\.1\.27'/, '应用内更新日志应有 3.1.27 条目');
@@ -816,5 +821,43 @@ assert.match(v329, /wrap\.style\.visibility = 'hidden'/, '图标 append 前应�
 assert.match(v329, /wrap\.style\.visibility = 'visible'/, '首次定位后应恢复可见');
 // ④ 更新日志含 3.1.33
 assert.match(v329, /v: '3\.1\.33'/, '应用内更新日志应有 3.1.33 条目');
+
+// ===== 3.1.40：开场白按需 + MVU 开场白双标签 + 状态栏多楼层联动 =====
+// ① _cwCheckMvuOpeningTags 纯函数（new Function 提取函数体，不含 window 钩子）
+{
+  const body = v329.slice(v329.indexOf('function _cwCheckMvuOpeningTags('), v329.indexOf('try { window.__cwCheckMvuOpeningTags')) +
+    '\nreturn _cwCheckMvuOpeningTags;';
+  const checkMvuOpen = new Function(body)();
+  // 非 MVU 一律跳过
+  assert.deepEqual(checkMvuOpen('<UpdateVariable>x</UpdateVariable><StatusPlaceHolderImpl/>', [], false), [], '非 MVU 卡不应检查开场白标签');
+  // MVU 但空开场白（按需未生成）跳过
+  assert.deepEqual(checkMvuOpen('', [], true), [], '空开场白应跳过检查');
+  assert.deepEqual(checkMvuOpen('   ', [''], true), [], '空白开场白与空备用开场白应跳过');
+  // MVU 缺两个标签：first_mes + 1 条 alt 各缺 2 项 = 4
+  const miss = checkMvuOpen('开场白正文', ['备用开场'], true);
+  assert.equal(miss.length, 4, 'first_mes + 1 条 alt 各缺 2 标签应报 4 项');
+  assert.ok(miss[0].includes('first_mes') && miss[0].includes('UpdateVariable'), '首项应定位 first_mes 缺 UpdateVariable');
+  assert.ok(miss[1].includes('StatusPlaceHolderImpl'), '第二项应报 first_mes 缺占位符');
+  assert.ok(miss[2].includes('备用开场白1') && miss[2].includes('UpdateVariable'), '第三项应定位备用开场白1');
+  // 齐全不报错
+  const ok = '<UpdateVariable><initvar>x: 1</initvar></UpdateVariable>\n<StatusPlaceHolderImpl/>';
+  assert.deepEqual(checkMvuOpen(ok, [ok], true), [], 'MVU 开场白双标签齐全应无缺失');
+  // 仅有 UpdateVariable、缺占位符
+  const onlyPh = checkMvuOpen('<UpdateVariable>x</UpdateVariable>', [], true);
+  assert.equal(onlyPh.length, 1, '有 UpdateVariable 但缺占位符应只报 1 项');
+  assert.ok(onlyPh[0].includes('StatusPlaceHolderImpl'), '应报缺占位符');
+}
+// ② 提示词 / 校验 / 导出接入字符串断言
+assert.ok(v329.includes('MVU_OPENING_MISSING_TAGS'), '校验面板应有 MVU 开场白缺失 warn code');
+assert.ok(v329.includes('_cwCheckMvuOpeningTags(cardFirstMes, cardAltGreetings, hasMVUEntries)'), '导出装配应复核 MVU 开场白标签');
+assert.ok(v329.includes('FIRST_MES_EMPTY') === false, '按需生成后不应再保留 FIRST_MES_EMPTY 告警');
+// ③ 状态栏多楼层联动治理
+assert.ok(v329.includes('function _cwIsLatestStatusMessage('), '状态栏模板应有楼层守卫函数');
+assert.ok(v329.includes('仅最新楼层监听变量更新事件'), '状态栏 init 应仅最新楼层监听事件');
+assert.ok(v329.includes('历史楼层保持快照，避免一次更新刷新全部楼层状态栏'), '历史楼层应保留快照不联动');
+assert.ok(v329.includes('仅在当前最新一条回复的最末尾'), '第7条提醒应限定仅最新回复输出占位符');
+assert.ok(v329.includes('多楼层联动治理（3.1.40）'), 'MVU_EXTRA_SPEC 应有多楼层治理说明');
+// ④ 更新日志含 3.1.40
+assert.match(v329, /v: '3\.1\.40'/, '应用内更新日志应有 3.1.40 条目');
 
 console.log('v329 移植结构检查通过');
