@@ -1615,7 +1615,7 @@
   //      全部内容当思考——消息[4] 实测思考 82→670 字全部进折叠，正文干净，假操作块消失。
   const CARDER_VERSION = 'v329.59';
   // ★v3.1.25：扩展自身版本号（index.js 注入 window.__cwBuildTag；兜底常量与 index.js/manifest/package 同步）
-  const CW_EXT_VERSION = '3.1.50';
+  const CW_EXT_VERSION = '3.1.51';
   function _cwExtVersion() {
     try {
       if (typeof window !== 'undefined' && window.__cwBuildTag) return String(window.__cwBuildTag);
@@ -18760,6 +18760,10 @@ function _cwShowChangelogModal() {
   const old = D.getElementById('cwChangelogModal');
   if (old && old.parentNode) old.parentNode.removeChild(old);
   const ENTRIES = [
+    { v: '3.1.51', date: '2026-12-16', items: [
+      '彻底重做主输入区展开 / 收起动画：改用 WAAPI FLIP 原地几何变形，展开时输入卡从内嵌位置与尺寸连续扩展为 PC 居中大卡或移动近全屏页，收起时反向缩回内嵌位置，位置、尺寸、圆角、内边距同步过渡；快速反复开合可打断重入，系统开启减少动态效果时直接切换。',
+      '修复展开态收起按钮被遮罩 / 文本遮挡、点击被拦截的问题：遮罩改挂到 composer 所在的 .app 堆叠上下文，使展开面板（z-1250）稳定位于遮罩（z-1240）之上；收起钮固定在文本区右上留白区并提层加底，展开态文本右侧预留 46px，不再与长文本或滚动条重叠，PC 与移动一致。'
+    ]},
     { v: '3.1.50', date: '2026-12-16', items: [
       '主输入区展开 / 收起动画优化为双向连贯过渡：移动端展开自底部上滑进入、收起对称下滑退出，PC 居中大卡缩放淡入、缩小淡出，展开 / 收起图标带弹性切换；收起时先播放退出动画再移除展开态（animationend + 480ms 超时兜底），快速反复开合可正确打断重入，遮罩淡入淡出与面板同步。',
       '修复旧版收起无退出动画（移动移除 class 瞬切、PC 固定高度回到 auto 无法过渡）的生硬感；展开态不再叠加 height 过渡，改由 transform / opacity 主导，多端动画曲线统一；3.1.49 的展开隐藏 ⊕、移动近全屏贴边、细滚动条与解除移动栏 transform 包含块等行为保留。'
@@ -27760,11 +27764,16 @@ function buildPrompt(cardData, cardGenerated, messages, agentDirective) {
 /* 展开态：向上扩展为大编辑面板（移动近全屏 / PC 居中大卡），按钮变收起图标 */
 #composer.is-expanded{position:fixed;left:10px;right:10px;bottom:10px;top:auto;width:auto;max-width:none;margin:0;
   height:min(80vh,660px);border-radius:24px;z-index:1250;box-shadow:0 24px 70px rgba(15,23,42,.28)}
-#composer.is-expanded .chat-input{flex:1 1 auto;height:auto !important;min-height:0;overflow-y:auto;padding-right:12px}
+#composer.is-expanded .chat-input{flex:1 1 auto;height:auto !important;min-height:0;overflow-y:auto;padding:10px 46px 4px 14px}
 #composer.is-expanded .composer-bar{margin-top:8px;justify-content:flex-end}
 /* 豆包展开态：底部只保留蓝色 ↑，隐藏 ⊕（收起后恢复） */
 #composer.is-expanded #chatAttachBtn{display:none}
 #composer.is-expanded .btn-send{width:38px;height:38px}
+/* 3.1.51 展开态收起钮固定在文本区右上留白区：提层 + 实底/毛玻璃，避免被文本、滚动条或遮罩遮挡 */
+#composer.is-expanded .cw-composer-expand{top:10px;right:12px;z-index:6;width:32px;height:32px;border-radius:10px;
+  background:color-mix(in srgb,var(--surface) 88%,transparent);border:1px solid var(--hairline);
+  box-shadow:0 2px 12px rgba(15,23,42,.12);backdrop-filter:blur(6px)}
+#composer.is-expanded .cw-composer-expand:hover{background:var(--surface-soft);color:var(--accent-deep)}
 .cw-composer-expand-mask{position:fixed;inset:0;z-index:1240;background:rgba(15,23,42,.42);opacity:0;pointer-events:none;transition:opacity .24s ease}
 .cw-composer-expand-mask.is-open{opacity:1;pointer-events:auto}
 /* 文本区细滚动条：超 3 行内部滚动时可见（贴近豆包真机），明暗主题自适应 */
@@ -27798,17 +27807,7 @@ function buildPrompt(cardData, cardGenerated, messages, agentDirective) {
   html.cw-composer-fullscreen .app,
   html.cw-composer-fullscreen .chat-panel{transform:none !important}
 }
-/* ★3.1.50 展开/收起双向动画：移动上滑进入/下滑退出，PC 缩放淡入/缩小淡出；is-closing 播退出后由 JS 移除 class */
-#composer.is-expanded:not(.is-closing){animation:cwComposerExpandIn .30s cubic-bezier(.32,.72,0,1) both}
-#composer.is-expanded.is-closing{animation:cwComposerExpandOut .26s cubic-bezier(.55,.06,.68,.19) both}
-@media (min-width:640px){
-  #composer.is-expanded:not(.is-closing){animation-name:cwComposerExpandInPc;animation-duration:.30s;animation-timing-function:cubic-bezier(.22,.61,.36,1)}
-  #composer.is-expanded.is-closing{animation-name:cwComposerExpandOutPc;animation-duration:.22s;animation-timing-function:cubic-bezier(.55,.06,.68,.19)}
-}
-@keyframes cwComposerExpandIn{from{transform:translateY(100%);opacity:.35}to{transform:translateY(0);opacity:1}}
-@keyframes cwComposerExpandOut{from{transform:translateY(0);opacity:1}to{transform:translateY(100%);opacity:.35}}
-@keyframes cwComposerExpandInPc{from{transform:translateX(-50%) translateY(16px) scale(.965);opacity:0}to{transform:translateX(-50%) translateY(0) scale(1);opacity:1}}
-@keyframes cwComposerExpandOutPc{from{transform:translateX(-50%) translateY(0) scale(1);opacity:1}to{transform:translateX(-50%) translateY(12px) scale(.97);opacity:0}}
+/* ★3.1.51 展开/收起动画改由 JS WAAPI FLIP 原地几何变形驱动（_cwFlipAnimate），不再使用 CSS 关键帧；is-closing 仅作状态标记 */
 @keyframes cwComposerIconPop{from{transform:scale(.55) rotate(-40deg);opacity:0}to{transform:scale(1) rotate(0);opacity:1}}
 /* —— 加号底部 sheet —— */
 .cw-plus-sheet{position:fixed;inset:0;z-index:1100;pointer-events:none}
@@ -28040,40 +28039,142 @@ function buildPrompt(cardData, cardGenerated, messages, agentDirective) {
         btn.setAttribute('aria-label', open ? '收起输入区' : '展开输入区');
         btn.title = open ? '收起输入区' : '展开输入区';
       }
+      function _cwFlipReducedMotion() {
+        try { return !!(doc.defaultView && doc.defaultView.matchMedia && doc.defaultView.matchMedia('(prefers-reduced-motion: reduce)').matches); } catch (_) { return false; }
+      }
+      // 遮罩与 composer 必须处于同一堆叠上下文：mask 挂到 composer 最近的 .app（isolation:isolate），
+      // 否则 mask 在 body(z-1240) 会盖住被困在 .app 上下文内的 composer(z-1250)，导致收起钮/文本区被遮罩拦截
+      function _cwFlipMountRoot() {
+        const composer = doc.getElementById('composer');
+        if (composer && composer.closest) { const app = composer.closest('.app'); if (app) return app; }
+        return doc.body;
+      }
+      function _cwFlipRect(el) {
+        const r = el.getBoundingClientRect();
+        return { x: r.left, y: r.top, w: r.width, h: r.height };
+      }
+      function _cwFlipClearInline(composer) {
+        if (!composer) return;
+        composer.style.left = ''; composer.style.top = ''; composer.style.width = ''; composer.style.height = '';
+        composer.style.right = ''; composer.style.bottom = ''; composer.style.transform = ''; composer.style.margin = ''; composer.style.position = '';
+        composer.style.paddingTop = ''; composer.style.paddingRight = ''; composer.style.paddingBottom = ''; composer.style.paddingLeft = '';
+        composer.style.borderRadius = ''; composer.style.boxShadow = '';
+        composer.__cwFlipAnim = null;
+      }
+      function _cwFlipCancel(composer) {
+        if (!composer) return;
+        if (composer.__cwFlipTimer) { clearTimeout(composer.__cwFlipTimer); composer.__cwFlipTimer = null; }
+        if (composer.__cwFlipAnim) { try { composer.__cwFlipAnim.cancel(); } catch (_) {} composer.__cwFlipAnim = null; }
+        _cwFlipClearInline(composer);
+      }
+      function _cwFlipLock(composer, r) {
+        composer.style.position = 'fixed';
+        composer.style.left = r.x + 'px'; composer.style.top = r.y + 'px';
+        composer.style.width = r.w + 'px'; composer.style.height = r.h + 'px';
+        composer.style.right = 'auto'; composer.style.bottom = 'auto';
+        composer.style.transform = 'none'; composer.style.margin = '0';
+      }
+      // WAAPI 几何 FLIP：从 from 平滑变形到 to（位置/尺寸/圆角/内边距），fill both，结束后由 onDone 清内联交还 class
+      function _cwFlipAnimate(composer, from, to, opts) {
+        opts = opts || {};
+        const dur = opts.duration || 320;
+        const ease = opts.easing || 'cubic-bezier(.32,.72,0,1)';
+        const pad = function (p) { return p ? { paddingTop: p.t, paddingRight: p.r, paddingBottom: p.b, paddingLeft: p.l } : {}; };
+        const kf = [
+          Object.assign({ left: from.x + 'px', top: from.y + 'px', width: from.w + 'px', height: from.h + 'px', borderRadius: from.radius || '' }, pad(from.pad)),
+          Object.assign({ left: to.x + 'px', top: to.y + 'px', width: to.w + 'px', height: to.h + 'px', borderRadius: to.radius || '' }, pad(to.pad))
+        ];
+        _cwFlipLock(composer, from);
+        void composer.offsetWidth;
+        let anim;
+        try { anim = composer.animate(kf, { duration: dur, easing: ease, fill: 'both' }); } catch (_) { if (opts.onDone) opts.onDone(); return; }
+        composer.__cwFlipAnim = anim;
+        const finish = function () {
+          if (composer.__cwFlipAnim === anim) composer.__cwFlipAnim = null;
+          if (composer.__cwFlipTimer) { clearTimeout(composer.__cwFlipTimer); composer.__cwFlipTimer = null; }
+          try { anim.cancel(); } catch (_) {}
+          if (opts.onDone) opts.onDone();
+        };
+        anim.onfinish = finish;
+        anim.oncancel = function () { if (composer.__cwFlipAnim === anim) composer.__cwFlipAnim = null; };
+        composer.__cwFlipTimer = setTimeout(finish, dur + 180);
+      }
       function _cwOpenComposerExpand() {
         const composer = doc.getElementById('composer');
         if (!composer) return;
-        // 收起退出动画进行中又点开：先立即结束旧收起，避免残留监听/定时器误关新展开
-        if (composer.classList.contains('is-closing')) _cwFinishComposerClose();
+        const ta = doc.getElementById('chatInput');
+        // 收起动画进行中又点开：取消收起并立即恢复展开终态（含遮罩/图标/全屏标记）
+        const wasClosing = composer.classList.contains('is-closing') || !!composer.__cwFlipAnim;
+        if (wasClosing) {
+          _cwFlipCancel(composer);
+          composer.classList.remove('is-closing');
+          try { doc.documentElement.classList.add('cw-composer-fullscreen'); } catch (_) {}
+          const root0 = _cwFlipMountRoot();
+          const mask0 = doc.getElementById('cwComposerExpandMask');
+          if (mask0) { if (mask0.parentElement !== root0) root0.appendChild(mask0); mask0.classList.add('is-open'); }
+          _cwSetComposerExpandIcon(true);
+          requestAnimationFrame(function () { try { _cwAutoGrowComposer(ta); if (ta) { ta.scrollTop = 0; ta.focus(); } } catch (_) {} });
+          return;
+        }
         if (composer.classList.contains('is-expanded')) return;
-        composer.classList.remove('is-closing');
+        const r0 = _cwFlipRect(composer);
+        const cs0 = doc.defaultView.getComputedStyle(composer);
+        const pad0 = { t: cs0.paddingTop, r: cs0.paddingRight, b: cs0.paddingBottom, l: cs0.paddingLeft };
+        const rad0 = cs0.borderTopLeftRadius;
         composer.classList.add('is-expanded');
         try { doc.documentElement.classList.add('cw-composer-fullscreen'); } catch (_) {}
+        const root = _cwFlipMountRoot();
         const mask = doc.getElementById('cwComposerExpandMask');
-        if (mask) mask.classList.add('is-open');
+        if (mask) { if (mask.parentElement !== root) root.appendChild(mask); mask.classList.add('is-open'); }
         _cwSetComposerExpandIcon(true);
-        const ta = doc.getElementById('chatInput');
-        requestAnimationFrame(function () { try { _cwAutoGrowComposer(ta); if (ta) { ta.scrollTop = 0; ta.focus(); } } catch (_) {} });
+        const r1 = _cwFlipRect(composer);
+        const cs1 = doc.defaultView.getComputedStyle(composer);
+        const pad1 = { t: cs1.paddingTop, r: cs1.paddingRight, b: cs1.paddingBottom, l: cs1.paddingLeft };
+        const rad1 = cs1.borderTopLeftRadius;
+        const valid = r0.w > 10 && r0.h > 10 && r1.w > 10 && r1.h > 10;
+        const focus = function () { requestAnimationFrame(function () { try { _cwAutoGrowComposer(ta); if (ta) { ta.scrollTop = 0; ta.focus(); } } catch (_) {} }); };
+        if (_cwFlipReducedMotion() || !valid || !composer.animate) { focus(); return; }
+        _cwFlipAnimate(composer,
+          { x: r0.x, y: r0.y, w: r0.w, h: r0.h, radius: rad0, pad: pad0 },
+          { x: r1.x, y: r1.y, w: r1.w, h: r1.h, radius: rad1, pad: pad1 },
+          { duration: 340, easing: 'cubic-bezier(.32,.72,0,1)', onDone: function () { _cwFlipClearInline(composer); focus(); } });
       }
       function _cwCloseComposerExpand() {
         const composer = doc.getElementById('composer');
         if (!composer || !composer.classList.contains('is-expanded') || composer.classList.contains('is-closing')) return;
-        // 先播退出动画（保留 is-expanded 并加 is-closing），动画结束后再移除展开态，保证缩小动画可见
+        const ta = doc.getElementById('chatInput');
+        if (composer.__cwFlipAnim) _cwFlipCancel(composer);
+        const r1 = _cwFlipRect(composer);
+        const cs1 = doc.defaultView.getComputedStyle(composer);
+        const pad1 = { t: cs1.paddingTop, r: cs1.paddingRight, b: cs1.paddingBottom, l: cs1.paddingLeft };
+        const rad1 = cs1.borderTopLeftRadius;
+        // 临时移除展开态测量内嵌目标位置/尺寸（同步恢复，浏览器不渲染，无闪烁）
+        composer.classList.remove('is-expanded');
+        try { _cwAutoGrowComposer(ta); } catch (_) {}
+        void composer.offsetWidth;
+        const r0 = _cwFlipRect(composer);
+        const cs0 = doc.defaultView.getComputedStyle(composer);
+        const pad0 = { t: cs0.paddingTop, r: cs0.paddingRight, b: cs0.paddingBottom, l: cs0.paddingLeft };
+        const rad0 = cs0.borderTopLeftRadius;
+        composer.classList.add('is-expanded');
         composer.classList.add('is-closing');
         const mask = doc.getElementById('cwComposerExpandMask');
         if (mask) mask.classList.remove('is-open');
         _cwSetComposerExpandIcon(false);
-        const onEnd = function (e) { if (e && e.target !== composer) return; _cwFinishComposerClose(); };
-        composer.__cwCloseAnimHandler = onEnd;
-        composer.addEventListener('animationend', onEnd);
-        composer.__cwCloseTimer = setTimeout(function () { _cwFinishComposerClose(); }, 480);
+        const valid = r0.w > 10 && r0.h > 10 && r1.w > 10 && r1.h > 10;
+        if (_cwFlipReducedMotion() || !valid || !composer.animate) { _cwFinishComposerClose(); return; }
+        _cwFlipAnimate(composer,
+          { x: r1.x, y: r1.y, w: r1.w, h: r1.h, radius: rad1, pad: pad1 },
+          { x: r0.x, y: r0.y, w: r0.w, h: r0.h, radius: rad0, pad: pad0 },
+          { duration: 300, easing: 'cubic-bezier(.55,.06,.68,.19)', onDone: function () { _cwFinishComposerClose(); } });
       }
       // 收起动画收尾：移除展开/收起 class、遮罩与全屏标记，恢复内嵌自适应
       function _cwFinishComposerClose() {
         const composer = doc.getElementById('composer');
         if (!composer) return;
-        if (composer.__cwCloseTimer) { clearTimeout(composer.__cwCloseTimer); composer.__cwCloseTimer = null; }
-        if (composer.__cwCloseAnimHandler) { composer.removeEventListener('animationend', composer.__cwCloseAnimHandler); composer.__cwCloseAnimHandler = null; }
+        if (composer.__cwFlipTimer) { clearTimeout(composer.__cwFlipTimer); composer.__cwFlipTimer = null; }
+        if (composer.__cwFlipAnim) { try { composer.__cwFlipAnim.cancel(); } catch (_) {} composer.__cwFlipAnim = null; }
+        _cwFlipClearInline(composer);
         composer.classList.remove('is-closing');
         composer.classList.remove('is-expanded');
         try { doc.documentElement.classList.remove('cw-composer-fullscreen'); } catch (_) {}
@@ -28085,7 +28186,8 @@ function buildPrompt(cardData, cardGenerated, messages, agentDirective) {
       function _cwToggleComposerExpand() {
         const composer = doc.getElementById('composer');
         if (!composer) return;
-        if (composer.classList.contains('is-expanded')) _cwCloseComposerExpand();
+        // 收起动画进行中再点视为重新展开；展开/静止态点击则收起
+        if (composer.classList.contains('is-expanded') && !composer.classList.contains('is-closing')) _cwCloseComposerExpand();
         else _cwOpenComposerExpand();
       }
       function _cwInitComposerExpand() {
@@ -28112,7 +28214,9 @@ function buildPrompt(cardData, cardGenerated, messages, agentDirective) {
             mask = doc.createElement('div');
             mask.id = 'cwComposerExpandMask';
             mask.className = 'cw-composer-expand-mask';
-            doc.body.appendChild(mask);
+            // 挂到 composer 所在的 .app 堆叠上下文，避免 body 级 mask 盖住被困在 .app 内的展开面板
+            const maskRoot = (composer.closest && composer.closest('.app')) || doc.body;
+            maskRoot.appendChild(mask);
           }
           if (!mask.__cwBound) {
             mask.__cwBound = true;
