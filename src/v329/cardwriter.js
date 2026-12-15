@@ -1615,7 +1615,7 @@
   //      全部内容当思考——消息[4] 实测思考 82→670 字全部进折叠，正文干净，假操作块消失。
   const CARDER_VERSION = 'v329.59';
   // ★v3.1.25：扩展自身版本号（index.js 注入 window.__cwBuildTag；兜底常量与 index.js/manifest/package 同步）
-  const CW_EXT_VERSION = '3.1.46';
+  const CW_EXT_VERSION = '3.1.47';
   function _cwExtVersion() {
     try {
       if (typeof window !== 'undefined' && window.__cwBuildTag) return String(window.__cwBuildTag);
@@ -7582,6 +7582,24 @@ html[data-theme="dark"] .chat-msg.assistant .bubble pre{background:#161618}
     '<div class="composer-drop" aria-hidden="true">' + svgIcon('paperclip', 16) + '<span>松开以添加文件</span></div>' +
     '</div>' +
     '</div>' +
+    '</div>' +
+    // ★3.1.47 加号底部面板骨架：真实控件由 _cwMigrateToPlusSheet 迁入（保留 id/事件）
+    '<div class="cw-plus-sheet" id="cwPlusSheet" aria-hidden="true">' +
+      '<div class="cw-sheet-mask" id="cwSheetMask"></div>' +
+      '<div class="cw-sheet-panel" role="dialog" aria-label="更多操作">' +
+        '<div class="cw-sheet-grab"></div>' +
+        '<div class="cw-sheet-head"><span class="cw-sheet-title">更多操作</span>' +
+          '<button type="button" class="cw-sheet-x" id="cwSheetClose" aria-label="关闭面板">' + svgIcon('close', 18) + '</button></div>' +
+        '<div class="cw-sheet-body">' +
+          '<div class="cw-sheet-status" id="cwSheetStatus"></div>' +
+          '<div class="cw-sheet-group"><div class="cw-sheet-group-title">输入与附件</div>' +
+            '<div class="cw-sheet-grid" id="cwSheetGridCore"></div></div>' +
+          '<div class="cw-sheet-group"><div class="cw-sheet-group-title">Agent 与生成动作</div>' +
+            '<div class="cw-sheet-grid cw-sheet-grid-actions" id="cwSheetGridAgent"></div></div>' +
+          '<div class="cw-sheet-group"><div class="cw-sheet-group-title">卡片与发送</div>' +
+            '<div class="cw-sheet-grid" id="cwSheetGridTop"></div></div>' +
+        '</div>' +
+      '</div>' +
     '</div>' +
     '<div class="preview-panel">' +
     '<div class="preview-header">' +
@@ -18742,6 +18760,10 @@ function _cwShowChangelogModal() {
   const old = D.getElementById('cwChangelogModal');
   if (old && old.parentNode) old.parentNode.removeChild(old);
   const ENTRIES = [
+    { v: '3.1.47', date: '2026-12-15', items: [
+      '输入区改为豆包风胶囊（手机 / PC 统一形态）：空态只保留最右侧 ⊕，输入内容或添加附件后 ⊕ 平滑左移、右侧滑入蓝色圆形 ↑ 发送钮；生成中发送钮常驻（spinner + 长按停止），不再显示多余的相机 / 语音入口与清空钮占位，输入框聚焦光标与多行自适应保留。',
+      '新增 ⊕ 底部图标网格面板（参考豆包加号面板样式）：点 ⊕ 时图标旋转为 ×、面板自底部上滑并带遮罩，点遮罩 / × / Esc 关闭；深度思考、资料优先、上下文用量、上传图片 / 文件、Agent / MVU / 前端 / 继续 / 重做 / 查看进度 / 清空等全部快捷动作，以及发送内容、写入酒馆、导入角色卡、阶段百分比与保存状态统一收进面板网格，顶栏仅保留「更多」与「关闭」。所有控件保留原 id 与事件，仅在渲染后迁移 DOM 节点，开关高亮、上下文弹层、动态动作条重建与长按停止等行为保持不变。'
+    ]},
     { v: '3.1.46', date: '2026-12-15', items: [
       '生成中发送按钮不再显示黄色圆形暂停方块：改为中性深色底 + 旋转 spinner，长按过程保留底部进度条与按压缩放反馈（进度条由琥珀色改为白色），停止中不再使用琥珀黄脉冲，避免“黄色暂停一直挂着却没真正停下”的误导。',
       '长按停止改为真正中断：requestAbort 在视觉请求 abort、按 generation_id 精准 stopGenerationById 之外，无条件兜底调用 stopAllGeneration 与 ST 原生 stopGeneration，并同步停止 Agent 循环；新增 6 秒停止看门狗——若底层请求因停止函数缺失 / 不响应 abort 而未在 finally 复位，强制解锁发送按钮与状态（迟到结果仍由 _abortRequested 检查点丢弃，不写入卡片），生成正常结束时 finally 清除看门狗。'
@@ -25845,6 +25867,10 @@ function buildPrompt(cardData, cardGenerated, messages, agentDirective) {
         // ⚠️竞态修复：生成期间关闭编辑器 → 旧闭包的 callAI 返回后仍会写 storage，与用户重新打开的
         // 新闭包形成双写者竞态（AI 修改可能被覆盖丢失）。改为关闭前二次确认
         bindCloseButton();
+        // ★3.1.47 加号底部面板：注入样式 + 把真实控件迁入网格 + 绑定 sheet 交互（每次 renderChatUI 幂等）
+        try { _cwInjectPlusSheetStyle(); } catch (_cwStyleErr) {}
+        try { _cwMigrateToPlusSheet(); } catch (_cwMigErr) {}
+        try { _cwBindPlusSheet(); } catch (_cwBindErr) {}
         // ★v271：input / sendBtn 已在 openEditor 闭包层声明（见该处注释），这里只赋值不重复声明
         input = doc.getElementById('chatInput');
         sendBtn = doc.getElementById('sendBtn');
@@ -26745,8 +26771,9 @@ function buildPrompt(cardData, cardGenerated, messages, agentDirective) {
         if (_attachBtn && _attachMenu) {
           _attachBtn.addEventListener('click', function(e) {
             e.stopPropagation();
-            if (_attachMenu.style.display !== 'none') { _closeAttachMenu(); return; }
+            // ★3.1.47 ⊕ 改为打开底部加号面板（图三风网格）；原 attachMenu 已迁入面板作为「上传图片/文件」格子
             if (isGenerating) { showToast('AI 生成中，请等待完成后再添加附件', 'info', 3000); return; }
+            if (typeof _cwTogglePlusSheet === 'function') { _cwTogglePlusSheet(); return; }
             _attachMenu.style.display = 'flex';
             _attachBtn.setAttribute('aria-expanded', 'true');
           });
@@ -27674,6 +27701,229 @@ function buildPrompt(cardData, cardGenerated, messages, agentDirective) {
         return String(n);
       }
 
+      // ===== ★3.1.47 加号底部面板（图三风图标网格）=====
+      // 设计：保留所有原控件 id 与事件，仅在 renderChatUI 后把真实节点迁移进 sheet 网格；
+      //       移动 DOM 节点不会丢失 addEventListener，动态重建（#ctxActions）也不受影响。
+      function _cwInjectPlusSheetStyle() {
+        if (doc.getElementById('cw-plus-sheet-style')) return;
+        const style = doc.createElement('style');
+        style.id = 'cw-plus-sheet-style';
+        style.textContent = `
+/* ========== ★3.1.47 豆包风胶囊 composer + 加号底部网格面板（全端统一） ========== */
+.composer{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;max-width:860px;margin:0 auto;
+  padding:7px 8px 7px 18px;border-radius:999px;background:var(--surface);border:1px solid var(--hairline);
+  box-shadow:0 6px 22px rgba(15,23,42,.06);transition:border-color .15s ease,box-shadow .15s ease}
+.composer:focus-within{border-color:var(--accent-border);box-shadow:0 8px 26px rgba(15,23,42,.08),0 0 0 3px var(--accent-soft)}
+.composer .chat-input{flex:1 1 auto;min-width:120px;width:auto;min-height:40px;max-height:140px;padding:8px 0;
+  border:none;background:transparent;box-shadow:none;font-size:15px;line-height:1.5;resize:none;color:var(--ink);vertical-align:middle}
+.composer-bar{display:flex;flex:0 0 auto;align-items:center;gap:6px;margin-top:0}
+.composer-left{display:none !important}
+.composer-right{display:flex;align-items:center;gap:6px;flex:0 0 auto}
+.composer .chat-clear-input{display:none !important}
+.composer #chatAttachBtn{width:38px;height:38px;border-radius:50%;border:none;background:transparent;color:var(--ink-soft);
+  transition:background .15s,color .15s,transform .25s cubic-bezier(.4,0,.2,1)}
+.composer #chatAttachBtn:hover{background:var(--surface-soft);color:var(--accent-deep)}
+.composer #chatAttachBtn.is-open{transform:rotate(45deg);background:var(--surface-soft);color:var(--accent-deep)}
+.composer .btn-send{width:0;height:38px;padding:0;margin:0;border:none;border-radius:50%;background:var(--accent);color:#fff;
+  display:inline-flex;align-items:center;justify-content:center;overflow:hidden;opacity:0;flex:0 0 auto;
+  transition:width .22s cubic-bezier(.4,0,.2,1),opacity .18s ease,background .15s,transform .1s}
+.composer.has-text .btn-send,.composer.is-busy .btn-send{width:38px;opacity:1}
+.composer .btn-send:hover:not(:disabled){background:var(--accent-deep)}
+.composer .btn-send:active:not(:disabled){transform:scale(.94)}
+.composer .btn-send.empty{opacity:0}
+.composer.is-busy .btn-send,.composer.is-busy .btn-send.is-waiting{background:var(--ink);color:var(--surface)}
+.composer .chat-img-preview,.composer .chat-files{flex:0 0 100%;margin:0 0 2px}
+.composer-drop{display:none}
+.cw-migrated-hidden{display:none !important}
+/* —— 加号底部 sheet —— */
+.cw-plus-sheet{position:fixed;inset:0;z-index:1100;pointer-events:none}
+.cw-plus-sheet.is-open{pointer-events:auto}
+.cw-sheet-mask{position:absolute;inset:0;background:rgba(15,23,42,.42);opacity:0;transition:opacity .26s ease;backdrop-filter:blur(2px)}
+.cw-plus-sheet.is-open .cw-sheet-mask{opacity:1}
+.cw-sheet-panel{position:absolute;left:0;right:0;bottom:0;margin:0 auto;max-width:760px;max-height:82vh;display:flex;flex-direction:column;
+  background:var(--surface);border-radius:24px 24px 0 0;box-shadow:0 -12px 44px rgba(15,23,42,.22);
+  transform:translateY(102%);transition:transform .30s cubic-bezier(.32,.72,0,1);overflow:hidden}
+.cw-plus-sheet.is-open .cw-sheet-panel{transform:translateY(0)}
+@media (min-width:640px){.cw-sheet-panel{bottom:24px;border-radius:24px;max-height:80vh;box-shadow:0 20px 60px rgba(15,23,42,.28)}}
+.cw-sheet-grab{flex:0 0 auto;width:40px;height:4px;border-radius:99px;background:var(--line);margin:8px auto 2px}
+.cw-sheet-head{flex:0 0 auto;display:flex;align-items:center;justify-content:space-between;padding:8px 18px 10px}
+.cw-sheet-title{font-size:15px;font-weight:700;color:var(--ink)}
+.cw-sheet-x{width:32px;height:32px;border:none;border-radius:50%;background:var(--surface-soft);color:var(--ink-soft);
+  display:inline-flex;align-items:center;justify-content:center;cursor:pointer;transition:background .15s,color .15s,transform .15s}
+.cw-sheet-x:hover{background:var(--line);color:var(--ink)}
+.cw-sheet-x:active{transform:scale(.92)}
+.cw-sheet-body{overflow-y:auto;-webkit-overflow-scrolling:touch;padding:2px 16px calc(96px + env(safe-area-inset-bottom))}
+#composer{position:relative;z-index:1200}
+.topbar--main .topbar-right > #closeBtn{display:inline-flex !important}
+.cw-sheet-status{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:2px 2px 10px}
+.cw-sheet-status .phase,.cw-sheet-status .save-state{display:inline-flex;align-items:center;font-size:12px;color:var(--muted);
+  background:var(--surface-soft);border:1px solid var(--hairline);border-radius:999px;padding:4px 11px}
+.cw-sheet-group{margin-bottom:14px}
+.cw-sheet-group-title{font-size:12px;font-weight:600;color:var(--muted);letter-spacing:.04em;padding:0 4px 8px}
+.cw-sheet-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+@media (min-width:560px){.cw-sheet-grid{grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:12px}}
+/* 网格内叶子控件统一为格子（attachMenu / ctxActions 是容器，单独规则） */
+#cwPlusSheet .cw-sheet-grid > button,
+#cwPlusSheet .cw-sheet-grid > .pill-btn,
+#cwPlusSheet .cw-sheet-grid > .context-meter{
+  appearance:none;-webkit-appearance:none;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7px;
+  min-height:74px;padding:12px 6px;border:1px solid transparent;border-radius:18px;background:var(--surface-soft);
+  color:var(--ink-soft);font:inherit;font-size:12px;font-weight:500;line-height:1.25;text-align:center;cursor:pointer;
+  transition:background .15s,border-color .15s,color .15s,transform .12s,box-shadow .15s;white-space:normal}
+#cwPlusSheet .cw-sheet-grid > button:hover,
+#cwPlusSheet .cw-sheet-grid > .pill-btn:hover{background:var(--accent-soft);color:var(--accent-deep);border-color:var(--accent-border)}
+#cwPlusSheet .cw-sheet-grid > button:active{transform:scale(.96)}
+#cwPlusSheet .cw-sheet-grid > button svg,
+#cwPlusSheet .cw-sheet-grid > .pill-btn svg{width:24px;height:24px;flex:none}
+#cwPlusSheet .pill-btn.is-on{background:var(--accent-soft);border-color:var(--accent-border);color:var(--accent-deep);font-weight:600}
+#cwPlusSheet .pill-btn.is-on svg{color:var(--accent-deep)}
+/* 上下文仪表格子 */
+#cwPlusSheet .context-meter{position:relative}
+#cwPlusSheet .context-meter-trigger{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7px;width:100%;height:100%;
+  padding:0;border:none;background:transparent;color:inherit;font:inherit;cursor:pointer}
+#cwPlusSheet .cm-ring-wrap{display:flex;align-items:center;justify-content:center;width:30px;height:30px}
+#cwPlusSheet .context-meter-ring{width:30px;height:30px}
+#cwPlusSheet .context-meter-label{font-size:12px;font-weight:600}
+/* 附件菜单（上传图片/文件）变两格 */
+#cwPlusSheet .attach-menu{position:static !important;display:grid !important;grid-column:1/-1;grid-template-columns:1fr 1fr;gap:10px;
+  min-width:0;padding:0;border:none;background:transparent;box-shadow:none}
+#cwPlusSheet .attach-item{flex-direction:column;gap:7px;min-height:74px;padding:12px 6px;border-radius:18px;background:var(--surface-soft);
+  border:1px solid transparent;color:var(--ink-soft);font-size:12px;font-weight:500;text-align:center;justify-content:center}
+#cwPlusSheet .attach-item:hover{background:var(--accent-soft);color:var(--accent-deep);border-color:var(--accent-border)}
+#cwPlusSheet .attach-item svg{width:24px;height:24px}
+#cwPlusSheet .attach-item .ai-hint{display:none}
+/* Agent 动作条 #ctxActions 变网格 */
+#cwPlusSheet .ctx-actions{display:grid !important;grid-template-columns:repeat(4,1fr);gap:10px;overflow:visible;flex:none;width:100%}
+#cwSheetGridAgent > .ctx-actions{grid-column:1/-1}
+#cwPlusSheet .ctx-actions .qa-group-label{grid-column:1/-1;display:flex;align-items:center;gap:6px;font-size:11px;font-weight:600;
+  color:var(--muted);padding:2px 2px 0;border-right:none;margin:0;white-space:normal}
+#cwPlusSheet .ctx-actions .qa-group-label::before{content:'';width:5px;height:5px;border-radius:50%;background:var(--accent);opacity:.6}
+#cwPlusSheet .ctx-actions .quick-btn,#cwPlusSheet .ctx-actions .qa-mini{margin:0;display:flex;flex-direction:column;align-items:center;
+  justify-content:center;gap:7px;min-height:68px;padding:10px 6px;border-radius:18px;background:var(--surface-soft);border:1px solid transparent;
+  color:var(--ink-soft);font-size:12px;font-weight:500;line-height:1.25;text-align:center;white-space:normal;box-shadow:none}
+#cwPlusSheet .ctx-actions .quick-btn svg,#cwPlusSheet .ctx-actions .qa-mini svg{width:22px;height:22px}
+#cwPlusSheet .ctx-actions .quick-btn:hover,#cwPlusSheet .ctx-actions .qa-mini:hover{background:var(--accent-soft);color:var(--accent-deep);
+  border-color:var(--accent-border);transform:none;box-shadow:none}
+#cwPlusSheet .ctx-actions .quick-btn.hl{background:var(--accent-soft);border-color:var(--accent-border);color:var(--accent-deep)}
+#cwPlusSheet .ctx-actions .qa-cmd-sep{display:none}
+#cwPlusSheet .ctx-actions #clearChatBtn{margin:0}
+/* 顶栏操作按钮（含文字 span）格子化 */
+#cwPlusSheet #cwSheetGridTop .icon-btn{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7px;
+  min-height:74px;padding:12px 6px;border-radius:18px;background:var(--surface-soft);border:1px solid transparent;color:var(--ink-soft);
+  font-size:12px;font-weight:500;line-height:1.25;text-align:center}
+#cwPlusSheet #cwSheetGridTop .icon-btn svg{width:24px;height:24px}
+#cwPlusSheet #cwSheetGridTop .icon-btn .topbar-save-label{display:inline}
+#cwPlusSheet #cwSheetGridTop .icon-btn:hover{background:var(--accent-soft);color:var(--accent-deep);border-color:var(--accent-border)}
+#cmPanel{z-index:1300 !important}
+/* 移动端微调（全端统一形态，仅尺寸/安全区适配） */
+@media (max-width:480px){
+  .composer{padding:6px 6px 6px 14px}
+  .composer .chat-input{font-size:16px;min-height:38px}
+  .composer #chatAttachBtn{width:36px;height:36px}
+  .composer .btn-send{height:36px}
+  .composer.has-text .btn-send,.composer.is-busy .btn-send{width:36px}
+  .cw-sheet-grid{grid-template-columns:repeat(4,1fr);gap:8px}
+  #cwPlusSheet .cw-sheet-grid > button,#cwPlusSheet .cw-sheet-grid > .pill-btn,#cwPlusSheet .cw-sheet-grid > .context-meter{min-height:68px;padding:10px 4px;font-size:11px;border-radius:16px}
+  #cwPlusSheet .ctx-actions{grid-template-columns:repeat(4,1fr);gap:8px}
+  #cwPlusSheet .ctx-actions .quick-btn,#cwPlusSheet .ctx-actions .qa-mini{min-height:62px;font-size:11px;border-radius:16px}
+  .cw-sheet-panel{max-height:86vh;border-radius:22px 22px 0 0}
+}
+/* 格子交叉轴拉伸 + 文本撑满居中，避免中文在 flex 列里被压成逐字竖排 */
+#cwPlusSheet .cw-sheet-grid > button,#cwPlusSheet .cw-sheet-grid > .pill-btn,#cwPlusSheet .cw-sheet-grid > .context-meter,#cwPlusSheet .ctx-actions .quick-btn,#cwPlusSheet .ctx-actions .qa-mini,#cwPlusSheet #cwSheetGridTop .icon-btn{align-items:stretch}
+#cwPlusSheet .cw-sheet-grid > button > svg,#cwPlusSheet .cw-sheet-grid > .pill-btn > svg,#cwPlusSheet .context-meter-trigger > svg,#cwPlusSheet .ctx-actions .quick-btn > svg,#cwPlusSheet .ctx-actions .qa-mini > svg,#cwPlusSheet #cwSheetGridTop .icon-btn > svg{align-self:center;flex:none}
+#cwPlusSheet .cw-sheet-grid > button > span,#cwPlusSheet .cw-sheet-grid > .pill-btn > span,#cwPlusSheet .ctx-actions .quick-btn > span,#cwPlusSheet .ctx-actions .qa-mini > span,#cwPlusSheet #cwSheetGridTop .icon-btn > span{width:100%;text-align:center}
+`;
+        (doc.head || doc.documentElement).appendChild(style);
+      }
+      function _cwMigrateToPlusSheet() {
+        try {
+          const sheet = doc.getElementById('cwPlusSheet');
+          if (!sheet) return;
+          const core = doc.getElementById('cwSheetGridCore');
+          const agent = doc.getElementById('cwSheetGridAgent');
+          const top = doc.getElementById('cwSheetGridTop');
+          const status = doc.getElementById('cwSheetStatus');
+          const move = function(id, target) {
+            const el = doc.getElementById(id);
+            if (el && target && el.parentNode !== target) target.appendChild(el);
+          };
+          // 状态行：阶段百分比 + 保存状态
+          move('phaseLabel', status);
+          move('saveState', status);
+          // 输入与附件：深度思考 / 资料优先 / 上下文仪表 / 附件菜单（上传图片·文件）
+          move('thinkToggleBtn', core);
+          move('refToggleBtn', core);
+          move('contextMeter', core);
+          move('attachMenu', core);
+          // Agent 与生成动作：#ctxActions 整体迁入（内部每次重建，事件重绑不受影响）
+          move('ctxActions', agent);
+          // 卡片与发送：发送内容 / 写入酒馆 / 导入角色卡
+          move('sendExpandBtn', top);
+          move('saveBtn', top);
+          move('importCardTopBtn', top);
+          // 原位置空壳隐藏（顶栏 right 迁移后只剩「更多」与关闭，无需隐藏）
+          const hide = function(sel) { const e = doc.querySelector(sel); if (e) e.classList.add('cw-migrated-hidden'); };
+          hide('.composer-left');
+          hide('.ctx-bar');
+          hide('.topbar-status');
+          try { const _ci = doc.getElementById('chatInput'); const _cp = doc.getElementById('composer'); if (_ci && _cp) _cp.classList.toggle('has-text', !!( _ci.value && _ci.value.trim())); } catch (_) {}
+          sheet.__cwMigrated = true;
+        } catch (e) { try { console.warn('[cw] plus sheet migrate failed', e); } catch (_) {} }
+      }
+      function _cwOpenPlusSheet() {
+        const sheet = doc.getElementById('cwPlusSheet');
+        const btn = doc.getElementById('chatAttachBtn');
+        if (!sheet) return;
+        sheet.classList.add('is-open');
+        sheet.setAttribute('aria-hidden', 'false');
+        if (btn) { btn.classList.add('is-open'); btn.setAttribute('aria-expanded', 'true'); }
+        try { if (typeof updateContextMeter === 'function') updateContextMeter(); } catch (_) {}
+      }
+      function _cwClosePlusSheet() {
+        const sheet = doc.getElementById('cwPlusSheet');
+        const btn = doc.getElementById('chatAttachBtn');
+        if (!sheet) return;
+        sheet.classList.remove('is-open');
+        sheet.setAttribute('aria-hidden', 'true');
+        if (btn) { btn.classList.remove('is-open'); btn.setAttribute('aria-expanded', 'false'); }
+      }
+      function _cwTogglePlusSheet() {
+        const sheet = doc.getElementById('cwPlusSheet');
+        if (sheet && sheet.classList.contains('is-open')) _cwClosePlusSheet();
+        else _cwOpenPlusSheet();
+      }
+      function _cwBindPlusSheet() {
+        const sheet = doc.getElementById('cwPlusSheet');
+        if (!sheet) return;
+        const mask = doc.getElementById('cwSheetMask');
+        const close = doc.getElementById('cwSheetClose');
+        if (mask && !mask.__cwBound) { mask.__cwBound = true; mask.addEventListener('click', _cwClosePlusSheet); }
+        if (close && !close.__cwBound) { close.__cwBound = true; close.addEventListener('click', _cwClosePlusSheet); }
+        if (!doc.__cwPlusEscBound) {
+          doc.__cwPlusEscBound = true;
+          doc.addEventListener('keydown', function(e) {
+            if (e && e.key === 'Escape') {
+              const s = doc.getElementById('cwPlusSheet');
+              if (s && s.classList.contains('is-open')) _cwClosePlusSheet();
+            }
+          });
+        }
+        if (!sheet.__cwClickBound) {
+          sheet.__cwClickBound = true;
+          sheet.addEventListener('click', function(e) {
+            const t = e.target && e.target.closest ? e.target.closest('button') : null;
+            if (!t) return;
+            const id = t.id || '';
+            // 开关/仪表类：保持面板打开
+            if (id === 'thinkToggleBtn' || id === 'refToggleBtn' || id === 'contextMeterTrigger' || id === 'cmCompactBtn') return;
+            // 附件项：触发文件选择后收起
+            if (id === 'attachFileItem' || id === 'attachImgItem') { setTimeout(_cwClosePlusSheet, 140); return; }
+            // Agent 动作 / 顶栏操作：点击后收起
+            if (t.closest('#cwSheetGridAgent') || t.closest('#cwSheetGridTop')) { setTimeout(_cwClosePlusSheet, 180); }
+          });
+        }
+      }
+
       function updateSendBtnPulse() {
         const input = doc.getElementById('chatInput');
         const btn = doc.getElementById('sendBtn');
@@ -27681,6 +27931,11 @@ function buildPrompt(cardData, cardGenerated, messages, agentDirective) {
         let hasAttachments = false;
         try { hasAttachments = (pendingChatFiles && pendingChatFiles.length > 0) || !!pendingChatImage; } catch (_) {}
         const hasContent = input.value.trim().length > 0 || hasAttachments;
+        // ★3.1.47 胶囊 composer：有内容时展开蓝色发送钮并让 ⊕ 左移（生成中由 .is-busy 常驻）
+        try {
+          const _composer = doc.getElementById('composer');
+          if (_composer) _composer.classList.toggle('has-text', !!hasContent);
+        } catch (_) {}
         // 不再对发送键做持续 box-shadow 呼吸动画：大面积重绘、在移动端尤其耗电。
         btn.classList.remove('send-btn-pulse');
         // 生成中按钮是“长按停止”，即使输入框为空也保持可操作。

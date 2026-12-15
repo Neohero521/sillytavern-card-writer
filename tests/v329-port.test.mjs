@@ -560,9 +560,9 @@ assert.match(v329, /setCurrentMessages\(_cardMsgs\)/, '导入消息应经统一�
 assert.match(v329, /rerenderChatMessages\(\)/, '导入后应重渲染消息');
 assert.match(v329, /saveToStorage\(\)/, '导入后应持久化');
 // ⑦ 版本号三处同步
-assert.equal(v329.match(/const CW_EXT_VERSION = '([^']+)'/)[1], '3.1.46');
-assert.equal(index.match(/const VERSION = '([^']+)'/)[1], '3.1.46');
-assert.equal(manifest.version, '3.1.46');
+assert.equal(v329.match(/const CW_EXT_VERSION = '([^']+)'/)[1], '3.1.47');
+assert.equal(index.match(/const VERSION = '([^']+)'/)[1], '3.1.47');
+assert.equal(manifest.version, '3.1.47');
 
 // ===== 3.1.46：去掉黄色暂停 UI + 长按真正停止 =====
 assert.doesNotMatch(v329, /svgIcon\('stop', 16, 'stop-icon'\)/, '生成中不再注入黄色暂停方块图标');
@@ -572,6 +572,40 @@ assert.match(v329, /_tavernFn\('stopAllGeneration'\)/, 'requestAbort 应无条�
 assert.match(v329, /_tavernFn\('stopGeneration'\)/, 'requestAbort 应兜底 ST 原生 stopGeneration');
 assert.match(v329, /clearTimeout\(_cwAbortWatchdog\)/, '生成 finally 应清除停止看门狗');
 assert.match(v329, /setGenerating\(false\)/, '看门狗应能强制复位生成状态');
+
+// ===== 3.1.47：豆包风胶囊 composer + ⊕ 底部图标网格面板（全端统一、控件全收纳）=====
+assert.match(v329, /id="cwPlusSheet"/, '应有加号底部面板根容器');
+assert.match(v329, /id="cwSheetMask"/, '应有面板遮罩');
+assert.match(v329, /id="cwSheetClose"/, '应有面板关闭钮');
+assert.match(v329, /id="cwSheetStatus"/, '应有面板状态行（阶段/保存）');
+assert.match(v329, /id="cwSheetGridCore"/, '应有输入与附件网格');
+assert.match(v329, /id="cwSheetGridAgent"/, '应有 Agent 动作网格');
+assert.match(v329, /id="cwSheetGridTop"/, '应有卡片与发送网格');
+assert.match(v329, /function _cwInjectPlusSheetStyle\(/, '应有面板样式注入函数');
+assert.match(v329, /function _cwMigrateToPlusSheet\(/, '应有控件迁移函数');
+assert.match(v329, /function _cwOpenPlusSheet\(/, '应有打开面板函数');
+assert.match(v329, /function _cwClosePlusSheet\(/, '应有关闭面板函数');
+assert.match(v329, /function _cwTogglePlusSheet\(/, '应有切换面板函数');
+assert.match(v329, /function _cwBindPlusSheet\(/, '应有面板交互绑定函数');
+assert.match(v329, /_cwMigrateToPlusSheet\(\)/, 'bindEvents 应调用迁移（每次渲染幂等）');
+assert.match(v329, /move\('thinkToggleBtn',\s*core\)/, '深度思考应迁入核心网格');
+assert.match(v329, /move\('refToggleBtn',\s*core\)/, '资料优先应迁入核心网格');
+assert.match(v329, /move\('contextMeter',\s*core\)/, '上下文仪表应迁入核心网格');
+assert.match(v329, /move\('attachMenu',\s*core\)/, '附件菜单应迁入核心网格');
+assert.match(v329, /move\('ctxActions',\s*agent\)/, 'Agent 动作条应整体迁入动作网格');
+assert.match(v329, /move\('sendExpandBtn',\s*top\)/, '发送内容应迁入顶栏操作网格');
+assert.match(v329, /move\('saveBtn',\s*top\)/, '写入酒馆应迁入顶栏操作网格');
+assert.match(v329, /move\('importCardTopBtn',\s*top\)/, '导入角色卡应迁入顶栏操作网格');
+assert.match(v329, /move\('phaseLabel',\s*status\)/, '阶段百分比应迁入状态行');
+assert.match(v329, /move\('saveState',\s*status\)/, '保存状态应迁入状态行');
+assert.match(v329, /_cwTogglePlusSheet\(\)/, '⊕ 点击应切换底部面板');
+assert.match(v329, /classList\.toggle\('has-text'/, '输入内容应切换 composer has-text 态');
+assert.match(v329, /\.cw-plus-sheet\{position:fixed/, '面板应为 fixed 底部 sheet');
+assert.match(v329, /translateY\(102%\)/, '面板应有底部上滑初始位移');
+assert.match(v329, /#cwPlusSheet \.ctx-actions\{display:grid/, 'Agent 动作条在面板内应重绘为网格');
+assert.match(v329, /grid-template-columns:repeat\(4,1fr\)/, '网格应为 4 列图标布局');
+assert.match(v329, /#cwPlusSheet \.attach-menu\{position:static/, '附件菜单在面板内应改为静态网格');
+assert.match(v329, /v: '3\.1\.47'/, '应用内更新日志应有 3.1.47 条目');
 
 // ===== 3.1.34：左上角模型徽章 / 世界书条目窄窗防挤压 / 条目吸顶与折叠滚动校正 =====
 assert.match(v329, /id="cwModelBadge"/, '顶栏应有当前模型徽章容器');
