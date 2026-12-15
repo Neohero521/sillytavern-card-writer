@@ -2,6 +2,8 @@
 
 写在酒馆里的 AI 写卡 Agent：一句需求进去，角色卡字段、世界书条目、正则、脚本各自落到酒馆真正的位置。
 
+> 版本 **3.1.41**：MVU 开场白 `<UpdateVariable>` 内变量强制非空——新增空变量检测（`<initvar>` YAML 叶子空值 / `<JSONPatch>` 空 value，父容器键与数值 0、布尔 false 不误报），校验 warn + 导出 console 告警；主提示词、手动开场白模板、MVU InitVar 规范同步要求开局块填实，静态 `[InitVar]` 条目的 `{}` 动态占位不受影响。
+>
 > 版本 **3.1.40**：开场白改为按需生成（默认不主动写，明确要求或点「生成开场白」才生成）；MVU 卡开场白强制含 `<UpdateVariable>` 开局初始化块与 `<StatusPlaceHolderImpl/>`（校验 warn + 导出告警，不自动编造变量块）；修复 MVU 状态栏一次更新刷新全部楼层——状态栏 iframe 加楼层守卫，仅最新楼层监听变量更新事件，历史楼层保留快照。
 >
 > 版本 **3.1.39**：AI 回复最终清洗新增尖括号开标签补全——AI 偶发漏写 `<Analysis` 结尾的 `>` 时，在下一个标签前或全文末尾自动补上；仅处理 `<字母` / `</字母` 标签形态，三反引号代码围栏、`:::` 操作块内 script/regex 与行内代码整体跳过，避免误伤 `i<n` 等比较运算符。
@@ -21,6 +23,18 @@
 > 版本 **3.1.32**：写卡器 329.59 原脚本在酒馆扩展里恢复成原版完整 Agent。UI、存档、悬浮图标、生成循环、行级编辑语义全部照原版；只修了“真实写入酒馆”这一层。
 >
 > 3.0.11 修复世界书开关落盘：兼容层在原生 `TavernHelper` 可用时改为优先走原生世界书 API，`[InitVar]初始变量` 等条目按 `disabled` 正确落盘；并恢复“世界书名”显式输入（留空跟随角色卡名），不再被旧卡名粘住。仓库内旧 v2 模块与失效测试已删除。
+
+## v3.1.41：MVU 开场白 UpdateVariable 内变量非空校验
+
+- **需求**：3.1.40 保证 MVU 开场白含 `<UpdateVariable>` 与 `<StatusPlaceHolderImpl/>`，但未约束初始化块内部变量是否填值；AI 偶发产出 `好感度:`（裸键留空）、`物品: []`、`心情: null` 或 `<JSONPatch>` 里 `value:""`，导致 MVU 开局变量为空、状态栏首屏缺数据。本版要求：**有 MVU 时，开场白 `<UpdateVariable>` 标签内的各个变量必须不为空**。
+- **检测函数**：新增自包含纯函数 `_cwCheckMvuOpeningEmptyVars(firstMes, altGreetings, hasMvu)`（挂 `window.__cwCheckMvuOpeningEmptyVars` 调试钩子），仅扫描开场白文本内的 `<UpdateVariable>…</UpdateVariable>` 块（未闭合取到文末），分两类载体：
+  - `<initvar>` YAML：逐行轻量解析（无外部依赖），识别叶子空值——冒号后无值、`null`/`~`、`""`/`''` 空串、`[]`、`{}`、块标量 `|`/`>` 无内容；**父映射容器键**（如 `世界:` 下一行是更深缩进的 `日期:`）不误报；数值 `0`、布尔 `false`、引号内 `"null"` 均为合法非空；行尾注释（引号外 `#`）先剥离。
+  - `<JSONPatch>`：`JSON.parse` 后遍历 `add`/`replace` 操作，`value` 为 `null`/空串/`[]`/`{}` 即报；`remove`/`move` 无 `value` 合法不查；非法 JSON 跳过（交由其他校验）。
+  - 非 MVU、空开场白（按需未生成）、无 UpdateVariable 块均返回空数组；`first_mes` 与每条 `alternate_greetings` 分别定位（`开场白1(first_mes)` / `备用开场白N`）。
+- **接入**：① `validateCardData` 在 3.1.40 标签检测后追加空变量检测，推 `warn`（code=`MVU_OPENING_EMPTY_INITVAR`，不阻断保存，`errors` 只收 error/fatal）；② `buildExportCard` 导出 / 写入最终关口在标签复核后追加 `console.warn`。与 3.1.40 一致，**只告警不自动编造初始值**（initvar 需与第1条 zod schema / 第2条 InitVar 路径一致，自动填值易产生非法 YAML）。
+- **提示词层（让 AI 一次写对）**：主系统提示词开场白1 段新增「3.1.41 开局变量非空铁律」，手动「生成开场白」`prompts.opening` 模板与 `MVU_INITVAR_SPEC` 方案A/B 同步要求每个变量填到叶子值、禁止空值与 `待生成/xxx/TODO` 占位，并给出嵌套对象示例；明确区分两个场景——**静态 `[InitVar]` 世界书条目**里的动态集合仍可用 `{}` 占位（zod `prefault({})`，是 schema 默认模板），而**开场白开局块**代表这一局的具体状态，必须填实。
+- **口径说明**：`[]`/`{}` 在开场白块内也会以 warn 提示（贴合字面「不为空」），但 warn 不阻断；若某开局确实从空背包 / 空标志开始，可忽略该条提示。若希望把空变量升级为「必须填完才能保存」的 error 硬拦截，可后续调整级别。
+- **验证**：`node --check` 与 `tests/v329-port.test.mjs` 全绿；新增 3.1.41 用例覆盖 YAML 裸键 / 空串 / null / 空集合 / 父容器 / 0 与 false / JSONPatch add 空 value 与 remove 豁免 / 非 MVU 与空开场白跳过 / 多开场白定位；真机主世界钩子与 UI 版本号验证。
 
 ## v3.1.40：开场白按需生成 + MVU 开场白双标签 + 状态栏多楼层联动治理
 
