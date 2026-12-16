@@ -1615,7 +1615,7 @@
   //      全部内容当思考——消息[4] 实测思考 82→670 字全部进折叠，正文干净，假操作块消失。
   const CARDER_VERSION = 'v329.59';
   // ★v3.1.25：扩展自身版本号（index.js 注入 window.__cwBuildTag；兜底常量与 index.js/manifest/package 同步）
-  const CW_EXT_VERSION = '3.1.55';
+  const CW_EXT_VERSION = '3.1.56';
   function _cwExtVersion() {
     try {
       if (typeof window !== 'undefined' && window.__cwBuildTag) return String(window.__cwBuildTag);
@@ -5010,11 +5010,16 @@ html[data-theme="dark"] .chat-msg.assistant .bubble pre{background:#161618}
 /* 窄屏/触屏：底部抽屉 + 键盘避让 + 安全区 */
 @media (max-width:720px),(pointer:coarse){
   .cw-edit-mask{align-items:flex-end;padding:0}
+  .cw-edit-mask.is-expanded{align-items:flex-start}
   .cw-edit-card{width:100%;max-width:100%;max-height:94vh;border-radius:22px 22px 0 0;padding-bottom:env(safe-area-inset-bottom);animation:cwSheetUp .28s cubic-bezier(.2,.8,.3,1);margin-bottom:var(--cw-kb,0px);transition:margin-bottom .12s ease}
   @keyframes cwSheetUp{from{transform:translateY(100%)}to{transform:none}}
   .cw-edit-textarea{font-size:16px;max-height:34vh}
-  .cw-edit-card.is-expanded{border-radius:0;height:100vh;max-height:100vh}
-  .cw-edit-card.is-expanded .cw-edit-textarea{min-height:52vh;max-height:66vh}
+  /* ★3.1.56 展开全屏：键盘弹出时不能再沿用抽屉的 margin-bottom 推高（height:100vh + margin-bottom:kb 会让卡片顶部与收起钮被顶出屏幕、点不到）；
+     改用 visualViewport 可视高度 --cw-vh 铺满可见区并顶部对齐，composer 弹性收缩、操作栏固定底部，收起钮始终在可视区内可点 */
+  .cw-edit-card.is-expanded{border-radius:0;height:var(--cw-vh,100vh);max-height:var(--cw-vh,100vh);margin-bottom:0}
+  .cw-edit-card.is-expanded .cw-edit-composer{flex:1 1 auto;min-height:0;display:flex;flex-direction:column}
+  .cw-edit-card.is-expanded .cw-edit-textarea{flex:1 1 auto;min-height:120px;max-height:none;height:auto !important}
+  .cw-edit-card.is-expanded .cw-edit-bar{flex:0 0 auto}
   .cw-edit-moremenu{bottom:70px}
 }
 /* 空状态：安静、克制 */
@@ -18760,6 +18765,10 @@ function _cwShowChangelogModal() {
   const old = D.getElementById('cwChangelogModal');
   if (old && old.parentNode) old.parentNode.removeChild(old);
   const ENTRIES = [
+    { v: '3.1.56', date: '2026-12-16', items: [
+      '修复移动端点击历史消息进入编辑、展开全屏后软键盘弹出时收起钮与输入框被顶出屏幕、无法点击的问题：消息编辑弹窗的移动全屏态此前沿用底部抽屉的 margin-bottom 键盘避让，height:100vh 叠加 margin-bottom:var(--cw-kb) 后卡片整体上移溢出视口。现展开全屏态改用 visualViewport 可视高度 --cw-vh 铺满可见区并顶部对齐、取消 margin 推高，composer 弹性收缩、底部操作栏固定，收起钮始终位于正文右上方可视区内可点；键盘弹出/收起时高度实时跟随。',
+      '展开全屏时同步给编辑遮罩切换 is-expanded 类以顶部对齐，展开瞬间按当前可视区校准 --cw-vh；未展开的底部抽屉仍保留原 margin-bottom 上移避让，PC 端编辑弹窗布局不变。'
+    ]},
     { v: '3.1.55', date: '2026-12-16', items: [
       '修复移动竖屏展开后右上角缩放按钮点不动、点击输入区无法呼出键盘的回归：移动三栏 .chat-panel 的滑入 transform 会形成独立堆叠上下文，而展开遮罩此前挂在 .app 下，跨容器盖住了被困在 .chat-panel 内的展开面板（按钮与文本框的触摸/点击实际落在透明遮罩上）。现移动展开时遮罩改挂 .chat-panel，与 composer 处于同一堆叠上下文，展开面板（z-1250）稳定位于遮罩（z-1240）之上；PC 端仍挂 .app 保持全屏压暗遮罩。',
       '展开态仍仅允许右上角缩放按钮收起（遮罩/空白点击不收起，PC 保留 Esc）；3.1.54 的键盘保持（按钮 mousedown 不抢焦点、键盘已呼出时在展开手势内同步 focus、动画结束不重复 focus）保留。'
@@ -33620,14 +33629,26 @@ async function clearSnapshotsAfter(msgIndex) {
         });
         // 展开 / 收起全屏编辑
         const expBtn = doc.getElementById('cwEditExpand');
-        if (expBtn) expBtn.addEventListener('click', function() {
-          const card = mask.querySelector('.cw-edit-card');
-          if (!card) return;
-          const expanded = card.classList.toggle('is-expanded');
-          expBtn.title = expanded ? '收起全屏编辑' : '展开全屏编辑';
-          try { expBtn.innerHTML = svgIcon(expanded ? 'shrink' : 'expand', 18); } catch (_) {}
-          setTimeout(autoGrow, 60);
-        });
+        if (expBtn) {
+          // ★3.1.56 展开/收起钮按下时不抢占输入框焦点，避免移动软键盘先收起再重新弹出（与主 composer 展开钮一致）
+          expBtn.addEventListener('mousedown', function(e) { e.preventDefault(); });
+          expBtn.addEventListener('click', function() {
+            const card = mask.querySelector('.cw-edit-card');
+            if (!card) return;
+            const expanded = card.classList.toggle('is-expanded');
+            mask.classList.toggle('is-expanded', expanded);
+            expBtn.title = expanded ? '收起全屏编辑' : '展开全屏编辑';
+            try { expBtn.innerHTML = svgIcon(expanded ? 'shrink' : 'expand', 18); } catch (_) {}
+            // ★3.1.56 展开瞬间按当前可视区高度校准 --cw-vh（键盘已弹出时也立即铺满可见区，避免 100vh+margin 顶部溢出）
+            try {
+              const _vv0 = (doc.defaultView || window).visualViewport;
+              if (_vv0) mask.style.setProperty('--cw-vh', _vv0.height + 'px');
+            } catch (_) {}
+            // 焦点若被按钮/布局变化带走则在同一用户手势内补回以保持软键盘；仍在输入框时不重复 focus
+            try { if (ta && doc.activeElement !== ta) ta.focus({ preventScroll: true }); } catch (_) { try { if (ta) ta.focus(); } catch (_2) {} }
+            setTimeout(autoGrow, 60);
+          });
+        }
         // 相机：本轮保留本条已有图片，不新做上传管线（避免半成品）
         const imgBtn = doc.getElementById('cwEditImg');
         if (imgBtn) imgBtn.addEventListener('click', function() {
@@ -33680,6 +33701,8 @@ async function clearSnapshotsAfter(msgIndex) {
               const winH = (doc.defaultView || window).innerHeight || _vv.height;
               const kb = Math.max(0, winH - _vv.height - (_vv.offsetTop || 0));
               mask.style.setProperty('--cw-kb', kb + 'px');
+              // ★3.1.56 展开全屏态高度跟随可视区（键盘弹出/收起实时收缩/恢复），抽屉态不使用该变量
+              mask.style.setProperty('--cw-vh', _vv.height + 'px');
             };
             _vv.addEventListener('resize', onVV);
             _vv.addEventListener('scroll', onVV);

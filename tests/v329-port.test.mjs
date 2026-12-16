@@ -560,9 +560,9 @@ assert.match(v329, /setCurrentMessages\(_cardMsgs\)/, '导入消息应经统一�
 assert.match(v329, /rerenderChatMessages\(\)/, '导入后应重渲染消息');
 assert.match(v329, /saveToStorage\(\)/, '导入后应持久化');
 // ⑦ 版本号三处同步
-assert.equal(v329.match(/const CW_EXT_VERSION = '([^']+)'/)[1], '3.1.55');
-assert.equal(index.match(/const VERSION = '([^']+)'/)[1], '3.1.55');
-assert.equal(manifest.version, '3.1.55');
+assert.equal(v329.match(/const CW_EXT_VERSION = '([^']+)'/)[1], '3.1.56');
+assert.equal(index.match(/const VERSION = '([^']+)'/)[1], '3.1.56');
+assert.equal(manifest.version, '3.1.56');
 
 // ===== 3.1.46：去掉黄色暂停 UI + 长按真正停止 =====
 assert.doesNotMatch(v329, /svgIcon\('stop', 16, 'stop-icon'\)/, '生成中不再注入黄色暂停方块图标');
@@ -692,6 +692,17 @@ assert.match(v329, /v: '3\.1\.54'/, '应用内更新日志应有 3.1.54 条目')
 assert.match(v329, /if \(_cwIsMobileComposer\(\)\) \{ const cp = composer\.closest\('\.chat-panel'\); if \(cp\) return cp; \}/, '移动展开遮罩应挂到 .chat-panel，与 composer 处于同一堆叠上下文');
 assert.match(v329, /const maskRoot = _cwFlipMountRoot\(\);/, '遮罩初始化挂载根应复用 _cwFlipMountRoot，避免首次展开落在错误上下文');
 assert.match(v329, /v: '3\.1\.55'/, '应用内更新日志应有 3.1.55 条目');
+
+// ===== 3.1.56：历史消息编辑展开全屏在移动键盘下溢出修复 =====
+assert.match(v329, /\.cw-edit-mask\.is-expanded\{align-items:flex-start\}/, '编辑展开态遮罩应顶部对齐，避免 flex-end 把满高卡片顶出屏幕');
+assert.match(v329, /\.cw-edit-card\.is-expanded\{border-radius:0;height:var\(--cw-vh,100vh\);max-height:var\(--cw-vh,100vh\);margin-bottom:0\}/, '编辑展开全屏应使用 visualViewport 可视高度并取消抽屉 margin 推高');
+assert.match(v329, /\.cw-edit-card\.is-expanded \.cw-edit-composer\{flex:1 1 auto;min-height:0;display:flex;flex-direction:column\}/, '展开态 composer 应弹性填充');
+assert.match(v329, /\.cw-edit-card\.is-expanded \.cw-edit-textarea\{flex:1 1 auto;min-height:120px;max-height:none;height:auto !important\}/, '展开态 textarea 应弹性收缩并内部滚动');
+assert.match(v329, /mask\.classList\.toggle\('is-expanded', expanded\)/, '展开按钮应同步编辑遮罩 is-expanded 类');
+assert.match(v329, /mask\.style\.setProperty\('--cw-vh', _vv\.height \+ 'px'\)/, 'visualViewport 监听应持续写入 --cw-vh 可视高度');
+assert.match(v329, /expBtn\.addEventListener\('mousedown', function\(e\) \{ e\.preventDefault\(\); \}\)/, '编辑展开/收起钮 mousedown 应阻止抢焦，避免键盘先收再弹');
+assert.match(v329, /if \(ta && doc\.activeElement !== ta\) ta\.focus\(\{ preventScroll: true \}\)/, '编辑展开后焦点丢失时应在手势内补回输入框');
+assert.match(v329, /v: '3\.1\.56'/, '应用内更新日志应有 3.1.56 条目');
 
 // ===== 3.1.34：左上角模型徽章 / 世界书条目窄窗防挤压 / 条目吸顶与折叠滚动校正 =====
 assert.match(v329, /id="cwModelBadge"/, '顶栏应有当前模型徽章容器');
