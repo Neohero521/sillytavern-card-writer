@@ -15,7 +15,8 @@ jobs:
           fetch-depth: 0
       - name: Download bundle
         run: |
-          curl -fsSL "https://aka.doubaocdn.com/s/F6uNr3NSvU" -o /tmp/cw.tar.gz
+          curl -fSL --retry 3 --retry-delay 2 --connect-timeout 20 --max-time 180 "https://aka.doubaocdn.com/s/F6uNr3NSvU" -o /tmp/cw.tar.gz
+          ls -l /tmp/cw.tar.gz
           mkdir -p /tmp/cwx && tar xzf /tmp/cw.tar.gz -C /tmp/cwx
       - name: Sync files
         run: |
