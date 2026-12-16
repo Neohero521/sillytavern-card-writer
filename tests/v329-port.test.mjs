@@ -560,9 +560,9 @@ assert.match(v329, /setCurrentMessages\(_cardMsgs\)/, '导入消息应经统一�
 assert.match(v329, /rerenderChatMessages\(\)/, '导入后应重渲染消息');
 assert.match(v329, /saveToStorage\(\)/, '导入后应持久化');
 // ⑦ 版本号三处同步
-assert.equal(v329.match(/const CW_EXT_VERSION = '([^']+)'/)[1], '3.1.51');
-assert.equal(index.match(/const VERSION = '([^']+)'/)[1], '3.1.51');
-assert.equal(manifest.version, '3.1.51');
+assert.equal(v329.match(/const CW_EXT_VERSION = '([^']+)'/)[1], '3.1.52');
+assert.equal(index.match(/const VERSION = '([^']+)'/)[1], '3.1.52');
+assert.equal(manifest.version, '3.1.52');
 
 // ===== 3.1.46：去掉黄色暂停 UI + 长按真正停止 =====
 assert.doesNotMatch(v329, /svgIcon\('stop', 16, 'stop-icon'\)/, '生成中不再注入黄色暂停方块图标');
@@ -661,6 +661,14 @@ assert.match(v329, /prefers-reduced-motion/, '应尊重减少动态偏好');
 assert.match(v329, /#composer\.is-expanded \.chat-input\{flex:1 1 auto;height:auto !important;min-height:0;overflow-y:auto;padding:10px 46px 4px 14px\}/, '展开态文本右侧应预留收起钮空间');
 assert.match(v329, /#composer\.is-expanded \.cw-composer-expand\{top:10px;right:12px;z-index:6/, '展开态收起钮应提层固定在文本右上');
 assert.match(v329, /v: '3\.1\.51'/, '应用内更新日志应有 3.1.51 条目');
+
+// ===== 3.1.52：移动竖屏整页 slide（PC 保留 FLIP） =====
+assert.match(v329, /function _cwIsMobileComposer\(/, '应有移动竖屏判定函数');
+assert.match(v329, /max-width:480px/, '移动判定应与 CSS 媒体查询一致');
+assert.match(v329, /function _cwSlideAnimate\(/, '应有移动 slide WAAPI 动画函数');
+assert.match(v329, /translateY\(100%\)/, '移动展开/收起应使用 translateY 滑入滑出');
+assert.match(v329, /_cwIsMobileComposer\(\)\) \{/, 'open/close 应按移动判定分流');
+assert.match(v329, /v: '3\.1\.52'/, '应用内更新日志应有 3.1.52 条目');
 
 // ===== 3.1.34：左上角模型徽章 / 世界书条目窄窗防挤压 / 条目吸顶与折叠滚动校正 =====
 assert.match(v329, /id="cwModelBadge"/, '顶栏应有当前模型徽章容器');

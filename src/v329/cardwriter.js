@@ -1615,7 +1615,7 @@
   //      全部内容当思考——消息[4] 实测思考 82→670 字全部进折叠，正文干净，假操作块消失。
   const CARDER_VERSION = 'v329.59';
   // ★v3.1.25：扩展自身版本号（index.js 注入 window.__cwBuildTag；兜底常量与 index.js/manifest/package 同步）
-  const CW_EXT_VERSION = '3.1.51';
+  const CW_EXT_VERSION = '3.1.52';
   function _cwExtVersion() {
     try {
       if (typeof window !== 'undefined' && window.__cwBuildTag) return String(window.__cwBuildTag);
@@ -18760,6 +18760,10 @@ function _cwShowChangelogModal() {
   const old = D.getElementById('cwChangelogModal');
   if (old && old.parentNode) old.parentNode.removeChild(old);
   const ENTRIES = [
+    { v: '3.1.52', date: '2026-12-16', items: [
+      '移动竖屏展开 / 收起动画改为豆包式整页上滑进入、下滑退出（transform GPU 合成），不再用几何 FLIP 插值宽高 / 内边距 / 圆角，避免移动端内部布局随动画重排与掉帧；PC 端继续使用 FLIP 原地变形。',
+      '移动 slide 复用同一套打断 / 兜底 / 减少动态机制，快速反复开合可正确中断重入；收起收尾先撤展开状态再清内联，避免滑出终态取消瞬间闪回全屏。'
+    ]},
     { v: '3.1.51', date: '2026-12-16', items: [
       '彻底重做主输入区展开 / 收起动画：改用 WAAPI FLIP 原地几何变形，展开时输入卡从内嵌位置与尺寸连续扩展为 PC 居中大卡或移动近全屏页，收起时反向缩回内嵌位置，位置、尺寸、圆角、内边距同步过渡；快速反复开合可打断重入，系统开启减少动态效果时直接切换。',
       '修复展开态收起按钮被遮罩 / 文本遮挡、点击被拦截的问题：遮罩改挂到 composer 所在的 .app 堆叠上下文，使展开面板（z-1250）稳定位于遮罩（z-1240）之上；收起钮固定在文本区右上留白区并提层加底，展开态文本右侧预留 46px，不再与长文本或滚动条重叠，PC 与移动一致。'
@@ -27807,7 +27811,7 @@ function buildPrompt(cardData, cardGenerated, messages, agentDirective) {
   html.cw-composer-fullscreen .app,
   html.cw-composer-fullscreen .chat-panel{transform:none !important}
 }
-/* ★3.1.51 展开/收起动画改由 JS WAAPI FLIP 原地几何变形驱动（_cwFlipAnimate），不再使用 CSS 关键帧；is-closing 仅作状态标记 */
+/* ★3.1.52 动画由 JS WAAPI 驱动：PC 用 FLIP 几何变形（_cwFlipAnimate），移动竖屏用整页 slide（_cwSlideAnimate）；is-closing 仅作状态标记 */
 @keyframes cwComposerIconPop{from{transform:scale(.55) rotate(-40deg);opacity:0}to{transform:scale(1) rotate(0);opacity:1}}
 /* —— 加号底部 sheet —— */
 .cw-plus-sheet{position:fixed;inset:0;z-index:1100;pointer-events:none}
@@ -28042,6 +28046,29 @@ function buildPrompt(cardData, cardGenerated, messages, agentDirective) {
       function _cwFlipReducedMotion() {
         try { return !!(doc.defaultView && doc.defaultView.matchMedia && doc.defaultView.matchMedia('(prefers-reduced-motion: reduce)').matches); } catch (_) { return false; }
       }
+      // 移动竖屏（与 CSS @media(max-width:480px) 一致）：展开/收起走 GPU 合成的整页 slide，
+      // 避免 FLIP 同时插值 width/height/padding/radius 触发内部 flex 重排与移动端掉帧；PC 仍用 FLIP
+      function _cwIsMobileComposer() {
+        try { return !!(doc.defaultView && doc.defaultView.matchMedia && doc.defaultView.matchMedia('(max-width:480px)').matches); } catch (_) { return false; }
+      }
+      // 通用 WAAPI slide（transform 合成），复用 __cwFlipAnim/__cwFlipTimer 以支持打断与兜底
+      function _cwSlideAnimate(composer, keyframes, opts) {
+        opts = opts || {};
+        const dur = opts.duration || 300;
+        const ease = opts.easing || 'cubic-bezier(.32,.72,0,1)';
+        let anim;
+        try { anim = composer.animate(keyframes, { duration: dur, easing: ease, fill: 'both' }); } catch (_) { if (opts.onDone) opts.onDone(); return; }
+        composer.__cwFlipAnim = anim;
+        const finish = function () {
+          if (composer.__cwFlipAnim === anim) composer.__cwFlipAnim = null;
+          if (composer.__cwFlipTimer) { clearTimeout(composer.__cwFlipTimer); composer.__cwFlipTimer = null; }
+          try { anim.cancel(); } catch (_) {}
+          if (opts.onDone) opts.onDone();
+        };
+        anim.onfinish = finish;
+        anim.oncancel = function () { if (composer.__cwFlipAnim === anim) composer.__cwFlipAnim = null; };
+        composer.__cwFlipTimer = setTimeout(finish, dur + 180);
+      }
       // 遮罩与 composer 必须处于同一堆叠上下文：mask 挂到 composer 最近的 .app（isolation:isolate），
       // 否则 mask 在 body(z-1240) 会盖住被困在 .app 上下文内的 composer(z-1250)，导致收起钮/文本区被遮罩拦截
       function _cwFlipMountRoot() {
@@ -28117,6 +28144,23 @@ function buildPrompt(cardData, cardGenerated, messages, agentDirective) {
           return;
         }
         if (composer.classList.contains('is-expanded')) return;
+        // 移动竖屏：整页自底部上滑进入（transform 合成），不做几何 FLIP 膨胀
+        if (_cwIsMobileComposer()) {
+          composer.classList.add('is-expanded');
+          try { doc.documentElement.classList.add('cw-composer-fullscreen'); } catch (_) {}
+          const rootM = _cwFlipMountRoot();
+          const maskM = doc.getElementById('cwComposerExpandMask');
+          if (maskM) { if (maskM.parentElement !== rootM) rootM.appendChild(maskM); maskM.classList.add('is-open'); }
+          _cwSetComposerExpandIcon(true);
+          const focusM = function () { requestAnimationFrame(function () { try { _cwAutoGrowComposer(ta); if (ta) { ta.scrollTop = 0; ta.focus(); } } catch (_) {} }); };
+          if (_cwFlipReducedMotion() || !composer.animate) { focusM(); return; }
+          composer.style.transform = 'translateY(100%)';
+          void composer.offsetWidth;
+          _cwSlideAnimate(composer,
+            [{ transform: 'translateY(100%)' }, { transform: 'translateY(0)' }],
+            { duration: 320, easing: 'cubic-bezier(.32,.72,0,1)', onDone: function () { _cwFlipClearInline(composer); focusM(); } });
+          return;
+        }
         const r0 = _cwFlipRect(composer);
         const cs0 = doc.defaultView.getComputedStyle(composer);
         const pad0 = { t: cs0.paddingTop, r: cs0.paddingRight, b: cs0.paddingBottom, l: cs0.paddingLeft };
@@ -28144,6 +28188,18 @@ function buildPrompt(cardData, cardGenerated, messages, agentDirective) {
         if (!composer || !composer.classList.contains('is-expanded') || composer.classList.contains('is-closing')) return;
         const ta = doc.getElementById('chatInput');
         if (composer.__cwFlipAnim) _cwFlipCancel(composer);
+        // 移动竖屏：整页向下滑出退出（transform 合成），无需测量内嵌目标几何
+        if (_cwIsMobileComposer()) {
+          composer.classList.add('is-closing');
+          const maskM = doc.getElementById('cwComposerExpandMask');
+          if (maskM) maskM.classList.remove('is-open');
+          _cwSetComposerExpandIcon(false);
+          if (_cwFlipReducedMotion() || !composer.animate) { _cwFinishComposerClose(); return; }
+          _cwSlideAnimate(composer,
+            [{ transform: 'translateY(0)' }, { transform: 'translateY(100%)' }],
+            { duration: 280, easing: 'cubic-bezier(.55,.06,.68,.19)', onDone: function () { _cwFinishComposerClose(); } });
+          return;
+        }
         const r1 = _cwFlipRect(composer);
         const cs1 = doc.defaultView.getComputedStyle(composer);
         const pad1 = { t: cs1.paddingTop, r: cs1.paddingRight, b: cs1.paddingBottom, l: cs1.paddingLeft };
@@ -28174,12 +28230,13 @@ function buildPrompt(cardData, cardGenerated, messages, agentDirective) {
         if (!composer) return;
         if (composer.__cwFlipTimer) { clearTimeout(composer.__cwFlipTimer); composer.__cwFlipTimer = null; }
         if (composer.__cwFlipAnim) { try { composer.__cwFlipAnim.cancel(); } catch (_) {} composer.__cwFlipAnim = null; }
-        _cwFlipClearInline(composer);
+        // 先撤展开状态（回内嵌文档流），再清内联 transform/几何，避免 slide 终态 cancel 瞬间闪全屏
         composer.classList.remove('is-closing');
         composer.classList.remove('is-expanded');
         try { doc.documentElement.classList.remove('cw-composer-fullscreen'); } catch (_) {}
         const mask = doc.getElementById('cwComposerExpandMask');
         if (mask) mask.classList.remove('is-open');
+        _cwFlipClearInline(composer);
         const ta = doc.getElementById('chatInput');
         requestAnimationFrame(function () { try { _cwAutoGrowComposer(ta); } catch (_) {} });
       }
