@@ -560,9 +560,9 @@ assert.match(v329, /setCurrentMessages\(_cardMsgs\)/, '导入消息应经统一�
 assert.match(v329, /rerenderChatMessages\(\)/, '导入后应重渲染消息');
 assert.match(v329, /saveToStorage\(\)/, '导入后应持久化');
 // ⑦ 版本号三处同步
-assert.equal(v329.match(/const CW_EXT_VERSION = '([^']+)'/)[1], '3.1.60');
-assert.equal(index.match(/const VERSION = '([^']+)'/)[1], '3.1.60');
-assert.equal(manifest.version, '3.1.60');
+assert.equal(v329.match(/const CW_EXT_VERSION = '([^']+)'/)[1], '3.1.61');
+assert.equal(index.match(/const VERSION = '([^']+)'/)[1], '3.1.61');
+assert.equal(manifest.version, '3.1.61');
 
 // ===== 3.1.46：去掉黄色暂停 UI + 长按真正停止 =====
 assert.doesNotMatch(v329, /svgIcon\('stop', 16, 'stop-icon'\)/, '生成中不再注入黄色暂停方块图标');
@@ -786,6 +786,16 @@ assert.match(v329, /@media \(min-width:481px\)\{\.cw-plus-sheet\{z-index:1250\}\
 assert.match(v329, /@media \(min-width:640px\)\{\.cw-sheet-panel\{[^}]*width:min\(1060px/, 'PC / 横屏面板应为宽幅浮卡');
 // ⑥ changelog 3.1.60
 assert.match(v329, /v: '3\.1\.60'/, '应用内更新日志应有 3.1.60 条目');
+
+// ===== 3.1.61：移动竖屏多行 composer 右侧多余 padding 修复 =====
+// ① 移动 row 布局 can-expand 文本框右内边距收为 4px（与左内边距对称）
+assert.match(v329, /#composer\.can-expand \.chat-input\{padding-right:4px\}/, '移动竖屏 can-expand 文本框右内边距应为 4px');
+// ② 移动块不应再保留 38px 右内边距（PC 基础规则 .composer.can-expand 无 #composer 前缀，不受影响）
+assert.doesNotMatch(v329, /#composer\.can-expand \.chat-input\{padding-right:38px\}/, '移动块不应再保留 38px 右内边距');
+// ③ PC / 横屏 column 布局基础规则仍保留 38px 避让右上展开钮
+assert.match(v329, /\.composer\.can-expand \.chat-input\{padding-right:38px\}/, 'PC / 横屏纵向布局应保留 38px 右内边距');
+// ④ changelog 3.1.61
+assert.match(v329, /v: '3\.1\.61'/, '应用内更新日志应有 3.1.61 条目');
 
 // ===== 3.1.34：左上角模型徽章 / 世界书条目窄窗防挤压 / 条目吸顶与折叠滚动校正 =====
 assert.match(v329, /id="cwModelBadge"/, '顶栏应有当前模型徽章容器');

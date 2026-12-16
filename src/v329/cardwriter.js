@@ -1615,7 +1615,7 @@
   //      全部内容当思考——消息[4] 实测思考 82→670 字全部进折叠，正文干净，假操作块消失。
   const CARDER_VERSION = 'v329.59';
   // ★v3.1.25：扩展自身版本号（index.js 注入 window.__cwBuildTag；兜底常量与 index.js/manifest/package 同步）
-  const CW_EXT_VERSION = '3.1.60';
+  const CW_EXT_VERSION = '3.1.61';
   function _cwExtVersion() {
     try {
       if (typeof window !== 'undefined' && window.__cwBuildTag) return String(window.__cwBuildTag);
@@ -18816,6 +18816,9 @@ function _cwShowChangelogModal() {
   const old = D.getElementById('cwChangelogModal');
   if (old && old.parentNode) old.parentNode.removeChild(old);
   const ENTRIES = [
+    { v: '3.1.61', date: '2026-12-16', items: [
+      '修复移动竖屏软键盘弹出、输入多行文本时主输入框右侧空出一条竖白的问题：3.1.57 移动 row 布局下展开钮已绝对定位到右侧按钮列上方、与文本框水平不重叠，但仍沿用 PC 纵向布局为展开钮预留的 textarea 右内边距 38px，导致多行文本每行右侧空出一截；现移动竖屏文本框右内边距与左侧对称收为 4px、文本占满输入区，PC / 手机横屏（>480px 纵向布局）仍保留 38px 避让右上展开钮，移动单行与展开全屏态不受影响。'
+    ]},
     { v: '3.1.60', date: '2026-12-16', items: [
       '「更多操作」面板全端统一为 4 列等大平铺网格：PC、手机横屏、平板与移动竖屏一致，拍平分组容器 / 内层网格 / Agent 动作条 / 附件菜单（display:contents），隐藏拖拽条、「更多操作」头部与 0% / 已保存状态行，去掉宽屏 auto-fill 不定列数与按栏目分栏；PC / 横屏面板改为宽幅大圆角浮卡（max-width 1060、按钮 84px 高），并把 sheet 层级提到 composer 之上（>480px z-index 1250）修复底部按钮被输入栏遮挡；移动竖屏保留 3.1.58 的等宽对齐、composer 同步抬升与开合动画。'
     ]},
@@ -28016,7 +28019,9 @@ function buildPrompt(cardData, cardGenerated, messages, agentDirective) {
   /* 非全屏展开态保留 transform 过渡：⊕ 面板开合时 composer 上移/回落都平滑（is-expanded 由 WAAPI 驱动，排除避免冲突） */
   #composer:not(.is-expanded){transition:transform .32s cubic-bezier(.32,.72,0,1),border-color .15s ease,box-shadow .15s ease}
   #composer .chat-input{flex:1 1 auto;min-width:0;min-height:34px;padding-top:7px;padding-bottom:7px;padding-left:4px;padding-right:4px;line-height:1.45}
-  #composer.can-expand .chat-input{padding-right:38px}
+  /* ★3.1.61 移动 row 布局：展开钮绝对定位于右侧按钮列上方（x 与 textarea 不重叠），
+     不再给 textarea 预留 38px 右内边距；否则多行文本每行右侧空出一条竖白（真机红圈）。 */
+  #composer.can-expand .chat-input{padding-right:4px}
   #composer .composer-bar{flex:0 0 auto;margin:0;display:flex;align-items:flex-end}
   #composer .composer-right{gap:6px}
   /* 展开全屏编辑恢复纵向列布局，避免与移动单行横向布局冲突 */
