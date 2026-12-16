@@ -1615,7 +1615,7 @@
   //      全部内容当思考——消息[4] 实测思考 82→670 字全部进折叠，正文干净，假操作块消失。
   const CARDER_VERSION = 'v329.59';
   // ★v3.1.25：扩展自身版本号（index.js 注入 window.__cwBuildTag；兜底常量与 index.js/manifest/package 同步）
-  const CW_EXT_VERSION = '3.1.59';
+  const CW_EXT_VERSION = '3.1.60';
   function _cwExtVersion() {
     try {
       if (typeof window !== 'undefined' && window.__cwBuildTag) return String(window.__cwBuildTag);
@@ -18816,6 +18816,9 @@ function _cwShowChangelogModal() {
   const old = D.getElementById('cwChangelogModal');
   if (old && old.parentNode) old.parentNode.removeChild(old);
   const ENTRIES = [
+    { v: '3.1.60', date: '2026-12-16', items: [
+      '「更多操作」面板全端统一为 4 列等大平铺网格：PC、手机横屏、平板与移动竖屏一致，拍平分组容器 / 内层网格 / Agent 动作条 / 附件菜单（display:contents），隐藏拖拽条、「更多操作」头部与 0% / 已保存状态行，去掉宽屏 auto-fill 不定列数与按栏目分栏；PC / 横屏面板改为宽幅大圆角浮卡（max-width 1060、按钮 84px 高），并把 sheet 层级提到 composer 之上（>480px z-index 1250）修复底部按钮被输入栏遮挡；移动竖屏保留 3.1.58 的等宽对齐、composer 同步抬升与开合动画。'
+    ]},
     { v: '3.1.59', date: '2026-12-16', items: [
       '移动竖屏顶部模型徽章详情弹层修复窄屏左缘溢出：旧移动规则把弹层设为 right:0 + 固定 282px，而徽章位于顶部栏左侧，弹层右缘对齐徽章右缘后左缘被推出屏幕，模型名 / 同步按钮 / 接口地址开头被裁切；改为移动视口内悬浮卡（CSS 左对齐 + 宽度 clamp 兜底，JS 打开时按徽章 rect 做 fixed 定位并 clamp 进视口、下方空间不足时上翻），窄屏内部可滚动、操作按钮可换行，PC 端绝对定位与布局保持不变。'
     ]},
@@ -27897,6 +27900,9 @@ function buildPrompt(cardData, cardGenerated, messages, agentDirective) {
 @keyframes cwComposerIconPop{from{transform:scale(.55) rotate(-40deg);opacity:0}to{transform:scale(1) rotate(0);opacity:1}}
 /* —— 加号底部 sheet —— */
 .cw-plus-sheet{position:fixed;inset:0;z-index:1100;pointer-events:none}
+/* ★3.1.60 PC / 手机横屏 / 平板（>480）：sheet 作为模态浮层需高于 composer(z-1200)，避免面板底部按钮被输入栏遮挡；
+   移动竖屏(≤480)仍用 z-1100 + JS 挂入 .chat-panel 并让 composer(z-1202) 抬升，保持 3.1.58 联动，不受此规则影响。 */
+@media (min-width:481px){.cw-plus-sheet{z-index:1250}}
 .cw-plus-sheet.is-open{pointer-events:auto}
 .cw-sheet-mask{position:absolute;inset:0;background:rgba(15,23,42,.42);opacity:0;transition:opacity .26s ease;backdrop-filter:blur(2px)}
 .cw-plus-sheet.is-open .cw-sheet-mask{opacity:1}
@@ -27904,7 +27910,7 @@ function buildPrompt(cardData, cardGenerated, messages, agentDirective) {
   background:var(--surface);border-radius:24px 24px 0 0;box-shadow:0 -12px 44px rgba(15,23,42,.22);
   transform:translateY(102%);transition:transform .30s cubic-bezier(.32,.72,0,1);overflow:hidden}
 .cw-plus-sheet.is-open .cw-sheet-panel{transform:translateY(0)}
-@media (min-width:640px){.cw-sheet-panel{bottom:24px;border-radius:24px;max-height:80vh;box-shadow:0 20px 60px rgba(15,23,42,.28)}}
+@media (min-width:640px){.cw-sheet-panel{bottom:24px;width:min(1060px,calc(100vw - 48px));max-width:min(1060px,calc(100vw - 48px));border-radius:28px;max-height:84vh;box-shadow:0 20px 60px rgba(15,23,42,.28)}}
 .cw-sheet-grab{flex:0 0 auto;width:40px;height:4px;border-radius:99px;background:var(--line);margin:8px auto 2px}
 .cw-sheet-head{flex:0 0 auto;display:flex;align-items:center;justify-content:space-between;padding:8px 18px 10px}
 .cw-sheet-title{font-size:15px;font-weight:700;color:var(--ink)}
@@ -27912,16 +27918,17 @@ function buildPrompt(cardData, cardGenerated, messages, agentDirective) {
   display:inline-flex;align-items:center;justify-content:center;cursor:pointer;transition:background .15s,color .15s,transform .15s}
 .cw-sheet-x:hover{background:var(--line);color:var(--ink)}
 .cw-sheet-x:active{transform:scale(.92)}
-.cw-sheet-body{overflow-y:auto;-webkit-overflow-scrolling:touch;padding:2px 16px calc(96px + env(safe-area-inset-bottom))}
+.cw-sheet-body{overflow-y:auto;-webkit-overflow-scrolling:touch;flex:1 1 auto;min-height:0;padding:14px 16px 18px;display:grid;grid-template-columns:repeat(4,1fr);gap:12px;align-content:start}
 #composer{position:relative;z-index:1200}
 .topbar--main .topbar-right > #closeBtn{display:inline-flex !important}
 .cw-sheet-status{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:2px 2px 10px}
 .cw-sheet-status .phase,.cw-sheet-status .save-state{display:inline-flex;align-items:center;font-size:12px;color:var(--muted);
   background:var(--surface-soft);border:1px solid var(--hairline);border-radius:999px;padding:4px 11px}
-.cw-sheet-group{margin-bottom:14px}
-.cw-sheet-group-title{font-size:12px;font-weight:600;color:var(--muted);letter-spacing:.04em;padding:0 4px 8px}
-.cw-sheet-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
-@media (min-width:560px){.cw-sheet-grid{grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:12px}}
+/* ★3.1.60 全端统一平铺：分组容器与内层 grid 拍平（display:contents），叶子按钮直接进入 .cw-sheet-body 的 4 列网格；
+   分组标题隐藏。PC / 手机横屏 / 平板不再用 auto-fill 不定列数，避免按钮分散、按栏目分栏。≤480 竖屏紧凑尺寸由后续媒体查询覆盖。 */
+.cw-sheet-group{display:contents}
+.cw-sheet-group-title{display:none}
+.cw-sheet-grid{display:contents}
 /* 网格内叶子控件统一为格子（attachMenu / ctxActions 是容器，单独规则） */
 #cwPlusSheet .cw-sheet-grid > button,
 #cwPlusSheet .cw-sheet-grid > .pill-btn,
@@ -27975,6 +27982,20 @@ function buildPrompt(cardData, cardGenerated, messages, agentDirective) {
 #cwPlusSheet #cwSheetGridTop .icon-btn .topbar-save-label{display:inline}
 #cwPlusSheet #cwSheetGridTop .icon-btn:hover{background:var(--accent-soft);color:var(--accent-deep);border-color:var(--accent-border)}
 #cmPanel{z-index:1300 !important}
+/* ★3.1.60 全端拍平补充：attach-menu / ctx-actions 基础规则带 !important 且位于本段之前，这里同特异性后定义胜出；
+   头部（拖拽条 / 标题 / ×）与状态行在 PC / 横屏 / 平板一并隐藏，关闭统一走遮罩点击 / Esc / 输入栏 ⊕（展开后旋转为 ×）。 */
+#cwPlusSheet .ctx-actions{display:contents !important}
+#cwPlusSheet .attach-menu{display:contents !important}
+#cwPlusSheet .qa-group-label,#cwPlusSheet .qa-cmd-sep{display:none !important}
+.cw-plus-sheet .cw-sheet-grab,.cw-plus-sheet .cw-sheet-head,.cw-plus-sheet .cw-sheet-status{display:none !important}
+/* 宽屏（PC / 手机横屏 / 平板）按钮更饱满，贴近参考图的大圆角格子；≤480 竖屏由后续媒体查询覆盖为紧凑尺寸 */
+@media (min-width:640px){
+  #cwPlusSheet .cw-sheet-grid > button,#cwPlusSheet .cw-sheet-grid > .pill-btn,#cwPlusSheet .cw-sheet-grid > .context-meter,
+  #cwPlusSheet .ctx-actions .quick-btn,#cwPlusSheet .ctx-actions .qa-mini,#cwPlusSheet #cwSheetGridTop .icon-btn,#cwPlusSheet .attach-item{
+    min-height:84px;padding:14px 8px;border-radius:22px;font-size:13px;gap:8px}
+  #cwPlusSheet .cw-sheet-grid > button svg,#cwPlusSheet .cw-sheet-grid > .pill-btn svg,#cwPlusSheet .ctx-actions .quick-btn svg,
+  #cwPlusSheet .ctx-actions .qa-mini svg,#cwPlusSheet #cwSheetGridTop .icon-btn svg,#cwPlusSheet .attach-item svg{width:26px;height:26px}
+}
 /* 移动端微调（全端统一形态，仅尺寸/安全区适配） */
 @media (max-width:480px){
   .cw-sheet-grid{grid-template-columns:repeat(4,1fr);gap:8px}

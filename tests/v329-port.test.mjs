@@ -560,9 +560,9 @@ assert.match(v329, /setCurrentMessages\(_cardMsgs\)/, '导入消息应经统一�
 assert.match(v329, /rerenderChatMessages\(\)/, '导入后应重渲染消息');
 assert.match(v329, /saveToStorage\(\)/, '导入后应持久化');
 // ⑦ 版本号三处同步
-assert.equal(v329.match(/const CW_EXT_VERSION = '([^']+)'/)[1], '3.1.59');
-assert.equal(index.match(/const VERSION = '([^']+)'/)[1], '3.1.59');
-assert.equal(manifest.version, '3.1.59');
+assert.equal(v329.match(/const CW_EXT_VERSION = '([^']+)'/)[1], '3.1.60');
+assert.equal(index.match(/const VERSION = '([^']+)'/)[1], '3.1.60');
+assert.equal(manifest.version, '3.1.60');
 
 // ===== 3.1.46：去掉黄色暂停 UI + 长按真正停止 =====
 assert.doesNotMatch(v329, /svgIcon\('stop', 16, 'stop-icon'\)/, '生成中不再注入黄色暂停方块图标');
@@ -771,6 +771,21 @@ assert.match(v329, /if \(top \+ ph > vh - 12\) top = Math\.max\(12, vh - ph - 12
 assert.match(v329, /win\.addEventListener\('resize', positionPop, true\)/, '模型弹层应在 resize / scroll 时重定位');
 // ④ changelog 3.1.59
 assert.match(v329, /v: '3\.1\.59'/, '应用内更新日志应有 3.1.59 条目');
+
+// ===== 3.1.60：更多操作面板全端统一平铺（PC / 横屏 / 平板 4 列等大网格） =====
+// ① 基础 body 全端即 4 列网格（区别于 ≤480 移动块），并带 flex 收缩与紧凑内边距
+assert.match(v329, /\.cw-sheet-body\{overflow-y:auto;[^}]*display:grid;grid-template-columns:repeat\(4,1fr\)/, '更多操作 body 应全端为 4 列网格');
+// ② 基础分组 / 内层 grid 拍平（无 #cwPlusSheet 前缀的全端规则）
+assert.match(v329, /\.cw-sheet-group\{display:contents\}/, '全端分组容器应拍平');
+assert.match(v329, /\.cw-sheet-grid\{display:contents\}/, '全端内层 grid 应拍平');
+// ③ 宽屏不再使用 auto-fill 不定列数
+assert.doesNotMatch(v329, /auto-fill,minmax\(96px/, '宽屏不应再用 auto-fill 不定列数');
+// ④ >480（PC / 横屏 / 平板）sheet 层级高于 composer，修复底部按钮被输入栏遮挡
+assert.match(v329, /@media \(min-width:481px\)\{\.cw-plus-sheet\{z-index:1250\}\}/, 'PC / 横屏 sheet 应提升到 composer 之上');
+// ⑤ PC / 横屏宽幅大圆角浮卡
+assert.match(v329, /@media \(min-width:640px\)\{\.cw-sheet-panel\{[^}]*width:min\(1060px/, 'PC / 横屏面板应为宽幅浮卡');
+// ⑥ changelog 3.1.60
+assert.match(v329, /v: '3\.1\.60'/, '应用内更新日志应有 3.1.60 条目');
 
 // ===== 3.1.34：左上角模型徽章 / 世界书条目窄窗防挤压 / 条目吸顶与折叠滚动校正 =====
 assert.match(v329, /id="cwModelBadge"/, '顶栏应有当前模型徽章容器');
