@@ -1615,7 +1615,7 @@
   //      全部内容当思考——消息[4] 实测思考 82→670 字全部进折叠，正文干净，假操作块消失。
   const CARDER_VERSION = 'v329.59';
   // ★v3.1.25：扩展自身版本号（index.js 注入 window.__cwBuildTag；兜底常量与 index.js/manifest/package 同步）
-  const CW_EXT_VERSION = '3.1.58';
+  const CW_EXT_VERSION = '3.1.59';
   function _cwExtVersion() {
     try {
       if (typeof window !== 'undefined' && window.__cwBuildTag) return String(window.__cwBuildTag);
@@ -3458,7 +3458,16 @@ svg.ic{display:inline-block;vertical-align:-.18em;flex-shrink:0;transition:color
 .cw-mb-switch .cw-mb-knob{position:absolute;left:2px;top:2px;width:14px;height:14px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.35);transition:transform .28s cubic-bezier(.34,1.56,.64,1)}
 .cw-mb-switch.on .cw-mb-knob{transform:translateX(14px)}
 .cw-model-badge .cw-mb-dot.is-paused{background:var(--muted,#979da6);box-shadow:none}
-@media (max-width:900px){.cw-model-badge{max-width:158px;height:28px;gap:5px;padding-left:8px}.cw-model-badge .cw-mb-name{max-width:74px}.cw-model-badge .cw-mb-src{display:none}.cw-mb-pop{left:auto;right:0;width:282px}}
+@media (max-width:900px){.cw-model-badge{max-width:158px;height:28px;gap:5px;padding-left:8px}.cw-model-badge .cw-mb-name{max-width:74px}.cw-model-badge .cw-mb-src{display:none}.cw-mb-pop{left:0;right:auto;width:min(282px,calc(100vw - 24px));max-width:calc(100vw - 24px)}}
+/* ★3.1.59 移动竖屏：模型详情弹层改为视口内悬浮卡，避免相对左侧徽章 right:0 + 固定宽把弹层左缘推出屏幕；
+   JS 打开时会按徽章 rect 写精确 fixed top/left，这里仅作首帧 / JS 未执行时的 CSS 兜底 */
+@media (max-width:480px){
+  .cw-mb-pop{position:fixed;top:64px;left:12px;right:12px;width:auto;max-width:none;max-height:calc(100vh - 84px);max-height:calc(100dvh - 84px);overflow-y:auto;border-radius:14px;box-shadow:0 16px 44px rgba(27,27,28,.28)}
+  .cw-mb-pop::before{display:none}
+  .cw-mb-pop-actions{flex-wrap:wrap}
+  .cw-mb-pop-btn{min-width:0}
+  .cw-mb-pop-note{word-break:break-word}
+}
 .icon-btn.danger:hover:not(:disabled){background:linear-gradient(135deg,var(--surface),var(--terra-soft));color:var(--terra-text);border-color:var(--terra-border);box-shadow:0 3px 10px rgba(220,38,38,.1)}
 /* 通用按钮焦点环（无障碍）*/
 .quick-btn:focus-visible,.qa-mini:focus-visible,.ctx-mod:focus-visible,.icon-btn:focus-visible,.tab-btn:focus-visible,.pv-mini-btn:focus-visible,.btn-send:focus-visible,.btn:focus-visible{outline:none;box-shadow:0 0 0 3px var(--accent-soft-strong),0 0 0 1px var(--accent)}
@@ -9581,10 +9590,52 @@ html[data-theme="dark"] .chat-msg.assistant .bubble pre{background:#161618}
       const badge = D.getElementById('cwModelBadge');
       if (!badge || badge.__cwMbBound) return;
       badge.__cwMbBound = true;
+      const pop = badge.querySelector('.cw-mb-pop') || D.getElementById('cwMbPop');
+      // ★3.1.59 移动竖屏：弹层 fixed 定位并 clamp 进视口（徽章在顶部栏左侧，旧 right:0 + 固定宽会把弹层推出左屏）；PC 保持 absolute 相对徽章
+      const positionPop = function () {
+        if (!pop || !badge.classList.contains('is-open')) return;
+        const win = D.defaultView || window;
+        const vw = (win && win.innerWidth) || (D.documentElement && D.documentElement.clientWidth) || 360;
+        const vh = (win && win.innerHeight) || (D.documentElement && D.documentElement.clientHeight) || 640;
+        // 移动窄屏（≤480，与 CSS 断点一致）走 fixed clamp；PC/宽屏保持基础 absolute 相对徽章。
+        // 注意：本函数在外层作用域，不能引用内层作用域的 _cwIsMobileComposer，故直接用本文档视口宽度判断。
+        const mobile = vw <= 480;
+        if (!mobile) {
+          pop.style.position = ''; pop.style.top = ''; pop.style.left = ''; pop.style.right = ''; pop.style.width = ''; pop.style.maxWidth = '';
+          return;
+        }
+        const br = badge.getBoundingClientRect();
+        const pw = Math.min(340, vw - 24);
+        pop.style.position = 'fixed';
+        pop.style.width = pw + 'px';
+        pop.style.maxWidth = (vw - 24) + 'px';
+        const ph = pop.offsetHeight || 220;
+        const left = Math.max(12, Math.min(br.left, vw - pw - 12));
+        let top = br.bottom + 8;
+        if (top + ph > vh - 12) top = Math.max(12, vh - ph - 12);
+        pop.style.left = left + 'px';
+        pop.style.top = top + 'px';
+        pop.style.right = 'auto';
+      };
       const setOpen = function (open) {
         badge.classList.toggle('is-open', !!open);
         badge.setAttribute('aria-expanded', open ? 'true' : 'false');
+        if (open) {
+          // display:block 后再测高/定位；rAF 兜底字体/动画首帧布局
+          try { positionPop(); } catch (_) {}
+          try { if (D.defaultView && D.defaultView.requestAnimationFrame) D.defaultView.requestAnimationFrame(positionPop); } catch (_) {}
+        } else {
+          try { if (pop) { pop.style.top = ''; pop.style.left = ''; pop.style.right = ''; pop.style.width = ''; pop.style.position = ''; pop.style.maxWidth = ''; } } catch (_) {}
+        }
       };
+      if (!badge.__cwMbPosBound) {
+        badge.__cwMbPosBound = true;
+        try {
+          const win = D.defaultView || window;
+          win.addEventListener('resize', positionPop, true);
+          win.addEventListener('scroll', positionPop, true);
+        } catch (_) {}
+      }
       badge.addEventListener('click', function (e) {
         if (e.target.closest('#cwMbRefresh') || e.target.closest('.cw-mb-pop')) return;
         setOpen(!badge.classList.contains('is-open'));
@@ -18765,6 +18816,9 @@ function _cwShowChangelogModal() {
   const old = D.getElementById('cwChangelogModal');
   if (old && old.parentNode) old.parentNode.removeChild(old);
   const ENTRIES = [
+    { v: '3.1.59', date: '2026-12-16', items: [
+      '移动竖屏顶部模型徽章详情弹层修复窄屏左缘溢出：旧移动规则把弹层设为 right:0 + 固定 282px，而徽章位于顶部栏左侧，弹层右缘对齐徽章右缘后左缘被推出屏幕，模型名 / 同步按钮 / 接口地址开头被裁切；改为移动视口内悬浮卡（CSS 左对齐 + 宽度 clamp 兜底，JS 打开时按徽章 rect 做 fixed 定位并 clamp 进视口、下方空间不足时上翻），窄屏内部可滚动、操作按钮可换行，PC 端绝对定位与布局保持不变。'
+    ]},
     { v: '3.1.58', date: '2026-12-16', items: [
       '移动竖屏加号「更多操作」面板复刻豆包样式与动效：去掉面板顶部的拖拽条、「更多操作」标题、头部关闭钮与 0%/已保存状态行，关闭统一收敛到输入栏右端 ⊕ 展开后旋转成的 ×（另保留遮罩点击与 Esc）。',
       '面板改为与输入栏左右严格等宽对齐的悬浮圆角卡片（JS 按输入栏实测左右边距校准），不再贴屏幕两边；面板高度随按钮内容自适应、超高内部滚动，输入栏按「面板高度 + 间距」同步平滑上移到面板上方，收起时输入栏与面板同步平滑回落。',

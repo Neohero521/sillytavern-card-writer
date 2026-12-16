@@ -560,9 +560,9 @@ assert.match(v329, /setCurrentMessages\(_cardMsgs\)/, '导入消息应经统一�
 assert.match(v329, /rerenderChatMessages\(\)/, '导入后应重渲染消息');
 assert.match(v329, /saveToStorage\(\)/, '导入后应持久化');
 // ⑦ 版本号三处同步
-assert.equal(v329.match(/const CW_EXT_VERSION = '([^']+)'/)[1], '3.1.58');
-assert.equal(index.match(/const VERSION = '([^']+)'/)[1], '3.1.58');
-assert.equal(manifest.version, '3.1.58');
+assert.equal(v329.match(/const CW_EXT_VERSION = '([^']+)'/)[1], '3.1.59');
+assert.equal(index.match(/const VERSION = '([^']+)'/)[1], '3.1.59');
+assert.equal(manifest.version, '3.1.59');
 
 // ===== 3.1.46：去掉黄色暂停 UI + 长按真正停止 =====
 assert.doesNotMatch(v329, /svgIcon\('stop', 16, 'stop-icon'\)/, '生成中不再注入黄色暂停方块图标');
@@ -757,6 +757,20 @@ assert.match(v329, /if \(mobileClose \|\| needMove\) \{/, '移动关闭或跨父
 assert.match(v329, /panel\.style\.height = ''; panel\.style\.left = ''; panel\.style\.right = '';/, '收起动画结束应释放移动态内联高度与左右定位');
 // ⑩ changelog 3.1.58
 assert.match(v329, /v: '3\.1\.58'/, '应用内更新日志应有 3.1.58 条目');
+
+// ===== 3.1.59：移动竖屏模型徽章详情弹层窄屏溢出修复（视口内 fixed clamp 定位） =====
+// ① 900px 块不再用 right:0 + 固定宽把弹层推出左屏，改为左对齐 + 视口宽度 clamp
+assert.match(v329, /\.cw-mb-pop\{left:0;right:auto;width:min\(282px,calc\(100vw - 24px\)\)/, '窄屏模型弹层应左对齐并按视口宽度 clamp');
+// ② ≤480px 移动竖屏 CSS 兜底：fixed 视口内悬浮卡、隐藏错位箭头、内部可滚动、按钮可换行
+assert.match(v329, /@media \(max-width:480px\)\{\s*\.cw-mb-pop\{position:fixed;top:64px;left:12px;right:12px/, '移动竖屏模型弹层应有 fixed 视口内兜底定位');
+assert.match(v329, /\.cw-mb-pop::before\{display:none\}/, '移动弹层应隐藏相对徽章的小箭头避免错位');
+// ③ JS 打开时按徽章 rect 做 fixed clamp 定位，左右不越界、下方不足上翻
+assert.match(v329, /pop\.style\.position = 'fixed'/, '移动打开模型弹层应使用 fixed 定位');
+assert.match(v329, /const left = Math\.max\(12, Math\.min\(br\.left, vw - pw - 12\)\)/, '模型弹层移动定位应 clamp 进视口左右边界');
+assert.match(v329, /if \(top \+ ph > vh - 12\) top = Math\.max\(12, vh - ph - 12\)/, '弹层下方空间不足时应上翻避免超出视口底部');
+assert.match(v329, /win\.addEventListener\('resize', positionPop, true\)/, '模型弹层应在 resize / scroll 时重定位');
+// ④ changelog 3.1.59
+assert.match(v329, /v: '3\.1\.59'/, '应用内更新日志应有 3.1.59 条目');
 
 // ===== 3.1.34：左上角模型徽章 / 世界书条目窄窗防挤压 / 条目吸顶与折叠滚动校正 =====
 assert.match(v329, /id="cwModelBadge"/, '顶栏应有当前模型徽章容器');
