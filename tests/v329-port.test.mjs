@@ -560,9 +560,9 @@ assert.match(v329, /setCurrentMessages\(_cardMsgs\)/, '导入消息应经统一�
 assert.match(v329, /rerenderChatMessages\(\)/, '导入后应重渲染消息');
 assert.match(v329, /saveToStorage\(\)/, '导入后应持久化');
 // ⑦ 版本号三处同步
-assert.equal(v329.match(/const CW_EXT_VERSION = '([^']+)'/)[1], '3.1.53');
-assert.equal(index.match(/const VERSION = '([^']+)'/)[1], '3.1.53');
-assert.equal(manifest.version, '3.1.53');
+assert.equal(v329.match(/const CW_EXT_VERSION = '([^']+)'/)[1], '3.1.54');
+assert.equal(index.match(/const VERSION = '([^']+)'/)[1], '3.1.54');
+assert.equal(manifest.version, '3.1.54');
 
 // ===== 3.1.46：去掉黄色暂停 UI + 长按真正停止 =====
 assert.doesNotMatch(v329, /svgIcon\('stop', 16, 'stop-icon'\)/, '生成中不再注入黄色暂停方块图标');
@@ -679,6 +679,14 @@ assert.match(v329, /rx - cr\.left/, '移动 FLIP 坐标应换算为相对 .chat-
 assert.match(v329, /typeof r\.x === 'number'/, '移动 rel 应兼容 _cwFlipRect 的 {x,y,w,h} 字段（修复字段名不匹配致 validM=false 动画被拦截）');
 assert.doesNotMatch(v329, /function _cwSlideAnimate\(/, '3.1.53 起移除整页 slide 函数');
 assert.match(v329, /v: '3\.1\.53'/, '应用内更新日志应有 3.1.53 条目');
+
+// ===== 3.1.54：移动展开键盘保持 + 仅缩放按钮收起 =====
+assert.match(v329, /btn\.addEventListener\('mousedown'/, '展开/收起钮应在 mousedown 阻止抢焦点，避免移动端键盘先收再弹');
+assert.match(v329, /__cwTaFocusedBefore/, '应记录展开前输入框焦点状态，用于手势内保持键盘');
+assert.match(v329, /ta\.focus\(\{ preventScroll: true \}\)/, '键盘已呼出时应在展开手势内同步保持焦点');
+assert.match(v329, /doc\.activeElement !== ta/, '动画结束后仅在失焦时补 focus，避免重复弹键盘');
+assert.doesNotMatch(v329, /mask\.addEventListener\('click', function \(\) \{ _cwCloseComposerExpand/, '遮罩点击不得再触发收起（展开态仅缩放按钮可收起）');
+assert.match(v329, /v: '3\.1\.54'/, '应用内更新日志应有 3.1.54 条目');
 
 // ===== 3.1.34：左上角模型徽章 / 世界书条目窄窗防挤压 / 条目吸顶与折叠滚动校正 =====
 assert.match(v329, /id="cwModelBadge"/, '顶栏应有当前模型徽章容器');

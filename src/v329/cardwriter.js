@@ -1615,7 +1615,7 @@
   //      全部内容当思考——消息[4] 实测思考 82→670 字全部进折叠，正文干净，假操作块消失。
   const CARDER_VERSION = 'v329.59';
   // ★v3.1.25：扩展自身版本号（index.js 注入 window.__cwBuildTag；兜底常量与 index.js/manifest/package 同步）
-  const CW_EXT_VERSION = '3.1.53';
+  const CW_EXT_VERSION = '3.1.54';
   function _cwExtVersion() {
     try {
       if (typeof window !== 'undefined' && window.__cwBuildTag) return String(window.__cwBuildTag);
@@ -18760,6 +18760,10 @@ function _cwShowChangelogModal() {
   const old = D.getElementById('cwChangelogModal');
   if (old && old.parentNode) old.parentNode.removeChild(old);
   const ENTRIES = [
+    { v: '3.1.54', date: '2026-12-16', items: [
+      '修复移动竖屏展开时软键盘先收起再重新弹出的问题：展开/收起按钮按下时阻止其抢占输入框焦点，键盘已呼出时在展开同一手势内保持焦点，动画结束后不再重复 focus。',
+      '展开态不再响应遮罩/空白区域点击收起，仅右上角缩放按钮可收起（PC 保留 Esc 快捷键），避免误触导致面板意外缩回。'
+    ]},
     { v: '3.1.53', date: '2026-12-16', items: [
       '修复移动竖屏展开 / 收起时聊天界面被带走的问题：移动三栏聊天栏 .chat-panel 靠 transform 滑入可见，展开时不再强制解除其 transform（此前会让聊天栏横向跳回屏外）；composer 改为相对 .chat-panel 的浮层，从底部输入栏位置向上平滑扩展填满聊天栏，收起反向缩回输入栏。',
       '展开期间锁定 .chat-input-area 占位高度，composer 脱流后消息滚动区不发生纵向重排，聊天消息位置与滚动位置全程保持不变；移动动画由整页 slide 改回底部锚定的 FLIP 几何扩展（坐标换算为相对 .chat-panel），PC 端继续使用原 FLIP 居中大卡动画，打断 / 减少动态 / 兜底机制沿用。'
@@ -28158,11 +28162,19 @@ function buildPrompt(cardData, cardGenerated, messages, agentDirective) {
           if (ctxM) _cwLockMobileInputArea(ctxM.cia);
           composer.classList.add('is-expanded');
           try { doc.documentElement.classList.add('cw-composer-fullscreen'); } catch (_) {}
+          // 3.1.54：键盘已呼出时，展开瞬间在同一用户手势内保持焦点，避免 composer 切 fixed / 几何动画导致失焦收键盘；onDone 不再重复 focus
+          const keepKeyboardM = !!(ta && (doc.activeElement === ta || composer.__cwTaFocusedBefore));
+          if (keepKeyboardM) { try { ta.focus({ preventScroll: true }); } catch (_) { try { ta.focus(); } catch (_2) {} } }
+          composer.__cwTaFocusedBefore = false;
           const rootM = _cwFlipMountRoot();
           const maskM = doc.getElementById('cwComposerExpandMask');
           if (maskM) { if (maskM.parentElement !== rootM) rootM.appendChild(maskM); maskM.classList.add('is-open'); }
           _cwSetComposerExpandIcon(true);
-          const focusM = function () { requestAnimationFrame(function () { try { _cwAutoGrowComposer(ta); if (ta) { ta.scrollTop = 0; ta.focus(); } } catch (_) {} }); };
+          const focusM = function () { requestAnimationFrame(function () {
+            try { _cwAutoGrowComposer(ta); } catch (_) {}
+            // 3.1.54：键盘仍在（焦点未丢）时不重复 focus，避免软键盘先收再弹 / 页面跳动；仅在失焦时补聚焦
+            if (ta && doc.activeElement !== ta) { try { ta.scrollTop = 0; ta.focus({ preventScroll: true }); } catch (_) { try { ta.focus(); } catch (_2) {} } }
+          }); };
           if (_cwFlipReducedMotion() || !composer.animate || !ctxM) { focusM(); return; }
           const r1 = _cwFlipRect(composer);
           const cs1 = doc.defaultView.getComputedStyle(composer);
@@ -28301,6 +28313,14 @@ function buildPrompt(cardData, cardGenerated, messages, agentDirective) {
           }
           if (!btn.__cwBound) {
             btn.__cwBound = true;
+            // 3.1.54：按下展开/收起钮时阻止按钮抢焦点（mousedown 默认会把焦点从输入框移到按钮，移动端导致软键盘先收起、动画结束后再 focus 重弹）
+            btn.addEventListener('mousedown', function (e) {
+              try {
+                const ta0 = doc.getElementById('chatInput');
+                if (ta0 && doc.activeElement === ta0) composer.__cwTaFocusedBefore = true;
+                e.preventDefault();
+              } catch (_) {}
+            });
             btn.addEventListener('click', function (e) { e.preventDefault(); e.stopPropagation(); _cwToggleComposerExpand(); });
           }
           let mask = doc.getElementById('cwComposerExpandMask');
@@ -28314,7 +28334,7 @@ function buildPrompt(cardData, cardGenerated, messages, agentDirective) {
           }
           if (!mask.__cwBound) {
             mask.__cwBound = true;
-            mask.addEventListener('click', function () { _cwCloseComposerExpand(); });
+            // 3.1.54：遮罩仅作视觉层与点击拦截，不再点击收起；展开态仅允许通过右上角缩放按钮收起，避免误触（Esc 仍保留给 PC 键盘）
           }
           if (!doc.__cwComposerEscBound) {
             doc.__cwComposerEscBound = true;
