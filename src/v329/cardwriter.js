@@ -1615,7 +1615,7 @@
   //      全部内容当思考——消息[4] 实测思考 82→670 字全部进折叠，正文干净，假操作块消失。
   const CARDER_VERSION = 'v329.59';
   // ★v3.1.25：扩展自身版本号（index.js 注入 window.__cwBuildTag；兜底常量与 index.js/manifest/package 同步）
-  const CW_EXT_VERSION = '3.1.52';
+  const CW_EXT_VERSION = '3.1.53';
   function _cwExtVersion() {
     try {
       if (typeof window !== 'undefined' && window.__cwBuildTag) return String(window.__cwBuildTag);
@@ -18760,6 +18760,10 @@ function _cwShowChangelogModal() {
   const old = D.getElementById('cwChangelogModal');
   if (old && old.parentNode) old.parentNode.removeChild(old);
   const ENTRIES = [
+    { v: '3.1.53', date: '2026-12-16', items: [
+      '修复移动竖屏展开 / 收起时聊天界面被带走的问题：移动三栏聊天栏 .chat-panel 靠 transform 滑入可见，展开时不再强制解除其 transform（此前会让聊天栏横向跳回屏外）；composer 改为相对 .chat-panel 的浮层，从底部输入栏位置向上平滑扩展填满聊天栏，收起反向缩回输入栏。',
+      '展开期间锁定 .chat-input-area 占位高度，composer 脱流后消息滚动区不发生纵向重排，聊天消息位置与滚动位置全程保持不变；移动动画由整页 slide 改回底部锚定的 FLIP 几何扩展（坐标换算为相对 .chat-panel），PC 端继续使用原 FLIP 居中大卡动画，打断 / 减少动态 / 兜底机制沿用。'
+    ]},
     { v: '3.1.52', date: '2026-12-16', items: [
       '移动竖屏展开 / 收起动画改为豆包式整页上滑进入、下滑退出（transform GPU 合成），不再用几何 FLIP 插值宽高 / 内边距 / 圆角，避免移动端内部布局随动画重排与掉帧；PC 端继续使用 FLIP 原地变形。',
       '移动 slide 复用同一套打断 / 兜底 / 减少动态机制，快速反复开合可正确中断重入；收起收尾先撤展开状态再清内联，避免滑出终态取消瞬间闪回全屏。'
@@ -27796,22 +27800,19 @@ function buildPrompt(cardData, cardGenerated, messages, agentDirective) {
   .composer #chatAttachBtn svg{width:18px;height:18px}
   .composer .btn-send{height:34px}
   .composer.has-text .btn-send,.composer.is-busy .btn-send{width:34px}
-  /* 移动展开：近全屏白页贴边（对齐豆包 f_027），自底部上滑进入，底部留安全区 */
-  #composer.is-expanded{left:0;right:0;top:0;bottom:0;width:100%;height:100dvh;max-height:none;border-radius:0;
-    padding:max(12px,env(safe-area-inset-top)) 12px 0;
+  /* 3.1.53 移动展开：composer 作为 .chat-panel 内浮层（.chat-panel 靠 transform 滑入，绝不能解除，否则聊天栏横向跳走），
+     相对聊天栏从底部输入栏向上扩展填满；消息区由 JS 锁定 .chat-input-area 占位，全程不重排、不位移 */
+  #composer.is-expanded{left:0;right:0;top:0;bottom:0;width:100%;height:auto;max-height:none;border-radius:0;
+    padding:12px 12px 0;
     box-shadow:none}
   #composer.is-expanded .composer-bar{margin-top:6px;padding-bottom:max(10px,env(safe-area-inset-bottom))}
   #composer.is-expanded .btn-send{width:42px;height:42px}
-  /* 展开钮避开顶部状态栏安全区 */
-  #composer.is-expanded .cw-composer-expand{top:max(10px,env(safe-area-inset-top,0px));right:12px}
+  /* 展开钮固定文本区右上（composer 顶部位于写卡器顶栏下方，无需再避让状态栏安全区） */
+  #composer.is-expanded .cw-composer-expand{top:10px;right:12px}
   /* 全屏面板自身盖住遮罩，移动下不再压暗 */
   .cw-composer-expand-mask.is-open{background:transparent;backdrop-filter:none}
-  /* 移动三栏的 .app/.chat-panel 带 transform，会成为 fixed 展开面板的包含块导致错位、底部被裁；
-     展开期间临时解除，让 composer 相对 iframe 视口全屏定位，收起后恢复 */
-  html.cw-composer-fullscreen .app,
-  html.cw-composer-fullscreen .chat-panel{transform:none !important}
 }
-/* ★3.1.52 动画由 JS WAAPI 驱动：PC 用 FLIP 几何变形（_cwFlipAnimate），移动竖屏用整页 slide（_cwSlideAnimate）；is-closing 仅作状态标记 */
+/* ★3.1.53 动画由 JS WAAPI 驱动：PC 用 FLIP 居中大卡（_cwFlipAnimate），移动竖屏相对 .chat-panel 底部锚定 FLIP 扩展（_cwMobileComposerContext）；is-closing 仅作状态标记 */
 @keyframes cwComposerIconPop{from{transform:scale(.55) rotate(-40deg);opacity:0}to{transform:scale(1) rotate(0);opacity:1}}
 /* —— 加号底部 sheet —— */
 .cw-plus-sheet{position:fixed;inset:0;z-index:1100;pointer-events:none}
@@ -28046,28 +28047,31 @@ function buildPrompt(cardData, cardGenerated, messages, agentDirective) {
       function _cwFlipReducedMotion() {
         try { return !!(doc.defaultView && doc.defaultView.matchMedia && doc.defaultView.matchMedia('(prefers-reduced-motion: reduce)').matches); } catch (_) { return false; }
       }
-      // 移动竖屏（与 CSS @media(max-width:480px) 一致）：展开/收起走 GPU 合成的整页 slide，
-      // 避免 FLIP 同时插值 width/height/padding/radius 触发内部 flex 重排与移动端掉帧；PC 仍用 FLIP
+      // 移动竖屏（与 CSS @media(max-width:480px) 一致）：展开/收起走底部锚定的 FLIP 几何扩展；PC 仍用原 FLIP 居中大卡
       function _cwIsMobileComposer() {
         try { return !!(doc.defaultView && doc.defaultView.matchMedia && doc.defaultView.matchMedia('(max-width:480px)').matches); } catch (_) { return false; }
       }
-      // 通用 WAAPI slide（transform 合成），复用 __cwFlipAnim/__cwFlipTimer 以支持打断与兜底
-      function _cwSlideAnimate(composer, keyframes, opts) {
-        opts = opts || {};
-        const dur = opts.duration || 300;
-        const ease = opts.easing || 'cubic-bezier(.32,.72,0,1)';
-        let anim;
-        try { anim = composer.animate(keyframes, { duration: dur, easing: ease, fill: 'both' }); } catch (_) { if (opts.onDone) opts.onDone(); return; }
-        composer.__cwFlipAnim = anim;
-        const finish = function () {
-          if (composer.__cwFlipAnim === anim) composer.__cwFlipAnim = null;
-          if (composer.__cwFlipTimer) { clearTimeout(composer.__cwFlipTimer); composer.__cwFlipTimer = null; }
-          try { anim.cancel(); } catch (_) {}
-          if (opts.onDone) opts.onDone();
-        };
-        anim.onfinish = finish;
-        anim.oncancel = function () { if (composer.__cwFlipAnim === anim) composer.__cwFlipAnim = null; };
-        composer.__cwFlipTimer = setTimeout(finish, dur + 180);
+      // 移动三栏：聊天栏 .chat-panel 靠 transform 滑入可见，展开时必须保留该 transform（解除会让聊天栏横向跳回屏外）；
+      // composer 展开为 fixed 浮层时包含块即 .chat-panel，FLIP 坐标需换算为相对 .chat-panel；
+      // 同时锁定 .chat-input-area 占位高度，避免 composer 脱流后消息滚动区纵向重排（聊天界面全程不动）
+      function _cwMobileComposerContext(composer) {
+        try {
+          const cp = composer.closest ? composer.closest('.chat-panel') : null;
+          if (!cp) return null;
+          const cia = composer.closest ? composer.closest('.chat-input-area') : null;
+          return {
+            cp: cp, cia: cia,
+            rel: function (r) { const cr = cp.getBoundingClientRect(); const rx = typeof r.x === 'number' ? r.x : r.left; const ry = typeof r.y === 'number' ? r.y : r.top; const rw = typeof r.w === 'number' ? r.w : r.width; const rh = typeof r.h === 'number' ? r.h : r.height; return { x: rx - cr.left, y: ry - cr.top, w: rw, h: rh }; }
+          };
+        } catch (_) { return null; }
+      }
+      function _cwLockMobileInputArea(cia) {
+        if (!cia) return;
+        try { if (!cia.__cwLockedH) { cia.__cwLockedH = cia.offsetHeight; cia.style.height = cia.__cwLockedH + 'px'; } } catch (_) {}
+      }
+      function _cwUnlockMobileInputArea(cia) {
+        if (!cia) return;
+        try { if (cia.__cwLockedH) { cia.style.height = ''; delete cia.__cwLockedH; } } catch (_) {}
       }
       // 遮罩与 composer 必须处于同一堆叠上下文：mask 挂到 composer 最近的 .app（isolation:isolate），
       // 否则 mask 在 body(z-1240) 会盖住被困在 .app 上下文内的 composer(z-1250)，导致收起钮/文本区被遮罩拦截
@@ -28144,8 +28148,14 @@ function buildPrompt(cardData, cardGenerated, messages, agentDirective) {
           return;
         }
         if (composer.classList.contains('is-expanded')) return;
-        // 移动竖屏：整页自底部上滑进入（transform 合成），不做几何 FLIP 膨胀
+        // 移动竖屏：保留聊天栏 transform，composer 相对 .chat-panel 从底部输入栏向上 FLIP 扩展；锁输入区占位保证聊天区不动
         if (_cwIsMobileComposer()) {
+          const ctxM = _cwMobileComposerContext(composer);
+          const r0 = _cwFlipRect(composer);
+          const cs0 = doc.defaultView.getComputedStyle(composer);
+          const pad0 = { t: cs0.paddingTop, r: cs0.paddingRight, b: cs0.paddingBottom, l: cs0.paddingLeft };
+          const rad0 = cs0.borderTopLeftRadius;
+          if (ctxM) _cwLockMobileInputArea(ctxM.cia);
           composer.classList.add('is-expanded');
           try { doc.documentElement.classList.add('cw-composer-fullscreen'); } catch (_) {}
           const rootM = _cwFlipMountRoot();
@@ -28153,12 +28163,18 @@ function buildPrompt(cardData, cardGenerated, messages, agentDirective) {
           if (maskM) { if (maskM.parentElement !== rootM) rootM.appendChild(maskM); maskM.classList.add('is-open'); }
           _cwSetComposerExpandIcon(true);
           const focusM = function () { requestAnimationFrame(function () { try { _cwAutoGrowComposer(ta); if (ta) { ta.scrollTop = 0; ta.focus(); } } catch (_) {} }); };
-          if (_cwFlipReducedMotion() || !composer.animate) { focusM(); return; }
-          composer.style.transform = 'translateY(100%)';
-          void composer.offsetWidth;
-          _cwSlideAnimate(composer,
-            [{ transform: 'translateY(100%)' }, { transform: 'translateY(0)' }],
-            { duration: 320, easing: 'cubic-bezier(.32,.72,0,1)', onDone: function () { _cwFlipClearInline(composer); focusM(); } });
+          if (_cwFlipReducedMotion() || !composer.animate || !ctxM) { focusM(); return; }
+          const r1 = _cwFlipRect(composer);
+          const cs1 = doc.defaultView.getComputedStyle(composer);
+          const pad1 = { t: cs1.paddingTop, r: cs1.paddingRight, b: cs1.paddingBottom, l: cs1.paddingLeft };
+          const rad1 = cs1.borderTopLeftRadius;
+          const fromM = ctxM.rel(r0), toM = ctxM.rel(r1);
+          const validM = fromM.w > 10 && fromM.h > 10 && toM.w > 10 && toM.h > 10;
+          if (!validM) { focusM(); return; }
+          _cwFlipAnimate(composer,
+            { x: fromM.x, y: fromM.y, w: fromM.w, h: fromM.h, radius: rad0, pad: pad0 },
+            { x: toM.x, y: toM.y, w: toM.w, h: toM.h, radius: rad1, pad: pad1 },
+            { duration: 340, easing: 'cubic-bezier(.32,.72,0,1)', onDone: function () { _cwFlipClearInline(composer); focusM(); } });
           return;
         }
         const r0 = _cwFlipRect(composer);
@@ -28188,16 +28204,34 @@ function buildPrompt(cardData, cardGenerated, messages, agentDirective) {
         if (!composer || !composer.classList.contains('is-expanded') || composer.classList.contains('is-closing')) return;
         const ta = doc.getElementById('chatInput');
         if (composer.__cwFlipAnim) _cwFlipCancel(composer);
-        // 移动竖屏：整页向下滑出退出（transform 合成），无需测量内嵌目标几何
+        // 移动竖屏：相对 .chat-panel 反向 FLIP 缩回底部输入栏；输入区占位锁在收尾 _cwFinishComposerClose 解除
         if (_cwIsMobileComposer()) {
+          const ctxM = _cwMobileComposerContext(composer);
+          const r1 = _cwFlipRect(composer);
+          const cs1 = doc.defaultView.getComputedStyle(composer);
+          const pad1 = { t: cs1.paddingTop, r: cs1.paddingRight, b: cs1.paddingBottom, l: cs1.paddingLeft };
+          const rad1 = cs1.borderTopLeftRadius;
+          // 临时移除展开态回内嵌测量目标几何（cia 占位锁仍在，位置稳定），同步恢复浏览器不渲染
+          composer.classList.remove('is-expanded');
+          try { _cwAutoGrowComposer(ta); } catch (_) {}
+          void composer.offsetWidth;
+          const r0 = _cwFlipRect(composer);
+          const cs0 = doc.defaultView.getComputedStyle(composer);
+          const pad0 = { t: cs0.paddingTop, r: cs0.paddingRight, b: cs0.paddingBottom, l: cs0.paddingLeft };
+          const rad0 = cs0.borderTopLeftRadius;
+          composer.classList.add('is-expanded');
           composer.classList.add('is-closing');
           const maskM = doc.getElementById('cwComposerExpandMask');
           if (maskM) maskM.classList.remove('is-open');
           _cwSetComposerExpandIcon(false);
-          if (_cwFlipReducedMotion() || !composer.animate) { _cwFinishComposerClose(); return; }
-          _cwSlideAnimate(composer,
-            [{ transform: 'translateY(0)' }, { transform: 'translateY(100%)' }],
-            { duration: 280, easing: 'cubic-bezier(.55,.06,.68,.19)', onDone: function () { _cwFinishComposerClose(); } });
+          if (_cwFlipReducedMotion() || !composer.animate || !ctxM) { _cwFinishComposerClose(); return; }
+          const fromM = ctxM.rel(r1), toM = ctxM.rel(r0);
+          const validM = fromM.w > 10 && fromM.h > 10 && toM.w > 10 && toM.h > 10;
+          if (!validM) { _cwFinishComposerClose(); return; }
+          _cwFlipAnimate(composer,
+            { x: fromM.x, y: fromM.y, w: fromM.w, h: fromM.h, radius: rad1, pad: pad1 },
+            { x: toM.x, y: toM.y, w: toM.w, h: toM.h, radius: rad0, pad: pad0 },
+            { duration: 300, easing: 'cubic-bezier(.55,.06,.68,.19)', onDone: function () { _cwFinishComposerClose(); } });
           return;
         }
         const r1 = _cwFlipRect(composer);
@@ -28230,12 +28264,15 @@ function buildPrompt(cardData, cardGenerated, messages, agentDirective) {
         if (!composer) return;
         if (composer.__cwFlipTimer) { clearTimeout(composer.__cwFlipTimer); composer.__cwFlipTimer = null; }
         if (composer.__cwFlipAnim) { try { composer.__cwFlipAnim.cancel(); } catch (_) {} composer.__cwFlipAnim = null; }
-        // 先撤展开状态（回内嵌文档流），再清内联 transform/几何，避免 slide 终态 cancel 瞬间闪全屏
+        // 先撤展开状态（回内嵌文档流），再清内联几何，避免动画终态 cancel 瞬间闪回展开态
         composer.classList.remove('is-closing');
         composer.classList.remove('is-expanded');
         try { doc.documentElement.classList.remove('cw-composer-fullscreen'); } catch (_) {}
         const mask = doc.getElementById('cwComposerExpandMask');
         if (mask) mask.classList.remove('is-open');
+        // 解除移动输入区占位锁，恢复 .chat-input-area 由内容自适应（PC 未加锁时为空操作）
+        const ciaClose = composer.closest ? composer.closest('.chat-input-area') : null;
+        _cwUnlockMobileInputArea(ciaClose);
         _cwFlipClearInline(composer);
         const ta = doc.getElementById('chatInput');
         requestAnimationFrame(function () { try { _cwAutoGrowComposer(ta); } catch (_) {} });

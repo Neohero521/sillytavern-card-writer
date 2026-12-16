@@ -2,6 +2,8 @@
 
 写在酒馆里的 AI 写卡 Agent：一句需求进去，角色卡字段、世界书条目、正则、脚本各自落到酒馆真正的位置。
 
+> 版本 **3.1.53**：修复移动竖屏展开 / 收起时聊天界面被带走——保留移动三栏 `.chat-panel` 的滑入 transform（不再强制解除），composer 相对聊天栏从底部输入栏向上平滑扩展、收起向下缩回；展开期间锁定输入区占位，消息区位置与滚动全程不动。PC 继续 FLIP 居中大卡。
+>
 > 版本 **3.1.52**：移动竖屏展开 / 收起改为豆包式整页 slide（上滑进入、下滑退出，transform GPU 合成，避免 FLIP 几何插值在移动端重排掉帧）；PC 保留 FLIP 原地变形，打断 / 减少动态 / 收尾防闪沿用同一状态机。
 >
 > 版本 **3.1.51**：彻底重做展开 / 收起动画为 WAAPI FLIP 原地连续变形（PC 底部卡→居中大卡、移动底部卡→近全屏，收起反向缩回）；修复展开态收起钮被遮罩 / 文本遮挡——遮罩改挂 `.app` 堆叠上下文使面板稳定在上，收起钮固定文本右上留白区并提层加底。
@@ -43,6 +45,13 @@
 > 版本 **3.1.32**：写卡器 329.59 原脚本在酒馆扩展里恢复成原版完整 Agent。UI、存档、悬浮图标、生成循环、行级编辑语义全部照原版；只修了“真实写入酒馆”这一层。
 >
 > 3.0.11 修复世界书开关落盘：兼容层在原生 `TavernHelper` 可用时改为优先走原生世界书 API，`[InitVar]初始变量` 等条目按 `disabled` 正确落盘；并恢复“世界书名”显式输入（留空跟随角色卡名），不再被旧卡名粘住。仓库内旧 v2 模块与失效测试已删除。
+
+## v3.1.53：移动展开聊天区不动 + 输入栏向上扩展
+
+- **问题**：3.1.52 移动整页 slide 展开时，移动三栏聊天栏 `.chat-panel` 本靠 `transform:translateX(-100%)` 滑到可见位，而 3.1.51 起的 `html.cw-composer-fullscreen .chat-panel{transform:none!important}` 在展开瞬间把它强制复位到 flex 自然位（屏外右侧），整个聊天界面被横向带走；同时 composer 展开 `position:fixed` 脱流使 `.chat-input-area` 塌陷，消息滚动区纵向重排。
+- **修复（聊天区零位移）**：① 删除展开时解除 `.chat-panel` transform 的规则，保留三栏滑入定位；② composer 展开态改为相对 `.chat-panel` 的浮层（`top/left/right/bottom:0;height:auto` 填满聊天栏），FLIP 坐标换算为相对 `.chat-panel`（`_cwMobileComposerContext`），从底部输入栏位置向上扩展、收起反向缩回；③ 展开期间用 `_cwLockMobileInputArea` 锁定 `.chat-input-area` 占位高度，composer 脱流后消息滚动区 `.chat-scroll-wrap` 高度与 `scrollTop` 不变，收起收尾 `_cwUnlockMobileInputArea` 解除。
+- **端侧分流**：移动（`max-width:480px`）走底部锚定 FLIP 扩展，PC（≥640px）保留 3.1.51 已验证的 FLIP 居中大卡；打断、`prefers-reduced-motion`、兜底定时器与收尾防闪沿用同一状态机。
+- **验证**：`node --check` 与 `tests/v329-port.test.mjs` 全绿（更新 3.1.49/3.1.52 移动断言并新增 3.1.53 占位锁 / 相对坐标 / 不解除 transform 断言）；390px 移动模拟复核展开 / 收起全程 `.chat-panel`、消息区 rect 与 scrollTop 恒定、composer 从输入栏向上扩展与缩回、快速打断、按钮命中，PC 回归 FLIP 开合，控制台无写卡器错误。
 
 ## v3.1.52：移动竖屏展开 / 收起改为整页 slide
 

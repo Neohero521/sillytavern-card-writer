@@ -560,9 +560,9 @@ assert.match(v329, /setCurrentMessages\(_cardMsgs\)/, '导入消息应经统一�
 assert.match(v329, /rerenderChatMessages\(\)/, '导入后应重渲染消息');
 assert.match(v329, /saveToStorage\(\)/, '导入后应持久化');
 // ⑦ 版本号三处同步
-assert.equal(v329.match(/const CW_EXT_VERSION = '([^']+)'/)[1], '3.1.52');
-assert.equal(index.match(/const VERSION = '([^']+)'/)[1], '3.1.52');
-assert.equal(manifest.version, '3.1.52');
+assert.equal(v329.match(/const CW_EXT_VERSION = '([^']+)'/)[1], '3.1.53');
+assert.equal(index.match(/const VERSION = '([^']+)'/)[1], '3.1.53');
+assert.equal(manifest.version, '3.1.53');
 
 // ===== 3.1.46：去掉黄色暂停 UI + 长按真正停止 =====
 assert.doesNotMatch(v329, /svgIcon\('stop', 16, 'stop-icon'\)/, '生成中不再注入黄色暂停方块图标');
@@ -638,14 +638,14 @@ assert.match(v329, /v: '3\.1\.48'/, '应用内更新日志应有 3.1.48 条目')
 // ===== 3.1.49：展开态对齐手机豆包（隐藏 ⊕ / 移动近全屏 / 细滚动条） =====
 assert.match(v329, /#composer\.is-expanded #chatAttachBtn\{display:none\}/, '展开态应隐藏 ⊕，只留蓝色 ↑');
 assert.match(v329, /_cwOpenComposerExpand/, '应有展开入口函数（3.1.51 FLIP）');
-assert.match(v329, /height:100dvh/, '移动展开应近全屏（100dvh）');
+assert.match(v329, /#composer\.is-expanded\{left:0;right:0;top:0;bottom:0;width:100%;height:auto/, '移动展开应相对聊天栏 top/bottom 填满（height:auto）');
 assert.match(v329, /::-webkit-scrollbar\{width:5px\}/, '超 3 行滚动应显示细滚动条');
 assert.match(v329, /v: '3\.1\.49'/, '应用内更新日志应有 3.1.49 条目');
 assert.match(v329, /cw-composer-fullscreen/, '展开时应使用全屏 class 解除移动栏 transform 包含块');
-assert.match(v329, /html\.cw-composer-fullscreen \.chat-panel\{transform:none !important\}/, '移动展开应解除 .chat-panel transform 包含块');
+assert.doesNotMatch(v329, /cw-composer-fullscreen \.chat-panel\{transform:none/, '3.1.53 起移动展开不得解除 .chat-panel transform（否则聊天栏横向跳走）');
 assert.match(v329, /classList\.add\('cw-composer-fullscreen'\)/, '打开展开时应加全屏 class');
 assert.match(v329, /classList\.remove\('cw-composer-fullscreen'\)/, '收起展开时应移除全屏 class');
-assert.match(v329, /#composer\.is-expanded \.cw-composer-expand\{top:max\(10px,env\(safe-area-inset-top,0px\)\)/, '移动展开钮应避让顶部安全区');
+assert.match(v329, /#composer\.is-expanded \.cw-composer-expand\{top:10px;right:12px\}/, '移动展开钮应固定文本区右上（composer 顶部在顶栏下方）');
 
 // ===== 3.1.51：FLIP 原地动画 + 收起钮遮挡修复 =====
 assert.match(v329, /_cwFlipAnimate/, '应有 WAAPI FLIP 动画函数');
@@ -662,13 +662,23 @@ assert.match(v329, /#composer\.is-expanded \.chat-input\{flex:1 1 auto;height:au
 assert.match(v329, /#composer\.is-expanded \.cw-composer-expand\{top:10px;right:12px;z-index:6/, '展开态收起钮应提层固定在文本右上');
 assert.match(v329, /v: '3\.1\.51'/, '应用内更新日志应有 3.1.51 条目');
 
-// ===== 3.1.52：移动竖屏整页 slide（PC 保留 FLIP） =====
+// ===== 3.1.52：移动竖屏分流判定（3.1.53 起移动动画改为底部锚定 FLIP，slide 函数已移除） =====
 assert.match(v329, /function _cwIsMobileComposer\(/, '应有移动竖屏判定函数');
 assert.match(v329, /max-width:480px/, '移动判定应与 CSS 媒体查询一致');
-assert.match(v329, /function _cwSlideAnimate\(/, '应有移动 slide WAAPI 动画函数');
-assert.match(v329, /translateY\(100%\)/, '移动展开/收起应使用 translateY 滑入滑出');
 assert.match(v329, /_cwIsMobileComposer\(\)\) \{/, 'open/close 应按移动判定分流');
-assert.match(v329, /v: '3\.1\.52'/, '应用内更新日志应有 3.1.52 条目');
+assert.match(v329, /v: '3\.1\.52'/, '应用内更新日志应保留 3.1.52 条目');
+
+// ===== 3.1.53：移动展开聊天区不动 + 输入栏向上扩展 =====
+assert.match(v329, /function _cwMobileComposerContext\(/, '应有移动聊天栏上下文（相对坐标/占位容器）函数');
+assert.match(v329, /closest\('\.chat-panel'\)/, '移动展开应定位 .chat-panel 包含块');
+assert.match(v329, /closest\('\.chat-input-area'\)/, '移动展开应定位 .chat-input-area 占位容器');
+assert.match(v329, /function _cwLockMobileInputArea\(/, '应有输入区占位锁定函数');
+assert.match(v329, /function _cwUnlockMobileInputArea\(/, '应有输入区占位解锁函数');
+assert.match(v329, /cia\.style\.height = cia\.__cwLockedH \+ 'px'/, '展开期间应锁定 .chat-input-area 高度');
+assert.match(v329, /rx - cr\.left/, '移动 FLIP 坐标应换算为相对 .chat-panel');
+assert.match(v329, /typeof r\.x === 'number'/, '移动 rel 应兼容 _cwFlipRect 的 {x,y,w,h} 字段（修复字段名不匹配致 validM=false 动画被拦截）');
+assert.doesNotMatch(v329, /function _cwSlideAnimate\(/, '3.1.53 起移除整页 slide 函数');
+assert.match(v329, /v: '3\.1\.53'/, '应用内更新日志应有 3.1.53 条目');
 
 // ===== 3.1.34：左上角模型徽章 / 世界书条目窄窗防挤压 / 条目吸顶与折叠滚动校正 =====
 assert.match(v329, /id="cwModelBadge"/, '顶栏应有当前模型徽章容器');
