@@ -1615,7 +1615,7 @@
   //      全部内容当思考——消息[4] 实测思考 82→670 字全部进折叠，正文干净，假操作块消失。
   const CARDER_VERSION = 'v329.59';
   // ★v3.1.25：扩展自身版本号（index.js 注入 window.__cwBuildTag；兜底常量与 index.js/manifest/package 同步）
-  const CW_EXT_VERSION = '3.1.57';
+  const CW_EXT_VERSION = '3.1.58';
   function _cwExtVersion() {
     try {
       if (typeof window !== 'undefined' && window.__cwBuildTag) return String(window.__cwBuildTag);
@@ -18765,6 +18765,11 @@ function _cwShowChangelogModal() {
   const old = D.getElementById('cwChangelogModal');
   if (old && old.parentNode) old.parentNode.removeChild(old);
   const ENTRIES = [
+    { v: '3.1.58', date: '2026-12-16', items: [
+      '移动竖屏加号「更多操作」面板复刻豆包样式与动效：去掉面板顶部的拖拽条、「更多操作」标题、头部关闭钮与 0%/已保存状态行，关闭统一收敛到输入栏右端 ⊕ 展开后旋转成的 ×（另保留遮罩点击与 Esc）。',
+      '面板改为与输入栏左右严格等宽对齐的悬浮圆角卡片（JS 按输入栏实测左右边距校准），不再贴屏幕两边；面板高度随按钮内容自适应、超高内部滚动，输入栏按「面板高度 + 间距」同步平滑上移到面板上方，收起时输入栏与面板同步平滑回落。',
+      '补全输入栏收起时的 transform 过渡（此前仅展开态有过渡，收起会瞬切），面板下滑与输入栏回落使用同一缓动和时长；关闭瞬间先锁定面板展开高度、动画结束再释放内联高度与左右定位，并延迟到滑出动画结束后把面板移回原容器，避免 body 内边距回跳造成下滑抖动、DOM 移动打断动画，也避免切到宽屏后残留移动定位。PC 端面板布局、头部与分组保持不变。'
+    ]},
     { v: '3.1.57', date: '2026-12-16', items: [
       '移动竖屏主输入栏初始改为单行胶囊：文本框与 ⊕/发送按钮同一行（多行时按钮贴右下），不再出现文本行与按钮行上下堆叠成两行；展开全屏编辑时恢复纵向布局，PC 端上下结构不变。',
       '移动竖屏点 ⊕ 打开更多操作面板时，输入栏平滑上移到面板（软键盘区）正上方并保持可见可点，面板高度贴合上次软键盘高度（无实测时按视口比例兜底），并按输入栏原底边到视口底的留白校准上移量使二者精确贴合；关闭面板后输入栏平滑回落原位。',
@@ -27931,7 +27936,10 @@ function buildPrompt(cardData, cardGenerated, messages, agentDirective) {
 /* ========== ★3.1.57 移动竖屏主输入栏：初始单行胶囊；点 ⊕ 输入栏抬到更多操作面板上方；操作按钮统一四列平铺 ========== */
 @media (max-width:480px){
   /* 1) 初始单行：文本框与 ⊕/发送同一行（多行时按钮贴右下），不再“文本行 + 按钮行”堆叠成两行 */
-  #composer{flex-direction:row;align-items:flex-end;gap:6px;padding:8px 10px}
+  #composer{flex-direction:row;align-items:flex-end;gap:6px;padding:8px 10px;
+    transition:border-color .15s ease,box-shadow .15s ease}
+  /* 非全屏展开态保留 transform 过渡：⊕ 面板开合时 composer 上移/回落都平滑（is-expanded 由 WAAPI 驱动，排除避免冲突） */
+  #composer:not(.is-expanded){transition:transform .32s cubic-bezier(.32,.72,0,1),border-color .15s ease,box-shadow .15s ease}
   #composer .chat-input{flex:1 1 auto;min-width:0;min-height:34px;padding-top:7px;padding-bottom:7px;padding-left:4px;padding-right:4px;line-height:1.45}
   #composer.can-expand .chat-input{padding-right:38px}
   #composer .composer-bar{flex:0 0 auto;margin:0;display:flex;align-items:flex-end}
@@ -27939,16 +27947,21 @@ function buildPrompt(cardData, cardGenerated, messages, agentDirective) {
   /* 展开全屏编辑恢复纵向列布局，避免与移动单行横向布局冲突 */
   #composer.is-expanded{flex-direction:column;align-items:stretch}
   #composer.is-expanded .composer-bar{margin-top:6px}
-  /* 2) 点 ⊕：composer 平滑上移到更多操作面板（软键盘区）正上方，始终可见、可点；lift 由 JS 按键盘高与底部留白校准 */
-  #composer.is-plus-open{transform:translateY(calc(-1 * var(--cw-composer-lift, var(--cw-plus-h,340px))));
-    transition:transform .30s cubic-bezier(.32,.72,0,1);z-index:1202}
-  .cw-plus-sheet.is-open .cw-sheet-panel{height:var(--cw-plus-h,340px);max-height:none;top:auto;bottom:0;
-    border-radius:20px 20px 0 0}
-  .cw-plus-sheet.is-open .cw-sheet-body{padding:10px 12px calc(12px + env(safe-area-inset-bottom))}
+  /* 2) 点 ⊕：composer 与面板同步平滑上移；lift 由 JS 按面板实测高 + 间隙校准，收起时 transform 平滑回落 */
+  #composer.is-plus-open{transform:translateY(calc(-1 * var(--cw-composer-lift,340px)));
+    transition:transform .32s cubic-bezier(.32,.72,0,1);z-index:1202}
+  /* 面板：与 composer 同宽的悬浮圆角卡片（left/right 由 JS 按 composer 实测对齐），底部贴屏、顶部圆角，高度随内容、超高内部滚动 */
+  .cw-plus-sheet.is-open .cw-sheet-panel{left:var(--cw-panel-left,12px);right:var(--cw-panel-right,12px);
+    top:auto;bottom:0;height:auto;max-height:66vh;border-radius:22px 22px 0 0;
+    box-shadow:0 -10px 36px rgba(15,23,42,.18);transition:transform .32s cubic-bezier(.32,.72,0,1)}
+  .cw-plus-sheet.is-open .cw-sheet-body{padding:12px 12px calc(14px + env(safe-area-inset-bottom))}
+  /* 豆包式轻遮罩：仍可点击关闭，不重度压暗 */
+  .cw-plus-sheet.is-open .cw-sheet-mask{background:rgba(15,23,42,.16);backdrop-filter:none}
+  /* 移动版隐藏面板头部：grab 拖拽条 /「更多操作」标题与头部 × / 0%·已保存状态行；关闭收敛到 composer 右端 ⊕→×、遮罩与 Esc */
+  .cw-plus-sheet .cw-sheet-grab,.cw-plus-sheet .cw-sheet-head,.cw-plus-sheet .cw-sheet-status{display:none !important}
   /* 3) 更多操作：隐藏分组标题与子分组标签，group/grid/容器全部 display:contents 展平到同一四列网格，
         所有叶子按钮统一尺寸、平铺，不再按栏目分散 */
   .cw-sheet-body{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;align-content:start}
-  #cwPlusSheet .cw-sheet-status{grid-column:1/-1}
   #cwPlusSheet .cw-sheet-group{display:contents}
   #cwPlusSheet .cw-sheet-group-title{display:none !important}
   #cwPlusSheet .cw-sheet-grid{display:contents}
@@ -28013,33 +28026,49 @@ function buildPrompt(cardData, cardGenerated, messages, agentDirective) {
           if (_cwIsMobileComposer()) {
             // 移动 .chat-panel 的 transform 会形成独立堆叠上下文，而 sheet 默认挂在 .main 下、
             // 与 composer 不在同一上下文，z-1202 的 composer 会被 z-1100 的 sheet/mask 整体盖住（抬升的输入栏点不到）。
-            // 打开时把 sheet 挂进 composer 所在的 .chat-panel，使二者同上下文、composer 稳定位于 mask 之上；关闭时移回原父节点。
+            // 打开时把 sheet 挂进 composer 所在的 .chat-panel，使二者同上下文、composer 稳定位于 mask 之上；关闭时延迟移回原父节点。
             const chatPanel = cp ? cp.closest('.chat-panel') : null;
             if (chatPanel && sheet.parentElement !== chatPanel) {
               if (!sheet.__cwOrigParent) sheet.__cwOrigParent = sheet.parentElement;
               chatPanel.appendChild(sheet);
             }
+            if (sheet.__cwMoveBackTimer) { clearTimeout(sheet.__cwMoveBackTimer); sheet.__cwMoveBackTimer = null; }
             const win = doc.defaultView || window;
-            let kb = 0;
+            const panel = sheet.querySelector('.cw-sheet-panel');
+            if (panel && cp && chatPanel) {
+              // ① 面板左右边距/宽度与 composer 严格对齐（同一 .chat-panel 坐标系），复刻豆包同宽悬浮卡片。
+              //    Element 无 clientRight（undefined 会让 right 算出 NaN 而失效），右边框改用 computed borderRightWidth。
+              const cpRect = cp.getBoundingClientRect();
+              const cpPanelRect = chatPanel.getBoundingClientRect();
+              const chatCs = win.getComputedStyle(chatPanel);
+              const borderL = parseFloat(chatCs.borderLeftWidth) || 0;
+              const borderR = parseFloat(chatCs.borderRightWidth) || 0;
+              const sideL = Math.max(0, cpRect.left - cpPanelRect.left - borderL);
+              const sideR = Math.max(0, cpPanelRect.right - borderR - cpRect.right);
+              panel.style.left = sideL + 'px';
+              panel.style.right = sideR + 'px';
+              panel.style.height = '';
+              // ② 先让面板进入 open 态应用最终尺寸（移动 body padding/height:auto/max-height），再测内容高；
+              //    否则 open 前基础 body 的 96px 底部 padding 会让 H 虚高约 80px，composer 过度上移、与面板拉开大缝。
+              sheet.classList.add('is-open');
+              sheet.setAttribute('aria-hidden', 'false');
+              void panel.offsetHeight;
+              const H = panel.offsetHeight || 340;
+              // ③ 按「面板高 + 间隙 - composer 原底到屏底留白」校准抬升，使 composer 底边停在面板顶上方 gap 处
+              const gap = 10;
+              const gap0 = Math.max(0, win.innerHeight - cpRect.bottom);
+              const lift = Math.max(0, H + gap - gap0);
+              cp.style.setProperty('--cw-composer-lift', lift + 'px');
+              cp.classList.add('is-plus-open');
+            }
+            // 记忆软键盘高度（键盘态/后续校准用）；⊕ 面板主路径为无键盘展开，高度由内容决定
             try {
               const vv = win.visualViewport;
               if (vv) {
                 const cur = Math.max(0, win.innerHeight - vv.height - (vv.offsetTop || 0));
-                if (cur > 120) { kb = cur; try { win.__cwLastKbH = kb; } catch (_) {} }
-                else if (win.__cwLastKbH) { kb = win.__cwLastKbH; }
+                if (cur > 120) win.__cwLastKbH = cur;
               }
             } catch (_) {}
-            if (!kb) kb = Math.round(win.innerHeight * 0.46);
-            kb = Math.max(250, Math.min(420, kb));
-            sheet.style.setProperty('--cw-plus-h', kb + 'px');
-            if (cp) {
-              // 打开前 composer 处于原位（关闭时已移除 is-plus-open），测量其底边到视口底的留白
-              const before = cp.getBoundingClientRect();
-              const gap = Math.max(0, win.innerHeight - before.bottom);
-              const lift = Math.max(0, kb - gap);
-              cp.style.setProperty('--cw-composer-lift', lift + 'px');
-              cp.classList.add('is-plus-open');
-            }
           }
         } catch (_) {}
         sheet.classList.add('is-open');
@@ -28052,15 +28081,32 @@ function buildPrompt(cardData, cardGenerated, messages, agentDirective) {
         const btn = doc.getElementById('chatAttachBtn');
         const cp = doc.getElementById('composer');
         if (!sheet) return;
+        // ★3.1.58 移动关闭：在移除 is-open 前先锁定 panel 当前（open 态）高度，避免移除后移动 body 的
+        // padding-bottom 从 14px 瞬回基础 96px 使面板高度跳增、下滑动画抖动；动画结束（340ms）后释放。
+        const panel = sheet.querySelector('.cw-sheet-panel');
+        const mobileClose = (typeof _cwIsMobileComposer === 'function' && _cwIsMobileComposer());
+        if (panel && mobileClose) {
+          panel.style.height = panel.offsetHeight + 'px';
+        }
         sheet.classList.remove('is-open');
         sheet.setAttribute('aria-hidden', 'true');
         if (btn) { btn.classList.remove('is-open'); btn.setAttribute('aria-expanded', 'false'); }
         // ★3.1.57 复位 composer：移除抬升 class 与校准变量，transform 平滑回落至文档流原位
         if (cp) { cp.classList.remove('is-plus-open'); cp.style.removeProperty('--cw-composer-lift'); }
-        // 移动打开时 sheet 被挂进 .chat-panel，关闭后移回原父节点（.main），恢复默认 DOM 层级与 PC 行为
+        // 移动打开时 sheet 被挂进 .chat-panel；关闭时等下滑收起动画结束再移回原父节点（.main），
+        // 避免立即移动 DOM 打断 panel 的 translateY 收起过渡；快速重开时由 open 清除该 timer。
         try {
-          if (sheet.__cwOrigParent && sheet.parentElement !== sheet.__cwOrigParent) {
-            sheet.__cwOrigParent.appendChild(sheet);
+          if (sheet.__cwMoveBackTimer) { clearTimeout(sheet.__cwMoveBackTimer); sheet.__cwMoveBackTimer = null; }
+          const orig = sheet.__cwOrigParent;
+          const needMove = !!(orig && sheet.parentElement !== orig);
+          // 移动关闭（含仅锁高、未跨父节点的防御情形）统一在收起动画结束后释放锁定高度并移回原父节点
+          if (mobileClose || needMove) {
+            sheet.__cwMoveBackTimer = setTimeout(function () {
+              sheet.__cwMoveBackTimer = null;
+              // 释放移动态写入的内联高度/左右定位，避免切到 PC（宽屏）后残留 left/right:10px 覆盖居中悬浮 CSS
+              try { if (panel) { panel.style.height = ''; panel.style.left = ''; panel.style.right = ''; } } catch (_) {}
+              try { if (needMove && sheet.parentElement !== orig) orig.appendChild(sheet); } catch (_) {}
+            }, 340);
           }
         } catch (_) {}
       }

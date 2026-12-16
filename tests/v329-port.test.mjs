@@ -560,9 +560,9 @@ assert.match(v329, /setCurrentMessages\(_cardMsgs\)/, '导入消息应经统一�
 assert.match(v329, /rerenderChatMessages\(\)/, '导入后应重渲染消息');
 assert.match(v329, /saveToStorage\(\)/, '导入后应持久化');
 // ⑦ 版本号三处同步
-assert.equal(v329.match(/const CW_EXT_VERSION = '([^']+)'/)[1], '3.1.57');
-assert.equal(index.match(/const VERSION = '([^']+)'/)[1], '3.1.57');
-assert.equal(manifest.version, '3.1.57');
+assert.equal(v329.match(/const CW_EXT_VERSION = '([^']+)'/)[1], '3.1.58');
+assert.equal(index.match(/const VERSION = '([^']+)'/)[1], '3.1.58');
+assert.equal(manifest.version, '3.1.58');
 
 // ===== 3.1.46：去掉黄色暂停 UI + 长按真正停止 =====
 assert.doesNotMatch(v329, /svgIcon\('stop', 16, 'stop-icon'\)/, '生成中不再注入黄色暂停方块图标');
@@ -709,15 +709,17 @@ assert.match(v329, /v: '3\.1\.56'/, '应用内更新日志应有 3.1.56 条目')
 assert.match(v329, /#composer\{flex-direction:row;align-items:flex-end/, '移动初始 composer 应为横向单行布局');
 assert.match(v329, /#composer\.is-expanded\{flex-direction:column;align-items:stretch\}/, '移动展开全屏应恢复纵向列布局');
 assert.match(v329, /#composer \.chat-input\{flex:1 1 auto;min-width:0/, '移动单行 textarea 应弹性占满剩余宽度');
-// ② 点 ⊕ 抬升 composer 到面板上方：is-plus-open + lift 变量 + 面板键盘高度 + JS 开关 class
+// ② 点 ⊕ 抬升 composer 到面板上方：is-plus-open + lift 变量 + 面板等宽自适应 + JS 开关 class
 assert.match(v329, /#composer\.is-plus-open\{transform:translateY\(calc\(-1 \* var\(--cw-composer-lift/, '打开面板时 composer 应按 lift 变量上移');
-assert.match(v329, /\.cw-plus-sheet\.is-open \.cw-sheet-panel\{height:var\(--cw-plus-h,340px\)/, '移动面板高度应贴合 --cw-plus-h 键盘高度');
+assert.match(v329, /left:var\(--cw-panel-left,12px\);right:var\(--cw-panel-right,12px\)/, '移动面板应与 composer 等宽对齐（left/right 变量）');
+assert.match(v329, /height:auto;max-height:66vh/, '移动面板高度应随内容自适应并限高滚动');
 assert.match(v329, /cp\.classList\.add\('is-plus-open'\)/, '打开面板应给 composer 加 is-plus-open');
 assert.match(v329, /cp\.classList\.remove\('is-plus-open'\)/, '关闭面板应移除 is-plus-open 复位');
-assert.match(v329, /__cwLastKbH/, '应记忆上次软键盘高度供面板贴合');
-assert.match(v329, /const lift = Math\.max\(0, kb - gap\)/, 'lift 应按键盘高减去 composer 底部留白校准贴合');
+assert.match(v329, /__cwLastKbH/, '应记忆上次软键盘高度供键盘态校准');
+assert.match(v329, /const lift = Math\.max\(0, H \+ gap - gap0\)/, 'lift 应按面板实测高 + 间隙 - composer 底部留白校准');
 assert.match(v329, /chatPanel\.appendChild\(sheet\)/, '移动打开应把 sheet 挂进 .chat-panel，与 composer 同堆叠上下文避免被 mask 盖住');
-assert.match(v329, /sheet\.__cwOrigParent\.appendChild\(sheet\)/, '关闭应把 sheet 移回原父节点，恢复默认层级');
+assert.match(v329, /__cwMoveBackTimer = setTimeout/, '关闭应延迟到收起动画结束后移回原父节点');
+assert.match(v329, /orig\.appendChild\(sheet\)/, '收起动画结束后应把 sheet 移回原父节点，恢复默认层级');
 // ③ 更多操作按钮统一四列平铺：展平分组/容器、隐藏标题与子分组、统一叶子尺寸
 assert.match(v329, /\.cw-sheet-body\{display:grid;grid-template-columns:repeat\(4,1fr\)/, '移动面板 body 应为四列网格');
 assert.match(v329, /#cwPlusSheet \.cw-sheet-group\{display:contents\}/, '分组容器应展平');
@@ -731,6 +733,30 @@ assert.match(v329, /justify-self:stretch;width:100%/, '叶子按钮应拉伸填�
 // ④ 点输入框聚焦即收起面板并自然呼出键盘
 assert.match(v329, /if \(s && s\.classList\.contains\('is-open'\)\) _cwClosePlusSheet\(\);/, '点输入框时应收起加号面板');
 assert.match(v329, /v: '3\.1\.57'/, '应用内更新日志应有 3.1.57 条目');
+
+// ===== 3.1.58：移动加号面板复刻豆包：隐藏头部 + 等宽对齐 + 同步动画 =====
+// ① 移动版隐藏 grab/标题/头部×/状态行，关闭收敛到 composer 右端 ⊕→×
+assert.match(v329, /\.cw-plus-sheet \.cw-sheet-grab,\.cw-plus-sheet \.cw-sheet-head,\.cw-plus-sheet \.cw-sheet-status\{display:none !important\}/, '移动版应隐藏加号面板头部（拖拽条/标题/头部×/状态行）');
+// ② 面板左右由 JS 按 composer 实测对齐（同一 .chat-panel 坐标系）
+assert.match(v329, /panel\.style\.left = sideL \+ 'px';/, '面板左边距应按 composer 实测对齐');
+assert.match(v329, /panel\.style\.right = sideR \+ 'px';/, '面板右边距应按 composer 实测对齐');
+// ③ composer 非展开态补 transform 过渡，保证收起平滑（此前仅展开态有过渡）
+assert.match(v329, /#composer:not\(\.is-expanded\)\{transition:transform \.32s/, 'composer 收起应保留 transform 过渡');
+// ④ 关闭延迟移回 + 重开清除 timer，避免打断 panel 滑出动画
+assert.match(v329, /if \(sheet\.__cwMoveBackTimer\) \{ clearTimeout\(sheet\.__cwMoveBackTimer\)/, '重新打开应清除延迟移回定时器');
+// ⑤ 移动遮罩减淡贴近豆包
+assert.match(v329, /\.cw-plus-sheet\.is-open \.cw-sheet-mask\{background:rgba\(15,23,42,\.16\)/, '移动遮罩应减淡为轻遮罩');
+// ⑥ 打开测量时序：先应用 is-open 最终尺寸再测 offsetHeight，避免基础 body 96px 底部 padding 让 H 虚高、composer 过度上移
+assert.match(v329, /sheet\.classList\.add\('is-open'\);\s*sheet\.setAttribute\('aria-hidden', 'false'\);\s*void panel\.offsetHeight;\s*const H = panel\.offsetHeight \|\| 340;/, '打开面板应先应用 is-open 最终尺寸再测内容高');
+// ⑦ 右边距用 computed borderRightWidth（Element 无 clientRight，undefined 会让 right 算成 NaN 失效）
+assert.match(v329, /const borderR = parseFloat\(chatCs\.borderRightWidth\) \|\| 0;/, '面板右边距应按 computed borderRightWidth 计算');
+// ⑧ 关闭动画平滑：移除 is-open 前锁定 open 态高度，防止 body padding 14→96 瞬回导致面板高度跳增、下滑抖动
+assert.match(v329, /if \(panel && mobileClose\) \{\s*panel\.style\.height = panel\.offsetHeight \+ 'px';\s*\}/, '移动关闭应在移除 is-open 前锁定 panel 高度');
+// ⑨ 动画结束统一释放内联高度/左右定位并移回原父节点，避免切 PC 后残留 left/right:10px 覆盖居中 CSS
+assert.match(v329, /if \(mobileClose \|\| needMove\) \{/, '移动关闭或跨父节点时应统一安排动画结束后的释放/移回定时器');
+assert.match(v329, /panel\.style\.height = ''; panel\.style\.left = ''; panel\.style\.right = '';/, '收起动画结束应释放移动态内联高度与左右定位');
+// ⑩ changelog 3.1.58
+assert.match(v329, /v: '3\.1\.58'/, '应用内更新日志应有 3.1.58 条目');
 
 // ===== 3.1.34：左上角模型徽章 / 世界书条目窄窗防挤压 / 条目吸顶与折叠滚动校正 =====
 assert.match(v329, /id="cwModelBadge"/, '顶栏应有当前模型徽章容器');
