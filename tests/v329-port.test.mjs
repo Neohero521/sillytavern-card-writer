@@ -560,9 +560,9 @@ assert.match(v329, /setCurrentMessages\(_cardMsgs\)/, '导入消息应经统一�
 assert.match(v329, /rerenderChatMessages\(\)/, '导入后应重渲染消息');
 assert.match(v329, /saveToStorage\(\)/, '导入后应持久化');
 // ⑦ 版本号三处同步
-assert.equal(v329.match(/const CW_EXT_VERSION = '([^']+)'/)[1], '3.1.56');
-assert.equal(index.match(/const VERSION = '([^']+)'/)[1], '3.1.56');
-assert.equal(manifest.version, '3.1.56');
+assert.equal(v329.match(/const CW_EXT_VERSION = '([^']+)'/)[1], '3.1.57');
+assert.equal(index.match(/const VERSION = '([^']+)'/)[1], '3.1.57');
+assert.equal(manifest.version, '3.1.57');
 
 // ===== 3.1.46：去掉黄色暂停 UI + 长按真正停止 =====
 assert.doesNotMatch(v329, /svgIcon\('stop', 16, 'stop-icon'\)/, '生成中不再注入黄色暂停方块图标');
@@ -703,6 +703,34 @@ assert.match(v329, /mask\.style\.setProperty\('--cw-vh', _vv\.height \+ 'px'\)/,
 assert.match(v329, /expBtn\.addEventListener\('mousedown', function\(e\) \{ e\.preventDefault\(\); \}\)/, '编辑展开/收起钮 mousedown 应阻止抢焦，避免键盘先收再弹');
 assert.match(v329, /if \(ta && doc\.activeElement !== ta\) ta\.focus\(\{ preventScroll: true \}\)/, '编辑展开后焦点丢失时应在手势内补回输入框');
 assert.match(v329, /v: '3\.1\.56'/, '应用内更新日志应有 3.1.56 条目');
+
+// ===== 3.1.57：移动竖屏 composer 单行初始 + ⊕ 面板抬升 + 更多操作按钮平铺 =====
+// ① 初始单行胶囊：移动媒体查询内 composer 横向 flex，展开全屏恢复纵向
+assert.match(v329, /#composer\{flex-direction:row;align-items:flex-end/, '移动初始 composer 应为横向单行布局');
+assert.match(v329, /#composer\.is-expanded\{flex-direction:column;align-items:stretch\}/, '移动展开全屏应恢复纵向列布局');
+assert.match(v329, /#composer \.chat-input\{flex:1 1 auto;min-width:0/, '移动单行 textarea 应弹性占满剩余宽度');
+// ② 点 ⊕ 抬升 composer 到面板上方：is-plus-open + lift 变量 + 面板键盘高度 + JS 开关 class
+assert.match(v329, /#composer\.is-plus-open\{transform:translateY\(calc\(-1 \* var\(--cw-composer-lift/, '打开面板时 composer 应按 lift 变量上移');
+assert.match(v329, /\.cw-plus-sheet\.is-open \.cw-sheet-panel\{height:var\(--cw-plus-h,340px\)/, '移动面板高度应贴合 --cw-plus-h 键盘高度');
+assert.match(v329, /cp\.classList\.add\('is-plus-open'\)/, '打开面板应给 composer 加 is-plus-open');
+assert.match(v329, /cp\.classList\.remove\('is-plus-open'\)/, '关闭面板应移除 is-plus-open 复位');
+assert.match(v329, /__cwLastKbH/, '应记忆上次软键盘高度供面板贴合');
+assert.match(v329, /const lift = Math\.max\(0, kb - gap\)/, 'lift 应按键盘高减去 composer 底部留白校准贴合');
+assert.match(v329, /chatPanel\.appendChild\(sheet\)/, '移动打开应把 sheet 挂进 .chat-panel，与 composer 同堆叠上下文避免被 mask 盖住');
+assert.match(v329, /sheet\.__cwOrigParent\.appendChild\(sheet\)/, '关闭应把 sheet 移回原父节点，恢复默认层级');
+// ③ 更多操作按钮统一四列平铺：展平分组/容器、隐藏标题与子分组、统一叶子尺寸
+assert.match(v329, /\.cw-sheet-body\{display:grid;grid-template-columns:repeat\(4,1fr\)/, '移动面板 body 应为四列网格');
+assert.match(v329, /#cwPlusSheet \.cw-sheet-group\{display:contents\}/, '分组容器应展平');
+assert.match(v329, /#cwPlusSheet \.cw-sheet-group-title\{display:none !important\}/, '移动应隐藏分组标题');
+assert.match(v329, /#cwPlusSheet \.cw-sheet-grid\{display:contents\}/, '内层网格应展平');
+assert.match(v329, /#cwPlusSheet \.ctx-actions\{display:contents !important\}/, 'Agent 动作条应展平');
+assert.match(v329, /#cwPlusSheet \.attach-menu\{display:contents !important\}/, '附件菜单应展平');
+assert.match(v329, /#cwPlusSheet \.qa-group-label,#cwPlusSheet \.qa-cmd-sep\{display:none !important\}/, '应隐藏 Agent 子分组标签与分隔');
+assert.match(v329, /min-height:64px;/, '移动叶子按钮应统一最小高度');
+assert.match(v329, /justify-self:stretch;width:100%/, '叶子按钮应拉伸填满列宽（修复顶栏按钮仅 36px 宽）');
+// ④ 点输入框聚焦即收起面板并自然呼出键盘
+assert.match(v329, /if \(s && s\.classList\.contains\('is-open'\)\) _cwClosePlusSheet\(\);/, '点输入框时应收起加号面板');
+assert.match(v329, /v: '3\.1\.57'/, '应用内更新日志应有 3.1.57 条目');
 
 // ===== 3.1.34：左上角模型徽章 / 世界书条目窄窗防挤压 / 条目吸顶与折叠滚动校正 =====
 assert.match(v329, /id="cwModelBadge"/, '顶栏应有当前模型徽章容器');

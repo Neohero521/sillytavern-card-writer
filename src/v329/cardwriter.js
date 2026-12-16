@@ -1615,7 +1615,7 @@
   //      全部内容当思考——消息[4] 实测思考 82→670 字全部进折叠，正文干净，假操作块消失。
   const CARDER_VERSION = 'v329.59';
   // ★v3.1.25：扩展自身版本号（index.js 注入 window.__cwBuildTag；兜底常量与 index.js/manifest/package 同步）
-  const CW_EXT_VERSION = '3.1.56';
+  const CW_EXT_VERSION = '3.1.57';
   function _cwExtVersion() {
     try {
       if (typeof window !== 'undefined' && window.__cwBuildTag) return String(window.__cwBuildTag);
@@ -18765,6 +18765,11 @@ function _cwShowChangelogModal() {
   const old = D.getElementById('cwChangelogModal');
   if (old && old.parentNode) old.parentNode.removeChild(old);
   const ENTRIES = [
+    { v: '3.1.57', date: '2026-12-16', items: [
+      '移动竖屏主输入栏初始改为单行胶囊：文本框与 ⊕/发送按钮同一行（多行时按钮贴右下），不再出现文本行与按钮行上下堆叠成两行；展开全屏编辑时恢复纵向布局，PC 端上下结构不变。',
+      '移动竖屏点 ⊕ 打开更多操作面板时，输入栏平滑上移到面板（软键盘区）正上方并保持可见可点，面板高度贴合上次软键盘高度（无实测时按视口比例兜底），并按输入栏原底边到视口底的留白校准上移量使二者精确贴合；关闭面板后输入栏平滑回落原位。',
+      '更多操作面板在移动竖屏下去掉分组标题与 Agent 子分组标签，分组/网格/动作条/附件菜单全部展平到同一四列网格，所有按钮统一尺寸、平铺排列，不再按栏目分散；点输入框即收起面板并由本次点击自然呼出键盘。PC 端面板保持原有分组与布局。'
+    ]},
     { v: '3.1.56', date: '2026-12-16', items: [
       '修复移动端点击历史消息进入编辑、展开全屏后软键盘弹出时收起钮与输入框被顶出屏幕、无法点击的问题：消息编辑弹窗的移动全屏态此前沿用底部抽屉的 margin-bottom 键盘避让，height:100vh 叠加 margin-bottom:var(--cw-kb) 后卡片整体上移溢出视口。现展开全屏态改用 visualViewport 可视高度 --cw-vh 铺满可见区并顶部对齐、取消 margin 推高，composer 弹性收缩、底部操作栏固定，收起钮始终位于正文右上方可视区内可点；键盘弹出/收起时高度实时跟随。',
       '展开全屏时同步给编辑遮罩切换 is-expanded 类以顶部对齐，展开瞬间按当前可视区校准 --cw-vh；未展开的底部抽屉仍保留原 margin-bottom 上移避让，PC 端编辑弹窗布局不变。'
@@ -27923,6 +27928,41 @@ function buildPrompt(cardData, cardGenerated, messages, agentDirective) {
 #cwPlusSheet .cw-sheet-grid > button,#cwPlusSheet .cw-sheet-grid > .pill-btn,#cwPlusSheet .cw-sheet-grid > .context-meter,#cwPlusSheet .ctx-actions .quick-btn,#cwPlusSheet .ctx-actions .qa-mini,#cwPlusSheet #cwSheetGridTop .icon-btn{align-items:stretch}
 #cwPlusSheet .cw-sheet-grid > button > svg,#cwPlusSheet .cw-sheet-grid > .pill-btn > svg,#cwPlusSheet .context-meter-trigger > svg,#cwPlusSheet .ctx-actions .quick-btn > svg,#cwPlusSheet .ctx-actions .qa-mini > svg,#cwPlusSheet #cwSheetGridTop .icon-btn > svg{align-self:center;flex:none}
 #cwPlusSheet .cw-sheet-grid > button > span,#cwPlusSheet .cw-sheet-grid > .pill-btn > span,#cwPlusSheet .ctx-actions .quick-btn > span,#cwPlusSheet .ctx-actions .qa-mini > span,#cwPlusSheet #cwSheetGridTop .icon-btn > span{width:100%;text-align:center}
+/* ========== ★3.1.57 移动竖屏主输入栏：初始单行胶囊；点 ⊕ 输入栏抬到更多操作面板上方；操作按钮统一四列平铺 ========== */
+@media (max-width:480px){
+  /* 1) 初始单行：文本框与 ⊕/发送同一行（多行时按钮贴右下），不再“文本行 + 按钮行”堆叠成两行 */
+  #composer{flex-direction:row;align-items:flex-end;gap:6px;padding:8px 10px}
+  #composer .chat-input{flex:1 1 auto;min-width:0;min-height:34px;padding-top:7px;padding-bottom:7px;padding-left:4px;padding-right:4px;line-height:1.45}
+  #composer.can-expand .chat-input{padding-right:38px}
+  #composer .composer-bar{flex:0 0 auto;margin:0;display:flex;align-items:flex-end}
+  #composer .composer-right{gap:6px}
+  /* 展开全屏编辑恢复纵向列布局，避免与移动单行横向布局冲突 */
+  #composer.is-expanded{flex-direction:column;align-items:stretch}
+  #composer.is-expanded .composer-bar{margin-top:6px}
+  /* 2) 点 ⊕：composer 平滑上移到更多操作面板（软键盘区）正上方，始终可见、可点；lift 由 JS 按键盘高与底部留白校准 */
+  #composer.is-plus-open{transform:translateY(calc(-1 * var(--cw-composer-lift, var(--cw-plus-h,340px))));
+    transition:transform .30s cubic-bezier(.32,.72,0,1);z-index:1202}
+  .cw-plus-sheet.is-open .cw-sheet-panel{height:var(--cw-plus-h,340px);max-height:none;top:auto;bottom:0;
+    border-radius:20px 20px 0 0}
+  .cw-plus-sheet.is-open .cw-sheet-body{padding:10px 12px calc(12px + env(safe-area-inset-bottom))}
+  /* 3) 更多操作：隐藏分组标题与子分组标签，group/grid/容器全部 display:contents 展平到同一四列网格，
+        所有叶子按钮统一尺寸、平铺，不再按栏目分散 */
+  .cw-sheet-body{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;align-content:start}
+  #cwPlusSheet .cw-sheet-status{grid-column:1/-1}
+  #cwPlusSheet .cw-sheet-group{display:contents}
+  #cwPlusSheet .cw-sheet-group-title{display:none !important}
+  #cwPlusSheet .cw-sheet-grid{display:contents}
+  #cwPlusSheet .ctx-actions{display:contents !important}
+  #cwPlusSheet .attach-menu{display:contents !important}
+  #cwPlusSheet .qa-group-label,#cwPlusSheet .qa-cmd-sep{display:none !important}
+  #cwPlusSheet .cw-sheet-grid > button,#cwPlusSheet .cw-sheet-grid > .pill-btn,#cwPlusSheet .cw-sheet-grid > .context-meter,
+  #cwPlusSheet .ctx-actions .quick-btn,#cwPlusSheet .ctx-actions .qa-mini,#cwPlusSheet #cwSheetGridTop .icon-btn,
+  #cwPlusSheet .attach-item{grid-column:auto !important;justify-self:stretch;width:100%;min-height:64px;
+    padding:8px 4px;font-size:11px;border-radius:16px;gap:6px}
+  #cwPlusSheet .cw-sheet-grid > button svg,#cwPlusSheet .cw-sheet-grid > .pill-btn svg,
+  #cwPlusSheet .ctx-actions .quick-btn svg,#cwPlusSheet .ctx-actions .qa-mini svg,
+  #cwPlusSheet #cwSheetGridTop .icon-btn svg,#cwPlusSheet .attach-item svg{width:22px;height:22px}
+}
 `;
         (doc.head || doc.documentElement).appendChild(style);
       }
@@ -27964,7 +28004,44 @@ function buildPrompt(cardData, cardGenerated, messages, agentDirective) {
       function _cwOpenPlusSheet() {
         const sheet = doc.getElementById('cwPlusSheet');
         const btn = doc.getElementById('chatAttachBtn');
+        const cp = doc.getElementById('composer');
         if (!sheet) return;
+        // ★3.1.57 移动竖屏：面板高度贴合软键盘（点 ⊕ 瞬间键盘通常仍在；无实测时按视口比例兜底），
+        // 并按 composer 原底边到视口底的留白（含安全区）校准上移量，使输入栏底边与面板顶边精确贴合。
+        // 仅移动竖屏启用；PC/平板保持原分组面板，不写抬升 class 与变量。
+        try {
+          if (_cwIsMobileComposer()) {
+            // 移动 .chat-panel 的 transform 会形成独立堆叠上下文，而 sheet 默认挂在 .main 下、
+            // 与 composer 不在同一上下文，z-1202 的 composer 会被 z-1100 的 sheet/mask 整体盖住（抬升的输入栏点不到）。
+            // 打开时把 sheet 挂进 composer 所在的 .chat-panel，使二者同上下文、composer 稳定位于 mask 之上；关闭时移回原父节点。
+            const chatPanel = cp ? cp.closest('.chat-panel') : null;
+            if (chatPanel && sheet.parentElement !== chatPanel) {
+              if (!sheet.__cwOrigParent) sheet.__cwOrigParent = sheet.parentElement;
+              chatPanel.appendChild(sheet);
+            }
+            const win = doc.defaultView || window;
+            let kb = 0;
+            try {
+              const vv = win.visualViewport;
+              if (vv) {
+                const cur = Math.max(0, win.innerHeight - vv.height - (vv.offsetTop || 0));
+                if (cur > 120) { kb = cur; try { win.__cwLastKbH = kb; } catch (_) {} }
+                else if (win.__cwLastKbH) { kb = win.__cwLastKbH; }
+              }
+            } catch (_) {}
+            if (!kb) kb = Math.round(win.innerHeight * 0.46);
+            kb = Math.max(250, Math.min(420, kb));
+            sheet.style.setProperty('--cw-plus-h', kb + 'px');
+            if (cp) {
+              // 打开前 composer 处于原位（关闭时已移除 is-plus-open），测量其底边到视口底的留白
+              const before = cp.getBoundingClientRect();
+              const gap = Math.max(0, win.innerHeight - before.bottom);
+              const lift = Math.max(0, kb - gap);
+              cp.style.setProperty('--cw-composer-lift', lift + 'px');
+              cp.classList.add('is-plus-open');
+            }
+          }
+        } catch (_) {}
         sheet.classList.add('is-open');
         sheet.setAttribute('aria-hidden', 'false');
         if (btn) { btn.classList.add('is-open'); btn.setAttribute('aria-expanded', 'true'); }
@@ -27973,10 +28050,19 @@ function buildPrompt(cardData, cardGenerated, messages, agentDirective) {
       function _cwClosePlusSheet() {
         const sheet = doc.getElementById('cwPlusSheet');
         const btn = doc.getElementById('chatAttachBtn');
+        const cp = doc.getElementById('composer');
         if (!sheet) return;
         sheet.classList.remove('is-open');
         sheet.setAttribute('aria-hidden', 'true');
         if (btn) { btn.classList.remove('is-open'); btn.setAttribute('aria-expanded', 'false'); }
+        // ★3.1.57 复位 composer：移除抬升 class 与校准变量，transform 平滑回落至文档流原位
+        if (cp) { cp.classList.remove('is-plus-open'); cp.style.removeProperty('--cw-composer-lift'); }
+        // 移动打开时 sheet 被挂进 .chat-panel，关闭后移回原父节点（.main），恢复默认 DOM 层级与 PC 行为
+        try {
+          if (sheet.__cwOrigParent && sheet.parentElement !== sheet.__cwOrigParent) {
+            sheet.__cwOrigParent.appendChild(sheet);
+          }
+        } catch (_) {}
       }
       function _cwTogglePlusSheet() {
         const sheet = doc.getElementById('cwPlusSheet');
@@ -28012,6 +28098,27 @@ function buildPrompt(cardData, cardGenerated, messages, agentDirective) {
             // Agent 动作 / 顶栏操作：点击后收起
             if (t.closest('#cwSheetGridAgent') || t.closest('#cwSheetGridTop')) { setTimeout(_cwClosePlusSheet, 180); }
           });
+        }
+        // ★3.1.57 移动竖屏：点输入框即收起加号面板并由本次点击自然呼出键盘；同时记忆软键盘高度供面板贴合
+        const ci = doc.getElementById('chatInput');
+        if (ci && !ci.__cwPlusKbBound) {
+          ci.__cwPlusKbBound = true;
+          const win = doc.defaultView || window;
+          const rememberKb = function () {
+            try {
+              const vv = win.visualViewport;
+              if (!vv) return;
+              const kb = Math.max(0, win.innerHeight - vv.height - (vv.offsetTop || 0));
+              if (kb > 120) win.__cwLastKbH = kb;
+            } catch (_) {}
+          };
+          ci.addEventListener('focus', function () {
+            const s = doc.getElementById('cwPlusSheet');
+            if (s && s.classList.contains('is-open')) _cwClosePlusSheet();
+            setTimeout(rememberKb, 300);
+            setTimeout(rememberKb, 700);
+          });
+          try { if (win.visualViewport) win.visualViewport.addEventListener('resize', rememberKb, { passive: true }); } catch (_) {}
         }
       }
 
