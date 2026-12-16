@@ -560,9 +560,9 @@ assert.match(v329, /setCurrentMessages\(_cardMsgs\)/, '导入消息应经统一�
 assert.match(v329, /rerenderChatMessages\(\)/, '导入后应重渲染消息');
 assert.match(v329, /saveToStorage\(\)/, '导入后应持久化');
 // ⑦ 版本号三处同步
-assert.equal(v329.match(/const CW_EXT_VERSION = '([^']+)'/)[1], '3.1.54');
-assert.equal(index.match(/const VERSION = '([^']+)'/)[1], '3.1.54');
-assert.equal(manifest.version, '3.1.54');
+assert.equal(v329.match(/const CW_EXT_VERSION = '([^']+)'/)[1], '3.1.55');
+assert.equal(index.match(/const VERSION = '([^']+)'/)[1], '3.1.55');
+assert.equal(manifest.version, '3.1.55');
 
 // ===== 3.1.46：去掉黄色暂停 UI + 长按真正停止 =====
 assert.doesNotMatch(v329, /svgIcon\('stop', 16, 'stop-icon'\)/, '生成中不再注入黄色暂停方块图标');
@@ -687,6 +687,11 @@ assert.match(v329, /ta\.focus\(\{ preventScroll: true \}\)/, '键盘已呼出时
 assert.match(v329, /doc\.activeElement !== ta/, '动画结束后仅在失焦时补 focus，避免重复弹键盘');
 assert.doesNotMatch(v329, /mask\.addEventListener\('click', function \(\) \{ _cwCloseComposerExpand/, '遮罩点击不得再触发收起（展开态仅缩放按钮可收起）');
 assert.match(v329, /v: '3\.1\.54'/, '应用内更新日志应有 3.1.54 条目');
+
+// ===== 3.1.55：修复移动遮罩跨堆叠上下文遮挡按钮/输入框 =====
+assert.match(v329, /if \(_cwIsMobileComposer\(\)\) \{ const cp = composer\.closest\('\.chat-panel'\); if \(cp\) return cp; \}/, '移动展开遮罩应挂到 .chat-panel，与 composer 处于同一堆叠上下文');
+assert.match(v329, /const maskRoot = _cwFlipMountRoot\(\);/, '遮罩初始化挂载根应复用 _cwFlipMountRoot，避免首次展开落在错误上下文');
+assert.match(v329, /v: '3\.1\.55'/, '应用内更新日志应有 3.1.55 条目');
 
 // ===== 3.1.34：左上角模型徽章 / 世界书条目窄窗防挤压 / 条目吸顶与折叠滚动校正 =====
 assert.match(v329, /id="cwModelBadge"/, '顶栏应有当前模型徽章容器');

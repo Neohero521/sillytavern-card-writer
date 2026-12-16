@@ -1615,7 +1615,7 @@
   //      全部内容当思考——消息[4] 实测思考 82→670 字全部进折叠，正文干净，假操作块消失。
   const CARDER_VERSION = 'v329.59';
   // ★v3.1.25：扩展自身版本号（index.js 注入 window.__cwBuildTag；兜底常量与 index.js/manifest/package 同步）
-  const CW_EXT_VERSION = '3.1.54';
+  const CW_EXT_VERSION = '3.1.55';
   function _cwExtVersion() {
     try {
       if (typeof window !== 'undefined' && window.__cwBuildTag) return String(window.__cwBuildTag);
@@ -18760,6 +18760,10 @@ function _cwShowChangelogModal() {
   const old = D.getElementById('cwChangelogModal');
   if (old && old.parentNode) old.parentNode.removeChild(old);
   const ENTRIES = [
+    { v: '3.1.55', date: '2026-12-16', items: [
+      '修复移动竖屏展开后右上角缩放按钮点不动、点击输入区无法呼出键盘的回归：移动三栏 .chat-panel 的滑入 transform 会形成独立堆叠上下文，而展开遮罩此前挂在 .app 下，跨容器盖住了被困在 .chat-panel 内的展开面板（按钮与文本框的触摸/点击实际落在透明遮罩上）。现移动展开时遮罩改挂 .chat-panel，与 composer 处于同一堆叠上下文，展开面板（z-1250）稳定位于遮罩（z-1240）之上；PC 端仍挂 .app 保持全屏压暗遮罩。',
+      '展开态仍仅允许右上角缩放按钮收起（遮罩/空白点击不收起，PC 保留 Esc）；3.1.54 的键盘保持（按钮 mousedown 不抢焦点、键盘已呼出时在展开手势内同步 focus、动画结束不重复 focus）保留。'
+    ]},
     { v: '3.1.54', date: '2026-12-16', items: [
       '修复移动竖屏展开时软键盘先收起再重新弹出的问题：展开/收起按钮按下时阻止其抢占输入框焦点，键盘已呼出时在展开同一手势内保持焦点，动画结束后不再重复 focus。',
       '展开态不再响应遮罩/空白区域点击收起，仅右上角缩放按钮可收起（PC 保留 Esc 快捷键），避免误触导致面板意外缩回。'
@@ -28077,11 +28081,17 @@ function buildPrompt(cardData, cardGenerated, messages, agentDirective) {
         if (!cia) return;
         try { if (cia.__cwLockedH) { cia.style.height = ''; delete cia.__cwLockedH; } } catch (_) {}
       }
-      // 遮罩与 composer 必须处于同一堆叠上下文：mask 挂到 composer 最近的 .app（isolation:isolate），
-      // 否则 mask 在 body(z-1240) 会盖住被困在 .app 上下文内的 composer(z-1250)，导致收起钮/文本区被遮罩拦截
+      // 遮罩与 composer 必须处于同一堆叠上下文，否则 mask(z-1240) 会盖住被困在嵌套上下文里的 composer(z-1250)，
+      // 导致收起钮/文本区被遮罩拦截。3.1.55 真机回归：移动 .chat-panel 的滑入 transform 会形成独立堆叠上下文，
+      // 仅挂 .app 时 mask 跨容器盖住整个移动面板（按钮与输入框的触摸实际落在透明遮罩上，表现为按钮点不动、键盘呼不出）。
+      // 移动：composer 相对 .chat-panel 浮层且 .chat-panel 有 transform，mask 必须挂进 .chat-panel 同一上下文；
+      // PC：.chat-panel 无 transform，挂 .app（isolation:isolate）保持全屏压暗遮罩与 composer 同上下文。
       function _cwFlipMountRoot() {
         const composer = doc.getElementById('composer');
-        if (composer && composer.closest) { const app = composer.closest('.app'); if (app) return app; }
+        if (composer && composer.closest) {
+          if (_cwIsMobileComposer()) { const cp = composer.closest('.chat-panel'); if (cp) return cp; }
+          const app = composer.closest('.app'); if (app) return app;
+        }
         return doc.body;
       }
       function _cwFlipRect(el) {
@@ -28328,8 +28338,8 @@ function buildPrompt(cardData, cardGenerated, messages, agentDirective) {
             mask = doc.createElement('div');
             mask.id = 'cwComposerExpandMask';
             mask.className = 'cw-composer-expand-mask';
-            // 挂到 composer 所在的 .app 堆叠上下文，避免 body 级 mask 盖住被困在 .app 内的展开面板
-            const maskRoot = (composer.closest && composer.closest('.app')) || doc.body;
+            // 初始挂载根与展开时一致（移动 .chat-panel / PC .app），避免首次展开前 mask 落在错误堆叠上下文
+            const maskRoot = _cwFlipMountRoot();
             maskRoot.appendChild(mask);
           }
           if (!mask.__cwBound) {
