@@ -560,9 +560,9 @@ assert.match(v329, /setCurrentMessages\(_cardMsgs\)/, '导入消息应经统一�
 assert.match(v329, /rerenderChatMessages\(\)/, '导入后应重渲染消息');
 assert.match(v329, /saveToStorage\(\)/, '导入后应持久化');
 // ⑦ 版本号三处同步
-assert.equal(v329.match(/const CW_EXT_VERSION = '([^']+)'/)[1], '3.1.61');
-assert.equal(index.match(/const VERSION = '([^']+)'/)[1], '3.1.61');
-assert.equal(manifest.version, '3.1.61');
+assert.equal(v329.match(/const CW_EXT_VERSION = '([^']+)'/)[1], '3.1.62');
+assert.equal(index.match(/const VERSION = '([^']+)'/)[1], '3.1.62');
+assert.equal(manifest.version, '3.1.62');
 
 // ===== 3.1.46：去掉黄色暂停 UI + 长按真正停止 =====
 assert.doesNotMatch(v329, /svgIcon\('stop', 16, 'stop-icon'\)/, '生成中不再注入黄色暂停方块图标');
@@ -796,6 +796,22 @@ assert.doesNotMatch(v329, /#composer\.can-expand \.chat-input\{padding-right:38p
 assert.match(v329, /\.composer\.can-expand \.chat-input\{padding-right:38px\}/, 'PC / 横屏纵向布局应保留 38px 右内边距');
 // ④ changelog 3.1.61
 assert.match(v329, /v: '3\.1\.61'/, '应用内更新日志应有 3.1.61 条目');
+
+// ===== 3.1.62：消息导航以用户消息为目录 =====
+// ① 导航构建只收集 .chat-msg.user（从全部消息中过滤）
+assert.match(v329, /const userNodes = allNodes\.filter\(function\(n\)\s*\{\s*return n\.classList\.contains\('user'\);\s*\}\)/, '消息导航应只过滤用户消息');
+// ② 目录条目遍历用户消息子集
+assert.match(v329, /userNodes\.forEach\(function\(n, i\)/, '导航条目应遍历用户消息子集');
+// ③ 点击条目滚动定位到目标用户节点
+assert.match(v329, /if \(target\) _cwScrollToMsgNode\(target\)/, '点击导航项应滚动定位到对应用户消息');
+// ④ 无用户消息时的空态节点 / 样式
+assert.match(v329, /mnp-empty/, '无用户消息时应有空态节点 / 样式');
+// ⑤ 不再混合渲染 AI / 我 角色标签（旧 isUser 分支已移除）
+assert.doesNotMatch(v329, /\(isUser \? '我' : 'AI'\)/, '消息导航不应再混合渲染 AI 角色标签');
+// ⑥ 按钮 title 同步为跳转我的消息
+assert.match(v329, /消息导航：跳转我的消息/, '消息导航按钮 title 应说明跳转我的消息');
+// ⑦ changelog 3.1.62
+assert.match(v329, /v: '3\.1\.62'/, '应用内更新日志应有 3.1.62 条目');
 
 // ===== 3.1.34：左上角模型徽章 / 世界书条目窄窗防挤压 / 条目吸顶与折叠滚动校正 =====
 assert.match(v329, /id="cwModelBadge"/, '顶栏应有当前模型徽章容器');

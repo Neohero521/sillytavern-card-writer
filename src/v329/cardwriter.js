@@ -1615,7 +1615,7 @@
   //      全部内容当思考——消息[4] 实测思考 82→670 字全部进折叠，正文干净，假操作块消失。
   const CARDER_VERSION = 'v329.59';
   // ★v3.1.25：扩展自身版本号（index.js 注入 window.__cwBuildTag；兜底常量与 index.js/manifest/package 同步）
-  const CW_EXT_VERSION = '3.1.61';
+  const CW_EXT_VERSION = '3.1.62';
   function _cwExtVersion() {
     try {
       if (typeof window !== 'undefined' && window.__cwBuildTag) return String(window.__cwBuildTag);
@@ -4103,6 +4103,7 @@ body.modal-open{overflow:hidden}
 .mnp-item .mnp-role.user{background:var(--accent-soft);color:var(--accent-deep)}
 .mnp-item .mnp-snip{flex:1;min-width:0;font-size:.78em;color:var(--ink-soft);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .mnp-item .mnp-time{flex:none;font-size:.68em;color:var(--muted)}
+.msg-nav-pop-list .mnp-empty{padding:20px 12px;text-align:center;font-size:.78em;color:var(--muted)}
 @keyframes cwMsgNavIn{from{opacity:0;transform:translateY(6px) scale(.98)}to{opacity:1;transform:none}}
 @keyframes cwMsgFlash{0%{box-shadow:0 0 0 0 rgba(65,118,230,.45)}100%{box-shadow:0 0 0 14px rgba(65,118,230,0)}}
 .chat-msg.cw-msg-flash .bubble{animation:cwMsgFlash 1.1s ease-out 1}
@@ -7521,7 +7522,7 @@ html[data-theme="dark"] .chat-msg.assistant .bubble pre{background:#161618}
     '<div class="chat-scroll-wrap">' +
     '<div class="chat-messages" id="chatMessages"></div>' +
     '<button class="jump-latest" id="jumpLatestBtn" type="button">' + svgIcon('arrowDown', 13) + ' 新消息</button>' +
-    '<div class="scroll-btns" id="scrollBtns"><button id="scrollTopBtn" title="滚动到顶部" aria-label="滚动到顶部" style="display:none">' + svgIcon('arrowToTop', 14) + '</button><button id="prevMsgBtn" title="上一条消息" aria-label="上一条消息">' + svgIcon('chevronUp', 14) + '</button><button id="msgNavBtn" title="消息导航：跳转任意消息" aria-label="消息导航">' + svgIcon('msgNav', 14) + '</button><button id="nextMsgBtn" title="下一条消息" aria-label="下一条消息">' + svgIcon('chevronDown', 14) + '</button><button id="scrollBottomBtn" title="滚动到底部" aria-label="滚动到底部">' + svgIcon('arrowToBottom', 14) + '</button></div>' +
+    '<div class="scroll-btns" id="scrollBtns"><button id="scrollTopBtn" title="滚动到顶部" aria-label="滚动到顶部" style="display:none">' + svgIcon('arrowToTop', 14) + '</button><button id="prevMsgBtn" title="上一条消息" aria-label="上一条消息">' + svgIcon('chevronUp', 14) + '</button><button id="msgNavBtn" title="消息导航：跳转我的消息" aria-label="消息导航（我的消息）">' + svgIcon('msgNav', 14) + '</button><button id="nextMsgBtn" title="下一条消息" aria-label="下一条消息">' + svgIcon('chevronDown', 14) + '</button><button id="scrollBottomBtn" title="滚动到底部" aria-label="滚动到底部">' + svgIcon('arrowToBottom', 14) + '</button></div>' +
     '<div class="msg-nav-pop" id="msgNavPopover" hidden></div>' +
     '</div>' +
     // ★v203 #4 turn-navigator：轮次导航侧边栏
@@ -18816,6 +18817,9 @@ function _cwShowChangelogModal() {
   const old = D.getElementById('cwChangelogModal');
   if (old && old.parentNode) old.parentNode.removeChild(old);
   const ENTRIES = [
+    { v: '3.1.62', date: '2026-12-17', items: [
+      '消息导航弹层改为以用户消息为目录：此前按顺序列出全部消息，AI 思考 / 执行消息占多数，导航被噪声淹没；现只收集用户发送的消息（.chat-msg.user），按用户发言顺序编号、统一显示「我」标签与摘要，当前视口附近的用户消息高亮，点击平滑滚动并闪烁定位；没有用户消息时显示空态。相邻上一条 / 下一条仍在全部消息间逐条跳转，不受影响。'
+    ]},
     { v: '3.1.61', date: '2026-12-16', items: [
       '修复移动竖屏软键盘弹出、输入多行文本时主输入框右侧空出一条竖白的问题：3.1.57 移动 row 布局下展开钮已绝对定位到右侧按钮列上方、与文本框水平不重叠，但仍沿用 PC 纵向布局为展开钮预留的 textarea 右内边距 38px，导致多行文本每行右侧空出一截；现移动竖屏文本框右内边距与左侧对称收为 4px、文本占满输入区，PC / 手机横屏（>480px 纵向布局）仍保留 38px 避让右上展开钮，移动单行与展开全屏态不受影响。'
     ]},
@@ -26451,24 +26455,32 @@ function buildPrompt(cardData, cardGenerated, messages, agentDirective) {
         const msgNavPop = doc.getElementById('msgNavPopover');
         function _cwBuildMsgNav() {
           if (!msgNavPop || !cm) return;
-          const nodes = _cwMsgNodes();
-          const cur = _cwCurrentMsgIndex(nodes);
-          let html = '<div class="msg-nav-pop-head">' + svgIcon('msgNav', 14) + '<span>消息导航</span><span class="mnp-count">' + nodes.length + ' 条</span></div><div class="msg-nav-pop-list">';
-          nodes.forEach(function(n, i) {
-            const isUser = n.classList.contains('user');
-            const snip = (n.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 60) || '(空消息)';
-            html += '<button class="mnp-item' + (i === cur ? ' is-current' : '') + '" data-idx="' + i + '" type="button" title="' + _escapeHtml(snip) + '">' +
-              '<span class="mnp-idx">#' + (i + 1) + '</span>' +
-              '<span class="mnp-role' + (isUser ? ' user' : '') + '">' + (isUser ? '我' : 'AI') + '</span>' +
-              '<span class="mnp-snip">' + _escapeHtml(snip) + '</span></button>';
-          });
+          // ★3.1.62 消息导航以「用户消息」为目录主体：只收集 .chat-msg.user，
+          //   不再把 AI 思考 / 执行消息混入导航；序号按用户发言顺序编号。
+          const allNodes = _cwMsgNodes();
+          const userNodes = allNodes.filter(function(n) { return n.classList.contains('user'); });
+          const cur = _cwCurrentMsgIndex(userNodes);
+          let html = '<div class="msg-nav-pop-head">' + svgIcon('msgNav', 14) + '<span>消息导航</span><span class="mnp-count">' + userNodes.length + ' 条</span></div><div class="msg-nav-pop-list">';
+          if (!userNodes.length) {
+            html += '<div class="mnp-empty">暂无你的消息</div>';
+          } else {
+            userNodes.forEach(function(n, i) {
+              const snip = (n.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 60) || '(空消息)';
+              html += '<button class="mnp-item' + (i === cur ? ' is-current' : '') + '" data-idx="' + i + '" type="button" title="' + _escapeHtml(snip) + '">' +
+                '<span class="mnp-idx">#' + (i + 1) + '</span>' +
+                '<span class="mnp-role user">我</span>' +
+                '<span class="mnp-snip">' + _escapeHtml(snip) + '</span></button>';
+            });
+          }
           html += '</div>';
           msgNavPop.innerHTML = html;
           msgNavPop.querySelectorAll('.mnp-item').forEach(function(b) {
             b.addEventListener('click', function() {
               const idx = parseInt(b.getAttribute('data-idx'), 10);
-              const nodes2 = _cwMsgNodes();
-              _cwScrollToMsgNode(nodes2[idx]);
+              // 点击时重新取一次用户节点，避免弹层打开期间聊天重渲染导致引用失效
+              const fresh = _cwMsgNodes().filter(function(n) { return n.classList.contains('user'); });
+              const target = fresh[idx] || userNodes[idx];
+              if (target) _cwScrollToMsgNode(target);
               msgNavPop.hidden = true;
               if (msgNavBtn) msgNavBtn.classList.remove('is-active');
             });
