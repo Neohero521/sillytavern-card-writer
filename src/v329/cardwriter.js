@@ -1615,7 +1615,7 @@
   //      全部内容当思考——消息[4] 实测思考 82→670 字全部进折叠，正文干净，假操作块消失。
   const CARDER_VERSION = 'v329.59';
   // ★v3.1.25：扩展自身版本号（index.js 注入 window.__cwBuildTag；兜底常量与 index.js/manifest/package 同步）
-  const CW_EXT_VERSION = '3.1.62';
+  const CW_EXT_VERSION = '3.1.63';
   function _cwExtVersion() {
     try {
       if (typeof window !== 'undefined' && window.__cwBuildTag) return String(window.__cwBuildTag);
@@ -3766,17 +3766,14 @@ svg.ic{display:inline-block;vertical-align:-.18em;flex-shrink:0;transition:color
 .pv-section .pv-entry summary::before{content:'▸';color:var(--muted);font-size:.9em;transition:transform .25s cubic-bezier(.4,0,.2,1);flex-shrink:0}
 .pv-section .pv-entry[open] summary::before{transform:rotate(90deg);color:var(--accent)}
 /* —— 预览面板条目折叠头的悬浮删除按钮（不用点进去编辑弹窗再删）—— */
-.pv-entry-summary-main{flex:1 1 140px;min-width:96px;display:inline-flex;align-items:center;gap:6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.pv-entry-summary-tags{flex:0 1 auto;min-width:0;display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:flex-end}
-.pv-entry-summary-tags .sec-right{display:inline-flex;align-items:center;flex-wrap:wrap;justify-content:flex-end;gap:4px;min-width:0}
-/* ★3.1.34 PC 窗口收窄（三栏压缩 / 笔记本屏）时：标签组换到名称下方整行左对齐，名称始终保留可见宽度，不再被挤没 */
-@media (max-width:1400px){
-  .pv-section .pv-entry summary{row-gap:6px}
-  .pv-entry-summary-tags{flex:1 1 100%;justify-content:flex-start}
-  .pv-entry-summary-tags .sec-right{justify-content:flex-start}
-}
-.pv-entry-del{flex-shrink:0;display:none;align-items:center;justify-content:center;width:20px;height:20px;border:none;border-radius:4px;background:transparent;color:var(--muted);cursor:pointer;font-size:12px;line-height:1;padding:0;margin-left:2px}
-.pv-section .pv-entry summary:hover .pv-entry-del{display:inline-flex}
+/* ★3.1.63 世界书条目：元信息（字数/常驻触发/P/删除）固定在标题右侧同一行，不再换到标题下方占第二行 */
+.pv-section .pv-entry.pv-entry-wb summary{flex-wrap:nowrap}
+.pv-entry-summary-main{flex:1 1 0;min-width:56px;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pv-entry-summary-tags{flex:0 1 auto;min-width:0;display:inline-flex;align-items:center;gap:6px;flex-wrap:nowrap;justify-content:flex-end;overflow:hidden}
+.pv-entry-summary-tags .sec-right{display:inline-flex;align-items:center;flex-wrap:nowrap;justify-content:flex-end;gap:4px;min-width:0;overflow:hidden}
+/* ★3.1.63 反转 3.1.34 的窄屏换行：元信息始终在标题右侧；空间不足时标题省略、标签组内次要标签收缩，删除叉叉始终可见 */
+.pv-entry-del{flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border:none;border-radius:6px;background:transparent;color:var(--muted);cursor:pointer;padding:0;margin-left:2px;transition:background .15s ease,color .15s ease}
+.pv-entry-del svg{width:13px;height:13px}
 .pv-entry-del:hover{background:var(--terra-soft);color:var(--terra-text)}
 /* —— 预览-世界书：搜索/筛选/批量操作工具条 —— */
 .pv-filter-bar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:6px 2px 8px}
@@ -18817,6 +18814,9 @@ function _cwShowChangelogModal() {
   const old = D.getElementById('cwChangelogModal');
   if (old && old.parentNode) old.parentNode.removeChild(old);
   const ENTRIES = [
+    { v: '3.1.63', date: '2026-12-17', items: [
+      '预览面板「世界设定集」条目卡片紧凑化：把原本折到标题下方第二行的 ~Token 字数、常驻/触发徽章、P 优先级与删除钮全部移到条目标题右侧同一行，标题过长时以省略号让位，手机竖屏 / 横屏 / PC 窄窗都不再换行占高；删除钮由垃圾桶 emoji 改为常显的叉叉（×）图标，触屏可直接点击；P 标签增加悬停说明（ST 插入位置 position，P- 表示未显式设置）。脚本、正则等其他折叠条目沿用原布局，不受影响。'
+    ]},
     { v: '3.1.62', date: '2026-12-17', items: [
       '消息导航弹层改为以用户消息为目录：此前按顺序列出全部消息，AI 思考 / 执行消息占多数，导航被噪声淹没；现只收集用户发送的消息（.chat-msg.user），按用户发言顺序编号、统一显示「我」标签与摘要，当前视口附近的用户消息高亮，点击平滑滚动并闪烁定位；没有用户消息时显示空态。相邻上一条 / 下一条仍在全部消息间逐条跳转，不受影响。'
     ]},
@@ -44091,7 +44091,7 @@ async function clearSnapshotsAfter(msgIndex) {
             const _isEmptyMvu = _nv.content == null && _nv.mvu;
             const eTok = countTokens(_dispContent);
             const constTag = e.constant ? '<span class="pv-tag ok">常驻</span>' : '<span class="pv-tag">触发</span>';
-            const posTag = '<span class="pv-tag">P' + (e.position == null ? '-' : e.position) + '</span>';
+            const posTag = '<span class="pv-tag" title="ST 插入位置 position：P- 表示未显式设置，按默认位置注入；数值对应角色定义 / 示例 / 深度等注入点">P' + (e.position == null ? '-' : e.position) + '</span>';
             const depTag = (e.depth != null) ? '<span class="pv-tag">D' + e.depth + '</span>' : '';
             const disabledTag = _effectiveEntryEnabled(e.comment || '', e) === false ? '<span class="pv-tag off">禁用</span>' : '';
             const grp = (e.extensions && e.extensions.group) || '';
@@ -44102,12 +44102,12 @@ async function clearSnapshotsAfter(msgIndex) {
             const _hlKind = agentHighlight[label];
             const hlCls = _hlKind === 'new' ? ' pv-agent-new' : (_hlKind === 'mod' ? ' pv-agent-mod' : '');
             const hlTag = _hlKind === 'new' ? '<span class="pv-tag hlnew">🆕Agent新增</span>' : (_hlKind === 'mod' ? '<span class="pv-tag hlmod">✏️Agent修改</span>' : '');
-            eH += '<details class="pv-entry' + (_pvFilter.selected[label] ? ' selected' : '') + hlCls + '" data-pv-comment="' + escHtml(label) + '"' + (_pvExpanded[label] ? ' open' : '') + '><summary>' +
+            eH += '<details class="pv-entry pv-entry-wb' + (_pvFilter.selected[label] ? ' selected' : '') + hlCls + '" data-pv-comment="' + escHtml(label) + '"' + (_pvExpanded[label] ? ' open' : '') + '><summary>' +
               checkBox +
               '<span class="pv-entry-summary-main" title="' + escHtml(label) + '">' + escHtml(label) + '</span>' +
               '<span class="pv-entry-summary-tags">' +
               '<span class="sec-right" style="margin-right:0">~' + eTok + 'T ' + constTag + posTag + depTag + grpTag + disabledTag + hlTag + (_isEmptyMvu ? '<span class="pv-tag off">导出自动生成</span>' : '') + '</span>' +
-              '<button type="button" class="pv-entry-del" data-pv-entry-del data-entry-comment="' + escHtml(label) + '" title="删除该条目">🗑</button>' +
+              '<button type="button" class="pv-entry-del" data-pv-entry-del data-entry-comment="' + escHtml(label) + '" title="删除该条目" aria-label="删除该条目">' + svgIcon('close', 13) + '</button>' +
               '</span>' +
               '</summary>' +
               '<div class="pv-entry-body"><div class="pv-entry-content pv-editable" data-edit-type="entry" data-edit-index="' + allEntries.indexOf(e) + '">' + escHtml(_dispContent) + (_isEmptyMvu ? '<div class="pv-empty">（内容为空，导出角色卡时会自动生成默认内容）</div>' : '') + '</div></div></details>';
