@@ -1615,7 +1615,7 @@
   //      全部内容当思考——消息[4] 实测思考 82→670 字全部进折叠，正文干净，假操作块消失。
   const CARDER_VERSION = 'v329.59';
   // ★v3.1.25：扩展自身版本号（index.js 注入 window.__cwBuildTag；兜底常量与 index.js/manifest/package 同步）
-  const CW_EXT_VERSION = '3.1.63';
+  const CW_EXT_VERSION = '3.1.64';
   function _cwExtVersion() {
     try {
       if (typeof window !== 'undefined' && window.__cwBuildTag) return String(window.__cwBuildTag);
@@ -8904,6 +8904,27 @@ html[data-theme="dark"] .chat-msg.assistant .bubble pre{background:#161618}
   // ===== 内容特征推断：AI 不显式写字段时，按 comment/content 语义智能补默认 =====
   // 优先级：AI 显式元信息 > 此推断 > 模板 > 通用兜底
   // ★松绑2.6：只做最基础的"位置建议"，不再强制 constant（comment 出现"角色"不必然常驻——用户可能想要"提到才展开"）
+  // ===== 3.1.64：@D 注入深度推断（只有 position=4/at_depth 才有意义）=====
+  // 酒馆 1.19.1 实测机制（world-info.js:5204 / script.js:4671 / script.js:5624-5675）：
+  //   · 只有 position===atDepth(4) 的条目才读 depth；其余位置写了也不生效。
+  //   · depth=0 → 插在聊天最后一条消息【之后】（离生成点最近、影响最强）
+  //     depth=1 → 插在最后一条消息【之前】；depth=2 → 插在倒数第 2 条之前……越大越靠前越弱。
+  //   · 同 depth + 同 role 的多条会合并成一条消息，order 决定合并顺序（小在前）。
+  // 用户实况：以前新建条目 depth 一律兜底 4（=塞到 4 条消息之前），"当前状态"类条目离生成点太远。
+  function _inferAtDepth(comment, content) {
+    const cmt = String(comment || '');
+    const c = cmt + '\n' + String(content || '').slice(0, 600);
+    // MVU 系统条目深度由模板强约束（变量列表 1 / 更新规则 0），推断不介入，交给模板
+    if (/InitVar|初始变量|变量列表|变量当前状态|更新规则|输出格式|占位符提醒|状态栏|变量更新/.test(cmt)) return null;
+    // 远期信息：靠前放置，不抢当前回合注意力
+    if (/伏笔|回忆|往事|旧事|童年|多年前|预言|秘辛|传说|远期/.test(c)) return 5;
+    // 强时效：贴到生成点
+    if (/紧急|正在|刚刚|本轮|此刻|马上|立即|实时/.test(c)) return 1;
+    // 当前状态/剧情进度/任务/场景：近期层
+    if (/当前|现状|进度|任务|场景|在场|剧情/.test(c)) return 2;
+    return 4;
+  }
+
   function inferEntryConfig(comment, content) {
     const cfg = {};
     const cmt = String(comment || '');
@@ -8964,6 +8985,12 @@ html[data-theme="dark"] .chat-msg.assistant .bubble pre{background:#161618}
       cfg.constant = true;
     } else if (/随词触发|触发词|偶尔|随机|特定场景|NPC|对话|示例|道具|事件|地点|场景/.test(c)) {
       cfg.constant = false;
+    }
+    // 3.1.64：@D 深度推断——仅 position=4（at_depth）需要，按语义给 1/2/4/5，
+    //   避免"所有条目一律 depth=4"（用户实况：写条目深度固定，改一次又被打回 4）
+    if (cfg.position === 4 && cfg.depth == null) {
+      const _d = _inferAtDepth(cmt, body);
+      if (_d != null) cfg.depth = _d;
     }
     return cfg;
   }
@@ -10083,7 +10110,7 @@ html[data-theme="dark"] .chat-msg.assistant .bubble pre{background:#161618}
     '【条目元素参考清单（生成/修改条目时按需参考：使用默认值不必写，需要自定义才写元信息行）】\n' +
     '决策方式：使用默认值→不必写进操作块；需要自定义→用元信息行（字段名=值；驼峰/蛇形均可，如 ignoreBudget 与 ignore_budget 等价，matchWholeWords 与 match_whole_words 等价）。\n' +
     '40元素速查表（★=生成时必须主动判断的字段）：\n' +
-    '★key=触发词(按内容与世界观术语拟2-6个中文,逗号分隔) · keysecondary=次要关键词(secondary过滤用) · ★comment=条目名(<自定义条目>XX) · ★content=正文(YAML中文格式,完整独立) · ★constant=常驻true/随词触发false · vectorized=向量匹配(语义检索时true) · ★selective=次要过滤开关 · ★selectiveLogic=0-3(0=AND_ANY) · addMemo=备注进正文 · ★order=排序【小在前/大在后/越靠后权重越高：基础设定60~100/人物档案100~150/当前强约束200~300；严禁给"当前任务"设小order】 · ★position=0-7(0=常驻before/1=人物档案/2-3=作者注/4=当前剧情@D/5-6=示例/7=输出口) · disable=禁用 · ignoreBudget=重要常驻强制注入true · excludeRecursion=不被递归激活 · preventRecursion=不触发递归 · delayUntilRecursion=递归延迟层级 · probability=触发概率(默认100,低频20-50) · useProbability=启用概率 · depth=扫描深度(默认4,仅position=4生效) · role=0-3(仅position=4:0=system/1=user/2=assistant) · outletName(仅position=7) · group=互斥分组 · groupOverride=分组按order优先 · groupWeight=分组权重 · scanDepth=条目级扫描深度(默认null继承全局) · caseSensitive=大小写敏感(中文默认null) · ★matchWholeWords=全词匹配【中文必须false!】 · useGroupScoring=组评分 · automationId=脚本自动化ID · sticky=黏性持续N条(默认null) · cooldown=冷却N条(默认null) · delay=延迟N条(默认null) · triggers=生成触发器(默认空=所有场景;可选normal/continue/impersonate/swipe/regenerate/quiet) · characterFilter=角色过滤{"names":[],"tags":[],"isExclude":false} · matchCharacterDescription/Personality/Scenario/PersonaDescription/CharacterDepthPrompt/CreatorNotes=六种角色匹配开关(默认false)\n' +
+    '★key=触发词(按内容与世界观术语拟2-6个中文,逗号分隔) · keysecondary=次要关键词(secondary过滤用) · ★comment=条目名(<自定义条目>XX) · ★content=正文(YAML中文格式,完整独立) · ★constant=常驻true/随词触发false · vectorized=向量匹配(语义检索时true) · ★selective=次要过滤开关 · ★selectiveLogic=0-3(0=AND_ANY) · addMemo=备注进正文 · ★order=排序【小在前/大在后/越靠后权重越高：基础设定60~100/人物档案100~150/当前强约束200~300；严禁给"当前任务"设小order】 · ★position=0-7(0=常驻before/1=人物档案/2-3=作者注/4=当前剧情@D/5-6=示例/7=输出口) · disable=禁用 · ignoreBudget=重要常驻强制注入true · excludeRecursion=不被递归激活 · preventRecursion=不触发递归 · delayUntilRecursion=递归延迟层级 · probability=触发概率(默认100,低频20-50) · useProbability=启用概率 · ★depth=注入深度(仅position=4才有意义：0=插在最后一条消息之后最强/1=最后一条之前/2-3=近期/4=默认/5-8=远期；非position=4不要写，写了也不生效) · role=0-3(仅position=4:0=system/1=user/2=assistant) · outletName(仅position=7) · group=互斥分组 · groupOverride=分组按order优先 · groupWeight=分组权重 · scanDepth=条目级扫描深度(默认null继承全局) · caseSensitive=大小写敏感(中文默认null) · ★matchWholeWords=全词匹配【中文必须false!】 · useGroupScoring=组评分 · automationId=脚本自动化ID · sticky=黏性持续N条(默认null) · cooldown=冷却N条(默认null) · delay=延迟N条(默认null) · triggers=生成触发器(默认空=所有场景;可选normal/continue/impersonate/swipe/regenerate/quiet) · characterFilter=角色过滤{"names":[],"tags":[],"isExclude":false} · matchCharacterDescription/Personality/Scenario/PersonaDescription/CharacterDepthPrompt/CreatorNotes=六种角色匹配开关(默认false)\n' +
     '⚠️禁止事项：禁止字段名 ignoreMaxBudget/matchCharacterNote/matchCreatorsNotes/excludeFilter；sticky/cooldown/delay 无效果时写null禁止写0；entries禁止写成数组；characterFilter禁止写成扁平数组。\n' +
     '\n' +
     '【★字段语义决策规则（本表优先于上方40元素清单；上方清单仅作字段名查阅用）】\n' +
@@ -10104,7 +10131,7 @@ html[data-theme="dark"] .chat-msg.assistant .bubble pre{background:#161618}
     '【典型条目字段配置示例】\n' +
     '· 当前剧情状态：constant=true, position=4, depth=2, order=200（⚠️强时效约束，order 必须靠后才不被前区裁掉）\n' +
     '· 世界观地理总纲：constant=true, position=0, order=80（基础打底，order 小让位给后区强约束）\n' +
-    '· 人物"白娅"：constant=false, keys=白娅,白娅小姐, position=1, order=120, depth=4, selectiveLogic=0\n' +
+    '· 人物"白娅"：constant=false, keys=白娅,白娅小姐, position=1, order=120, selectiveLogic=0（position=1 不写 depth，写了也不生效）\n' +
     '· 稀有事件"月圆之夜"：constant=false, keys=月圆之夜,满月, probability=30, useProbability=true, cooldown=20\n' +
     '· 伏笔"旧伤"：constant=false, keys=旧伤,伤痕, position=4, depth=5, delay=15（远期线索，深插历史）\n';
 
@@ -10174,7 +10201,7 @@ html[data-theme="dark"] .chat-msg.assistant .bubble pre{background:#161618}
     'constant=true|false        （true=常驻，false=关键词触发）\n' +
     'position=0-7               （插入位置：0=角色定义前 1=角色定义后 2/3=作者注顶/底 4=@深度 5/6=示例前/后 7=输出口）\n' +
     'selectiveLogic=0-3         （触发逻辑：0=任一命中 1=非全部 2=非任一 3=全部命中）\n' +
-    'depth=4                    （扫描深度，默认4；仅position=4生效）\n' +
+    'depth=2                    （注入深度，仅position=4生效：0=最后一条消息之后(最强)/1=最后一条之前/2-3=近期场景/4=默认/5-8=远期伏笔）\n' +
     'role=0|1|2                 （仅position=4时：0=system、1=user、2=assistant）\n' +
     'probability=100            （触发概率，默认100）\n' +
     'useProbability=true|false  （启用概率控制，默认true）\n' +
@@ -18814,6 +18841,11 @@ function _cwShowChangelogModal() {
   const old = D.getElementById('cwChangelogModal');
   if (old && old.parentNode) old.parentNode.removeChild(old);
   const ENTRIES = [
+    { v: '3.1.64', date: '2026-12-20', items: [
+      '世界书条目生成支持 @D 注入深度按语义分配：此前新建条目的深度一律兜底 4，而 AI 输出的 upsert 示例里写死 depth=4、修改条目时照抄，手动调好的深度每次改动又被打回 4。现按酒馆官方机制（只有位置 P4/at_depth 读 depth：0=插在最后一条消息之后、离生成点最近影响最强；1=最后一条之前；2-3=近期场景；4=默认；5-8=远期伏笔；同深度同身份会合并成一条消息、order 决定拼接顺序）自动推断——当前状态/任务/进度→@D2，紧急/正在进行→@D1，伏笔/回忆→@D5，其余保持 4；MVU 系统条目仍由模板固定（变量列表 1、更新规则/输出格式 0），推断不介入。',
+      '操作块示例不再预填 depth=4，改为说明「仅在确实要控制注入深度时才写」；修改原则明确禁止改内容时顺手重写 position/depth/order（尤其禁止把所有条目统一压成 depth=4）；条目正文注入时每条回显当前「定位:P/@D」，让 AI 有据可依地保持原有定位。',
+      '预览卡片深度标签修正：改读 extensions.depth（卡内条目主存位，此前读顶层常为空导致看不到深度），且只在位置 P4 时显示为 @Dn（非 P4 写了也不生效，不再每条挂一个 D4），悬停可查看深度语义说明。'
+    ]},
     { v: '3.1.63', date: '2026-12-17', items: [
       '预览面板「世界设定集」条目卡片紧凑化：把原本折到标题下方第二行的 ~Token 字数、常驻/触发徽章、P 优先级与删除钮全部移到条目标题右侧同一行，标题过长时以省略号让位，手机竖屏 / 横屏 / PC 窄窗都不再换行占高；删除钮由垃圾桶 emoji 改为常显的叉叉（×）图标，触屏可直接点击；P 标签增加悬停说明（ST 插入位置 position，P- 表示未显式设置）。脚本、正则等其他折叠条目沿用原布局，不受影响。'
     ]},
@@ -19992,9 +20024,13 @@ function buildPrompt(cardData, cardGenerated, messages, agentDirective) {
           normalEntries.forEach(function(e, i) {
             const _c = String(e.content || '');
             const _firstLine = (_c.split(/\r?\n/).map(function(l){return l.trim();}).filter(Boolean)[0] || '').slice(0, 40);
+            // ★3.1.64：把条目当前 position/@depth 回显给 AI——改了内容才知道"原本钉在哪"，避免顺手重写成 depth=4
+            const _posV = (e.extensions && e.extensions.position != null) ? e.extensions.position : (e.position == null ? null : e.position);
+            const _depV = (e.extensions && e.extensions.depth != null) ? e.extensions.depth : (e.depth == null ? null : e.depth);
+            const _metaHint = (_posV == null ? '' : (' · 定位:P' + _posV + (Number(_posV) === 4 ? ('/@D' + (_depV == null ? 4 : _depV)) : '')));
             entryText += '\n  ' + (i + 1) + '. ⟦' + (e.comment || '条目' + (i + 1)) + '⟧ ' +
               (e.constant ? '常驻' : ('keys:' + (e.keys || []).join(','))) +
-              ' · ' + _c.length + '字' + (_firstLine ? ' · 首行: ' + _firstLine : '') +
+              ' · ' + _c.length + '字' + _metaHint + (_firstLine ? ' · 首行: ' + _firstLine : '') +
               '\n      完整正文：\n' + _c;
           });
           parts.push(entryText);
@@ -20597,12 +20633,12 @@ function buildPrompt(cardData, cardGenerated, messages, agentDirective) {
 
     // ========== 8. 统一输出协议提醒（★v192：jsonReminder 为纯静态常量，上移并入 A 区静态前缀）==========
     const jsonReminder = '\n\n⚠️【输出格式提醒 - 每次回复必须遵守（Agent统一协议）】\n' +
-      '1. 【条目增删改：只用:::操作块】禁止输出```json代码块。格式：::: upsert 条目名\n   keys=触发词1,触发词2\n   constant=false\n   position=4\n   depth=4\n   selectiveLogic=0\n   probability=100\n   order=100\n   match_whole_words=false\n\n   身份：……\n   外貌：……\n   :::\n' +
+      '1. 【条目增删改：只用:::操作块】禁止输出```json代码块。格式：::: upsert 条目名\n   keys=触发词1,触发词2\n   constant=false\n   position=4\n   selectiveLogic=0\n   # depth 只在确实要控制注入深度时才写：0/1=紧贴当前消息，2-3=近期，4=默认，5-8=远期；不写则保留该条目原有深度\n   probability=100\n   order=100\n   match_whole_words=false\n\n   身份：……\n   外貌：……\n   :::\n' +
       '   ⚠️【正文禁止围栏，完整 HTML 例外】操作块正文直接写，禁止用 ```yaml/```json/``` 包裹文本——围栏会被当作正文内容保存；但完整 HTML（含 <!DOCTYPE>/<html>/<body>）必须用 ```html 围栏。MVU变量/条目正文一律裸写。\n' +
       '   五种动作：upsert增改 / update只改 / delete删 / set顶层字段 / rename重命名；set可改 description/first_mes/alternate_greetings（多条用---分割）/name 等；勾选「世界书条目数据」时本轮已收到完整旧content，必须通读后输出完整旧内容+改动，严禁只输出变化字段；未勾选时先 `_action: read`。\n' +
       '2. 【范围控制】用户**本次消息**里明确提到的多个内容可以同一次回复完成；但未提到的一律不做——"加白娅"就只加白娅，不加关系网/家族/装备。用户表述笼统（"做张卡""看看缺啥"）→ 先出大白话计划让用户确认；说"直接做/你看着办"则跳过。\n' +
       '3. 【语义优先】用户说话=要增删改！反问句/不满句=隐含修改需求，不要当聊天。改+增+删可混在同一回复；只处理用户「最新一条」消息的指令。\n' +
-      '4. 【修改原则】用户明确要求改/删/重写时直接改；未提及时保持原内容不动。与旧内容冲突时按用户意图覆盖，不必机械地"只增不删"。条目标签自由命名，结合已有内容调整 keys/constant/position/depth 使其协调。\n' +
+      '4. 【修改原则】用户明确要求改/删/重写时直接改；未提及时保持原内容不动。与旧内容冲突时按用户意图覆盖，不必机械地"只增不删"。条目标签自由命名；**改内容时不要顺手重写 position/depth/order**——用户没要求调整定位就保持条目原有值（尤其禁止把所有条目统一写成 depth=4，这会把"当前状态"类条目推到 4 条消息之前）。\n' +
       '5. 【正文YAML中文格式】content 禁止一大段无结构文字：每行「维度：内容」（身份/外貌/性格/能力/背景/关系等），列表用缩进+短横线，层级用缩进。生成/修改条目时按需填写会影响生效的字段（触发型必填 keys，常驻型 constant=true，自定义位置写 position/depth），其余保持默认。\n' +
       '6. 【MVU自检】涉及MVU变量系统：第1/2/3/8条由你按顺序批量生成（zod脚本/InitVar/更新规则/状态栏HTML），变量列表/输出格式/格式强调/占位提醒由写卡器自动创建；第8条状态栏HTML在前7条就绪后用**单个完整**```html代码块输出（HTML+CSS+JS全写在一个代码块内：`<!DOCTYPE html>`开头 → `<head>`样式 → `<body>`DOM → 尾部 `<script>` 内嵌全部JS，变量路径照抄你InitVar的YAML键名），严禁塞进操作块/JSON。\n' +
       '   ⚠️【状态栏防拆散铁律】状态栏的 JS 必须写在那个 ```html 代码块的 `<script>` 标签里——**严禁单独输出 ```js 代码块或裸 JS 片段**（会被兜底识别成"脚本N"垃圾脚本）；**严禁把 HTML 拆成多个 ```html 碎片**（写卡器只提取完整文档）——一次只输出一个完整的 ```html 代码块，其余全部正文说明。\n' +
@@ -44091,8 +44127,12 @@ async function clearSnapshotsAfter(msgIndex) {
             const _isEmptyMvu = _nv.content == null && _nv.mvu;
             const eTok = countTokens(_dispContent);
             const constTag = e.constant ? '<span class="pv-tag ok">常驻</span>' : '<span class="pv-tag">触发</span>';
-            const posTag = '<span class="pv-tag" title="ST 插入位置 position：P- 表示未显式设置，按默认位置注入；数值对应角色定义 / 示例 / 深度等注入点">P' + (e.position == null ? '-' : e.position) + '</span>';
-            const depTag = (e.depth != null) ? '<span class="pv-tag">D' + e.depth + '</span>' : '';
+            // ★3.1.64：position/depth 统一读 extensions 优先（卡内条目多存在 extensions，顶层常为空）
+            const _posVal = (e.extensions && e.extensions.position != null) ? e.extensions.position : (e.position == null ? null : e.position);
+            const _depVal = (e.extensions && e.extensions.depth != null) ? e.extensions.depth : (e.depth == null ? null : e.depth);
+            const posTag = '<span class="pv-tag" title="ST 插入位置 position：P- 表示未显式设置，按默认位置注入；0=角色定义前 1=角色定义后 2/3=作者注 4=@深度 5/6=示例 7=输出口">P' + (_posVal == null ? '-' : _posVal) + '</span>';
+            // ★3.1.64：深度只在 P4(@D) 生效——非 P4 不显示，避免"每条都挂个 D4"的误解
+            const depTag = (_posVal === 4 && _depVal != null) ? '<span class="pv-tag" title="注入深度 @D（仅位置 P4 生效）：0=插在最后一条消息之后（离生成点最近、影响最强）；1=最后一条之前；2-3=近期场景；4=默认；5-8=远期伏笔。同深度同身份的条目会合并成一条消息">@D' + _depVal + '</span>' : '';
             const disabledTag = _effectiveEntryEnabled(e.comment || '', e) === false ? '<span class="pv-tag off">禁用</span>' : '';
             const grp = (e.extensions && e.extensions.group) || '';
             const grpTag = grp ? '<span class="pv-tag grp">' + escHtml(grp) + '</span>' : '';

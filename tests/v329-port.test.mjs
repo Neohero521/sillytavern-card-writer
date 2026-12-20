@@ -560,9 +560,9 @@ assert.match(v329, /setCurrentMessages\(_cardMsgs\)/, '导入消息应经统一�
 assert.match(v329, /rerenderChatMessages\(\)/, '导入后应重渲染消息');
 assert.match(v329, /saveToStorage\(\)/, '导入后应持久化');
 // ⑦ 版本号三处同步
-assert.equal(v329.match(/const CW_EXT_VERSION = '([^']+)'/)[1], '3.1.63');
-assert.equal(index.match(/const VERSION = '([^']+)'/)[1], '3.1.63');
-assert.equal(manifest.version, '3.1.63');
+assert.equal(v329.match(/const CW_EXT_VERSION = '([^']+)'/)[1], '3.1.64');
+assert.equal(index.match(/const VERSION = '([^']+)'/)[1], '3.1.64');
+assert.equal(manifest.version, '3.1.64');
 
 // ===== 3.1.46：去掉黄色暂停 UI + 长按真正停止 =====
 assert.doesNotMatch(v329, /svgIcon\('stop', 16, 'stop-icon'\)/, '生成中不再注入黄色暂停方块图标');
@@ -812,6 +812,36 @@ assert.doesNotMatch(v329, /\(isUser \? '我' : 'AI'\)/, '消息导航不应再�
 assert.match(v329, /消息导航：跳转我的消息/, '消息导航按钮 title 应说明跳转我的消息');
 // ⑦ changelog 3.1.62
 assert.match(v329, /v: '3\.1\.62'/, '应用内更新日志应有 3.1.62 条目');
+
+// ===== 3.1.64：世界书条目 @D 注入深度按语义推断 + 改内容不再被打回 depth=4 =====
+// ① 深度推断纯函数存在且行为符合 ST 官方语义（仅 position=4 生效；0=最后一条之后…）
+assert.match(v329, /function _inferAtDepth\(comment, content\)/, '应有 @D 深度推断函数');
+{
+  const fnSrc = slice('function _inferAtDepth(', 'function inferEntryConfig(');
+  const inferSrc = slice('function inferEntryConfig(', '// ===== 条目 enabled 统一判定');
+  const fn = new Function(fnSrc + '\n' + inferSrc + '\nreturn { _inferAtDepth: _inferAtDepth, inferEntryConfig: inferEntryConfig };')();
+  assert.equal(fn._inferAtDepth('变量列表', 'x'), null, 'MVU 系统条目深度交给模板，不做推断');
+  assert.equal(fn._inferAtDepth('当前紧急状况', ''), 1, '紧急/正在进行应贴到生成点（@D1）');
+  assert.equal(fn._inferAtDepth('当前任务进度', '当前进度 3/10'), 2, '当前状态/进度应落近期层（@D2）');
+  assert.equal(fn._inferAtDepth('旧伤伏笔', '多年前的往事'), 5, '伏笔/回忆应靠前（@D5）');
+  assert.equal(fn._inferAtDepth('杂项', '一般内容'), 4, '无特征时保持默认 4');
+  assert.equal(fn.inferEntryConfig('当前紧急状况', '').depth, 1, '新建紧急类条目应带 @D1');
+  assert.equal(fn.inferEntryConfig('当前任务进度', '').depth, 2, '新建任务类条目应带 @D2');
+  assert.equal(fn.inferEntryConfig('世界观总纲', '').depth, undefined, '非 position=4 条目不写 depth');
+}
+// ② 预览只在 P4 显示 @D，且读 extensions.depth（卡内条目主存位是 extensions）
+assert.match(v329, /const _depVal = \(e\.extensions && e\.extensions\.depth != null\) \? e\.extensions\.depth/, '深度标签应读 extensions.depth');
+assert.match(v329, /\(_posVal === 4 && _depVal != null\)/, '深度标签应仅对 position=4 显示');
+assert.doesNotMatch(v329, /\(e\.depth != null\) \? '<span class="pv-tag">D'/, '旧的顶层 depth 标签应移除');
+// ③ 操作块示例不再写死 depth=4（根因：AI 每轮照抄示例导致深度被打回 4）
+assert.doesNotMatch(v329, /constant=false\\n   position=4\\n   depth=4/, 'upsert 示例不得预填 depth=4');
+assert.ok(v329.includes('depth 只在确实要控制注入深度时才写'), 'upsert 示例应说明 depth 可选');
+assert.doesNotMatch(v329, /depth=扫描深度/, '元信息表不得把 depth 说成扫描深度（scanDepth 是另一回事）');
+// ④ 注入正文时回显当前定位，并禁止改内容时顺手重写定位
+assert.match(v329, /定位:P' \+ _posV/, '条目正文注入应回显当前 position/@depth');
+assert.ok(v329.includes('改内容时不要顺手重写 position/depth/order'), '修改原则应禁止顺手重写定位');
+// ⑤ changelog
+assert.match(v329, /v: '3\.1\.64'/, '应用内更新日志应有 3.1.64 条目');
 
 // ===== 3.1.63：世界书条目元信息移标题右侧 + 删除改叉叉 =====
 // ① 世界书条目 details 带专属 class 以限定单行布局（不影响脚本/正则条目）
