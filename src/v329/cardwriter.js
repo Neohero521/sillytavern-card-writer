@@ -1615,7 +1615,7 @@
   //      全部内容当思考——消息[4] 实测思考 82→670 字全部进折叠，正文干净，假操作块消失。
   const CARDER_VERSION = 'v329.59';
   // ★v3.1.25：扩展自身版本号（index.js 注入 window.__cwBuildTag；兜底常量与 index.js/manifest/package 同步）
-  const CW_EXT_VERSION = '3.1.64';
+  const CW_EXT_VERSION = '3.1.65';
   function _cwExtVersion() {
     try {
       if (typeof window !== 'undefined' && window.__cwBuildTag) return String(window.__cwBuildTag);
@@ -10857,6 +10857,12 @@ html[data-theme="dark"] .chat-msg.assistant .bubble pre{background:#161618}
           ne.insertion_order = ne.order;
           delete ne.order;
         }
+        // ★3.1.65：extensions.order 反向提升——部分卡（含写卡器旧版本导出的卡）只把 order
+        //   放在 extensions 里，顶层缺失会让 order 在写入酒馆时塌成默认 100。
+        if (ne.insertion_order === undefined && ne.extensions && typeof ne.extensions === 'object' &&
+            ne.extensions.order !== undefined && ne.extensions.order !== null) {
+          ne.insertion_order = ne.extensions.order;
+        }
         // disable → enabled
         if (ne.disable !== undefined && ne.enabled === undefined) {
           ne.enabled = !ne.disable;
@@ -11459,6 +11465,12 @@ html[data-theme="dark"] .chat-msg.assistant .bubble pre{background:#161618}
           if (existing[match.index].insertion_order !== undefined) {
             existing[match.index].extensions = existing[match.index].extensions || {};
             existing[match.index].extensions.order = existing[match.index].insertion_order;
+          }
+          // ★3.1.65：反向同步——条目只在 extensions.order 里带顺序时，提升到 insertion_order，
+          //   否则写酒馆时会被兜底成 100（预算裁剪顺序失效）
+          if (existing[match.index].insertion_order === undefined) {
+            const _eoBack = existing[match.index].extensions && existing[match.index].extensions.order;
+            if (_eoBack !== undefined && _eoBack !== null) existing[match.index].insertion_order = _eoBack;
           }
           modified = true;
           changeLog.updated++;
@@ -18841,6 +18853,12 @@ function _cwShowChangelogModal() {
   const old = D.getElementById('cwChangelogModal');
   if (old && old.parentNode) old.parentNode.removeChild(old);
   const ENTRIES = [
+    { v: '3.1.65', date: '2026-12-21', items: [
+      '深度保护：修复「在酒馆里手调好的 @D 深度，回到写卡器改一次内容就被压回卡内旧值」——全链路实测确认根因是写入时按条目名整条覆盖（position/depth/order 全量覆盖酒馆侧现值）。现给条目加内部标记 _depthExplicit，只有 AI 在操作块里显式写 depth 时才置位并允许覆盖；推断/模板/历史带入的 depth 一律沿用酒馆侧现值。首次新建条目仍用卡内值，MVU 系统条目逻辑不变。',
+      '出口条目（position=7）修复：写入酒馆时此前被降级成 P4 深度注入，{{outlet::名称}} 完全不生效。根因是位置枚举转字符串时缺少 7→outlet 分支，sanitize 与兼容层 _wbPosNum 也都没有 outlet，最终兜底成 atDepth=4；同时兼容层没把 outlet_name 写成酒馆要求的 outletName 顶层字段，酒馆 world-info.js 的 outlet 分支会「no outlet name」整条跳过。现三处补 7→outlet，并写入 outletName。',
+      '条目 order 兜底补 extensions.order：部分卡（含旧版写卡器导出、AI 只写 extensions 的情况）顺序值只存在 extensions.order，导出/写入时只读顶层字段会让所有条目统一塌成默认 100，预算裁剪顺序失效。现 buildExportCard、normalizeWorldInfoJSON、条目合并三处都做顶层与 extensions 双向同步。',
+      '写入酒馆时不再自动给条目正文包裹 <名称_idN> 标签：此前每次写入都会给所有条目正文套一层 <自定义条目_id1>…</自定义条目_id1>，导入酒馆后正文里全是这类标记。现写入前只做浅拷贝，正文原样落库；AI 或作者自己写进内容的标签保留不动，MVU 系统条目行为不变。'
+    ]},
     { v: '3.1.64', date: '2026-12-20', items: [
       '世界书条目生成支持 @D 注入深度按语义分配：此前新建条目的深度一律兜底 4，而 AI 输出的 upsert 示例里写死 depth=4、修改条目时照抄，手动调好的深度每次改动又被打回 4。现按酒馆官方机制（只有位置 P4/at_depth 读 depth：0=插在最后一条消息之后、离生成点最近影响最强；1=最后一条之前；2-3=近期场景；4=默认；5-8=远期伏笔；同深度同身份会合并成一条消息、order 决定拼接顺序）自动推断——当前状态/任务/进度→@D2，紧急/正在进行→@D1，伏笔/回忆→@D5，其余保持 4；MVU 系统条目仍由模板固定（变量列表 1、更新规则/输出格式 0），推断不介入。',
       '操作块示例不再预填 depth=4，改为说明「仅在确实要控制注入深度时才写」；修改原则明确禁止改内容时顺手重写 position/depth/order（尤其禁止把所有条目统一压成 depth=4）；条目正文注入时每条回显当前「定位:P/@D」，让 AI 有据可依地保持原有定位。',
@@ -22897,6 +22915,7 @@ function buildPrompt(cardData, cardGenerated, messages, agentDirective) {
       (posNum === 3) ? 'after_author_note' :
       (posNum === 5) ? 'before_example_messages' :
       (posNum === 6) ? 'after_example_messages' :
+      (posNum === 7) ? 'outlet' :
       'at_depth';
     const roleNum = (ext.role !== undefined ? ext.role : (e.role !== undefined ? e.role : 0));
     const posRole = (roleNum === 1 || roleNum === 'user') ? 'user'
@@ -23122,7 +23141,8 @@ function buildPrompt(cardData, cardGenerated, messages, agentDirective) {
                 (e.position === 'after_an' || e.position === 3 ? 'after_author_note' :
                   (e.position === 'before_example_messages' || e.position === 5 ? 'before_example_messages' :
                     (e.position === 'after_example_messages' || e.position === 6 ? 'after_example_messages' :
-                      'at_depth'))))));
+                      (e.position === 'outlet' || e.position === 7 ? 'outlet' :
+                        'at_depth')))))));
         const roleVal = (typeof pos.role === 'string') ? pos.role :
           (pos.role === 1 ? 'user' : (pos.role === 2 ? 'assistant' : 'system'));
         // ===== MVU 系统条目强制规范化 content =====
@@ -23427,9 +23447,11 @@ function buildPrompt(cardData, cardGenerated, messages, agentDirective) {
     const updateWorldbookWith = _tavernFn('updateWorldbookWith');
     const createWorldbookEntries = _tavernFn('createWorldbookEntries');
 
-    // ===== 【写卡预设】步骤0：给所有世界书条目自动包裹 <名称_idN> 标签 =====
-    // MVU条目自动跳过，已经有标签的不重复包裹
-    const wrappedEntries = assignAndWrapTagIds(entries || []);
+    // ===== 步骤0：写入前条目列表（不再自动包裹 <名称_idN> 标签）=====
+    // ★3.1.65：用户反馈——导入酒馆后条目正文里出现的 <自定义条目_id1> 是插件写入时自己加的，
+    //   不需要。此处只做浅拷贝，正文保持原样（AI/作者自己写进内容的标签原样保留）。
+    //   MVU 系统条目本来就不包裹，行为不变。assignAndWrapTagIds 保留给其它路径复用。
+    const wrappedEntries = (entries || []).slice();
 
     // ===== 修复Bug2：转换为酒馆助手 WorldbookEntry 新格式（name 替代 comment） =====
     let converted = wrappedEntries.map(function(e, i) {
@@ -23483,7 +23505,25 @@ function buildPrompt(cardData, cardGenerated, messages, agentDirective) {
           }
           if (idx >= 0) {
             // 命中同名条目：保留原 uid/displayIndex 等元数据，覆盖内容与配置
-            list[idx] = Object.assign({}, list[idx], newEntry);
+            const _oldEntry = list[idx] || {};
+            const _merged = Object.assign({}, _oldEntry, newEntry);
+            // ★3.1.65 深度保护：卡内 depth 不是「AI 显式改的」时（infer 推断 / 模板 / 历史值），
+            //   沿用酒馆侧现值。修掉用户实况「在酒馆里手改 @D，写卡器一改内容就被压回去」。
+            const _depthExplicit = (newEntry && newEntry._depthExplicit === true) ||
+              !!(newEntry && newEntry.extensions && newEntry.extensions._depthExplicit === true);
+            if (!_depthExplicit) {
+              const _oldDepth = (typeof _oldEntry.depth === 'number' && isFinite(_oldEntry.depth)) ? _oldEntry.depth
+                : ((_oldEntry.position && typeof _oldEntry.position === 'object' &&
+                    typeof _oldEntry.position.depth === 'number') ? _oldEntry.position.depth : null);
+              if (_oldDepth !== null && _oldDepth !== undefined && isFinite(_oldDepth)) {
+                _merged.depth = _oldDepth;
+                if (_merged.position && typeof _merged.position === 'object' && !Array.isArray(_merged.position)) {
+                  _merged.position.depth = _oldDepth;
+                }
+              }
+            }
+            delete _merged._depthExplicit;
+            list[idx] = _merged;
           } else {
             // 未命中：追加新条目
             list.push(newEntry);
@@ -23976,7 +24016,11 @@ function buildPrompt(cardData, cardGenerated, messages, agentDirective) {
         content: outContent,
         constant: e.constant !== undefined ? e.constant : isConst,
         selective: e.selective !== undefined ? e.selective : isSel,
-        insertion_order: e.insertion_order || e.order || order,
+        // ★3.1.65：补 extensions.order 兜底——AI 生成/导入只把 order 存在 extensions 时，
+        //   旧实现只读顶层值，会让所有条目统一塌成默认 100，预算裁剪顺序失效。
+        insertion_order: e.insertion_order || e.order || (ext && ext.order) || order,
+        // ★3.1.65：透传 depth 显式标记（写盘时据此决定是否覆盖酒馆侧手改的 depth）
+        _depthExplicit: e._depthExplicit === true ? true : undefined,
         enabled: isInitVar ? false : (isVarFormatEmphasis ? (e.enabled !== undefined ? e.enabled : false) : (e.enabled !== undefined ? e.enabled : defaultEnabled)),
         position: topPosStr,
         use_regex: e.use_regex !== undefined ? e.use_regex : true,
@@ -29048,12 +29092,15 @@ function buildPrompt(cardData, cardGenerated, messages, agentDirective) {
                 secondary_keys: e.secondary_keys || (tmpl && tmpl.secondary_keys) || [],
                 constant: e.constant !== undefined ? e.constant : (tmpl ? tmpl.constant : false),
                 selective: e.selective !== undefined ? e.selective : (tmpl ? tmpl.selective : true),
-                insertion_order: e.insertion_order || defaultOrder,
+                insertion_order: e.insertion_order || e.order || (ext.order !== undefined ? ext.order : 0) || defaultOrder,
                 enabled: enabledVal,
                 use_regex: e.use_regex !== undefined ? e.use_regex : true,
                 position: ext.position !== undefined ? ext.position : defaultPos,
                 extensions: {
                   position: ext.position !== undefined ? ext.position : defaultPos,
+                  // ★3.1.65：导入时保留 extensions.order（此前白名单漏了这一项，导致只把顺序
+                  //   存在 extensions 的卡导入后 order 全塌成默认 100）
+                  order: ext.order !== undefined ? ext.order : (e.order !== undefined ? e.order : (e.insertion_order !== undefined ? e.insertion_order : defaultOrder)),
                   depth: ext.depth !== undefined ? ext.depth : defaultDepth,
                   role: ext.role !== undefined ? ext.role : 0,
                   probability: ext.probability !== undefined ? ext.probability : (tmpl ? tmpl.probability : 100),
@@ -37239,6 +37286,9 @@ async function clearSnapshotsAfter(msgIndex) {
             basePatch[_mk] = op[_mk];
           }
         }
+        // ★3.1.65：只认"AI 显式写 depth"——写盘时据此决定是否保留酒馆侧手改的深度，
+        //   否则每次改内容都会把手改的 @D 压回卡内旧值（用户实况的"深度被调回去"）。
+        const _depthExplicitByAI = (op.depth !== undefined);
 
         // 精确匹配现有条目
         let foundIdx = -1;
@@ -37284,6 +37334,9 @@ async function clearSnapshotsAfter(msgIndex) {
           }
           const oldEntry = cd.character_book.entries[foundIdx];
           const mergedEntry = Object.assign({}, oldEntry, basePatch);
+          // ★3.1.65：depth 显式标记（仅 AI 写 depth 时置位，写盘时用于保留酒馆侧手改值）
+          if (_depthExplicitByAI) mergedEntry._depthExplicit = true;
+          else delete mergedEntry._depthExplicit;
           if (extPatch) mergedEntry.extensions = Object.assign({}, (oldEntry && oldEntry.extensions) || {}, extPatch);
           // order 三向同步：AI 写的顶层 order / insertion_order 必须同步到三处，否则导出时 insertion_order 优先会吞掉新值
           if (basePatch.order !== undefined) {
@@ -37365,6 +37418,8 @@ async function clearSnapshotsAfter(msgIndex) {
               extensions: {}
             }, basePatch);
             if (extPatch) newEntry.extensions = Object.assign({}, newEntry.extensions || {}, extPatch);
+            // ★3.1.65：新建条目同样记录 depth 显式标记
+            if (_depthExplicitByAI) newEntry._depthExplicit = true;
 
             // ★v317.4 新建 InitVar 初始值中性化（数字=0 / 其他=null，禁止编造剧情数值；更新已有条目不干预）
             if (_isInitVarComment(newEntry.comment || '', newEntry.content || '')) {

@@ -560,9 +560,9 @@ assert.match(v329, /setCurrentMessages\(_cardMsgs\)/, '导入消息应经统一�
 assert.match(v329, /rerenderChatMessages\(\)/, '导入后应重渲染消息');
 assert.match(v329, /saveToStorage\(\)/, '导入后应持久化');
 // ⑦ 版本号三处同步
-assert.equal(v329.match(/const CW_EXT_VERSION = '([^']+)'/)[1], '3.1.64');
-assert.equal(index.match(/const VERSION = '([^']+)'/)[1], '3.1.64');
-assert.equal(manifest.version, '3.1.64');
+assert.equal(v329.match(/const CW_EXT_VERSION = '([^']+)'/)[1], '3.1.65');
+assert.equal(index.match(/const VERSION = '([^']+)'/)[1], '3.1.65');
+assert.equal(manifest.version, '3.1.65');
 
 // ===== 3.1.46：去掉黄色暂停 UI + 长按真正停止 =====
 assert.doesNotMatch(v329, /svgIcon\('stop', 16, 'stop-icon'\)/, '生成中不再注入黄色暂停方块图标');
@@ -812,6 +812,33 @@ assert.doesNotMatch(v329, /\(isUser \? '我' : 'AI'\)/, '消息导航不应再�
 assert.match(v329, /消息导航：跳转我的消息/, '消息导航按钮 title 应说明跳转我的消息');
 // ⑦ changelog 3.1.62
 assert.match(v329, /v: '3\.1\.62'/, '应用内更新日志应有 3.1.62 条目');
+
+// ===== 3.1.65：深度保护 / 出口位置 / order 兜底 / 去掉自动标签 =====
+// ① 写入酒馆不再自动包裹 <名称_idN> 标签（正文原样落库）
+assert.doesNotMatch(v329, /const wrappedEntries = assignAndWrapTagIds/, '写入前不得再自动包裹 <名称_idN> 标签');
+assert.match(v329, /const wrappedEntries = \(entries \|\| \[\]\)\.slice\(\)/, '写入前只做浅拷贝');
+assert.match(v329, /function assignAndWrapTagIds\(entries\)/, '包裹函数本身保留（其它路径可能复用）');
+// ② 深度保护：只有 AI 显式写 depth 才标记，写盘时非显式一律沿用酒馆侧现值
+assert.match(v329, /const _depthExplicitByAI = \(op\.depth !== undefined\);/, 'meta 解析应记录 AI 是否显式写 depth');
+assert.match(v329, /mergedEntry\._depthExplicit = true;/, 'update 命中时应置位深度显式标记');
+assert.match(v329, /newEntry\._depthExplicit = true;/, '新建条目应同样记录深度显式标记');
+assert.match(v329, /_depthExplicit: e\._depthExplicit === true \? true : undefined,/, 'buildExportCard 应透传深度显式标记到写入数据');
+assert.match(v329, /const _depthExplicit = \(newEntry && newEntry\._depthExplicit === true\)/, '写盘合并时应读取深度显式标记');
+assert.match(v329, /if \(!_depthExplicit\) \{[\s\S]{0,600}?_merged\.depth = _oldDepth;/, '非显式时应沿用酒馆侧现有 depth');
+assert.match(v329, /delete _merged\._depthExplicit;/, '内部标记不得写进酒馆');
+// ③ 出口条目：convert / sanitize 三处都要有 7→outlet
+assert.match(v329, /\(posNum === 7\) \? 'outlet' :/, '_convertToWorldbookEntry 应支持 position=7 → outlet');
+assert.match(v329, /\(e\.position === 'outlet' \|\| e\.position === 7 \? 'outlet' :/, '_sanitizeWorldbookEntriesForWrite 应支持 outlet');
+assert.match(compat, /if \(t === 'outlet' \|\| t === '出口'\) return 7;/, '兼容层 _wbPosNum 应识别 outlet');
+assert.match(compat, /outletName: String\(/, '兼容层应输出酒馆顶层 outletName');
+assert.match(compat, /src\.extensions\.outlet_name/, 'outletName 应回落到 extensions.outlet_name');
+// ④ order 兜底：extensions.order 需与顶层双向同步
+assert.match(v329, /insertion_order: e\.insertion_order \|\| e\.order \|\| \(ext && ext\.order\) \|\| order,/, 'buildExportCard 的 order 兜底应包含 extensions.order');
+assert.match(v329, /ne\.insertion_order = ne\.extensions\.order;/, 'normalizeWorldInfoJSON 应把 extensions.order 提升为 insertion_order');
+assert.match(v329, /existing\[match\.index\]\.insertion_order = _eoBack;/, '条目合并时 extensions.order 应反向同步回顶层');
+assert.match(v329, /order: ext\.order !== undefined \? ext\.order : \(e\.order !== undefined/, '卡导入的 extensions 白名单应保留 order');
+// ⑤ changelog
+assert.match(v329, /v: '3\.1\.65'/, '应用内更新日志应有 3.1.65 条目');
 
 // ===== 3.1.64：世界书条目 @D 注入深度按语义推断 + 改内容不再被打回 depth=4 =====
 // ① 深度推断纯函数存在且行为符合 ST 官方语义（仅 position=4 生效；0=最后一条之后…）

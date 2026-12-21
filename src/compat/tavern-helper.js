@@ -19,6 +19,8 @@ function _wbPosNum(raw) {
   if (t === 'after_author_note' || t === 'after_an' || t === '作者注释后') return 3;
   if (t === 'before_example_messages' || t === 'before_example' || t === '示例前') return 5;
   if (t === 'after_example_messages' || t === 'after_example' || t === '示例后') return 6;
+  // ★3.1.65：outlet（出口）此前遗漏，'outlet'/7 会被兜底成 atDepth=4，导致 {{outlet::X}} 失效
+  if (t === 'outlet' || t === '出口') return 7;
   return 4;
 }
 function _wbRoleNum(raw) {
@@ -49,6 +51,14 @@ function _wbToStEntry(e, index) {
     disable: !enabled,
     depth: Number(pos.depth !== undefined ? pos.depth : (src.depth !== undefined ? src.depth : 4)) || 0,
     role: _wbRoleNum(pos.role !== undefined ? pos.role : src.role),
+    // ★3.1.65：outlet 条目必须带 outletName，否则酒馆 world-info.js 的 outlet 分支会
+    //   console.warn "no outlet name" 并整条跳过（内容直接丢失）。
+    outletName: String(
+      src.outletName ||
+      (src.extensions && src.extensions.outlet_name) ||
+      (src.extensions && src.extensions.outletName) ||
+      ''
+    ),
     probability: Number(src.probability !== undefined ? src.probability : 100) || 0,
     useProbability: (src.useProbability !== undefined ? !!src.useProbability : true),
     excludeRecursion: !!(rec.prevent_outgoing !== undefined ? rec.prevent_outgoing : src.excludeRecursion),
