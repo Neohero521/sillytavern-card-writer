@@ -560,9 +560,9 @@ assert.match(v329, /setCurrentMessages\(_cardMsgs\)/, '导入消息应经统一�
 assert.match(v329, /rerenderChatMessages\(\)/, '导入后应重渲染消息');
 assert.match(v329, /saveToStorage\(\)/, '导入后应持久化');
 // ⑦ 版本号三处同步
-assert.equal(v329.match(/const CW_EXT_VERSION = '([^']+)'/)[1], '3.1.65');
-assert.equal(index.match(/const VERSION = '([^']+)'/)[1], '3.1.65');
-assert.equal(manifest.version, '3.1.65');
+assert.equal(v329.match(/const CW_EXT_VERSION = '([^']+)'/)[1], '3.1.66');
+assert.equal(index.match(/const VERSION = '([^']+)'/)[1], '3.1.66');
+assert.equal(manifest.version, '3.1.66');
 
 // ===== 3.1.46：去掉黄色暂停 UI + 长按真正停止 =====
 assert.doesNotMatch(v329, /svgIcon\('stop', 16, 'stop-icon'\)/, '生成中不再注入黄色暂停方块图标');
@@ -812,6 +812,30 @@ assert.doesNotMatch(v329, /\(isUser \? '我' : 'AI'\)/, '消息导航不应再�
 assert.match(v329, /消息导航：跳转我的消息/, '消息导航按钮 title 应说明跳转我的消息');
 // ⑦ changelog 3.1.62
 assert.match(v329, /v: '3\.1\.62'/, '应用内更新日志应有 3.1.62 条目');
+
+// ===== 3.1.66：前端正则只剥查找式外壳，替换内容（含 ```html）原样保留 =====
+{
+  const stripSrc = slice('function _cwStripRegexMarkdown(', 'function openRegexManager(');
+  const fn = new Function(stripSrc + '\nreturn _cwStripRegexMarkdown;')();
+  assert.equal(fn('```regex\n/abc/g\n```'), '/abc/g', '查找式仍可剥壳');
+  assert.equal(fn('```html\n<div>x</div>\n```'), '<div>x</div>', '辅助函数本身仍可剥（手动用途）');
+}
+// ① 保存卡路径：normalizeRegexScripts 自动剥壳只动 findRegex
+{
+  const normSrc = slice('function normalizeRegexScripts(', '// UI显示分组');
+  assert.doesNotMatch(normSrc, /replaceString = _cwStripRegexMarkdown\(replaceString\)/, '保存卡时不得自动剥替换内容');
+  assert.match(normSrc, /findRegex = _cwStripRegexMarkdown\(findRegex\)/, '保存卡时应只剥查找式');
+}
+// ② 写入酒馆路径：_convertRegexScript 只剥 findRegex
+assert.doesNotMatch(v329, /_convRepl = _cwStripRegexMarkdown\(_convRepl\)/, '写入酒馆不得自动剥替换内容');
+assert.match(v329, /_convFind = _cwStripRegexMarkdown\(_convFind\)/, '写入酒馆应只剥查找式');
+// ③ 手动单条/一键剥壳只处理 findRegex
+assert.doesNotMatch(v329, /draft\[i\]\.replaceString = _cwStripRegexMarkdown\(draft\[i\]\.replaceString\)/, '单条剥壳不得动替换内容');
+assert.doesNotMatch(v329, /r\.replaceString = b;/, '一键剥壳不得覆盖替换内容');
+assert.ok(v329.includes('剥掉查找式外壳'), '单条按钮文案应明确只剥查找式');
+assert.ok(v329.includes('一键剥查找外壳'), '一键按钮文案应明确只剥查找式');
+// ④ changelog
+assert.match(v329, /v: '3\.1\.66'/, '应用内更新日志应有 3.1.66 条目');
 
 // ===== 3.1.65：深度保护 / 出口位置 / order 兜底 / 去掉自动标签 =====
 // ① 写入酒馆不再自动包裹 <名称_idN> 标签（正文原样落库）

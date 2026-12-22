@@ -1615,7 +1615,7 @@
   //      全部内容当思考——消息[4] 实测思考 82→670 字全部进折叠，正文干净，假操作块消失。
   const CARDER_VERSION = 'v329.59';
   // ★v3.1.25：扩展自身版本号（index.js 注入 window.__cwBuildTag；兜底常量与 index.js/manifest/package 同步）
-  const CW_EXT_VERSION = '3.1.65';
+  const CW_EXT_VERSION = '3.1.66';
   function _cwExtVersion() {
     try {
       if (typeof window !== 'undefined' && window.__cwBuildTag) return String(window.__cwBuildTag);
@@ -9360,11 +9360,12 @@ html[data-theme="dark"] .chat-msg.assistant .bubble pre{background:#161618}
       let replaceString = script.replaceString || script.replace_string || script.replace || '';
       // ★3.1.35 自动剥壳：开关开启时去掉 AI 误加的首尾 ```markdown 围栏（幂等无损，仅剥成对围栏）；
       //   typeof 守卫兼容测试把本函数抽出独立 eval（作用域内无外部 helper）的场景
+      // ★3.1.66：只剥「查找正则」外壳——替换内容里的 ```html 围栏往往是作者特意写的界面外壳，
+      //   自动剥掉会让保存后的正则少一层包裹（用户实况），替换串一律原样保留。
       if (typeof _cwRxAutoStripOn === 'function' && _cwRxAutoStripOn()) {
         try {
           if (typeof _cwStripRegexMarkdown === 'function') {
             findRegex = _cwStripRegexMarkdown(findRegex);
-            replaceString = _cwStripRegexMarkdown(replaceString);
           }
         } catch (_) {}
       }
@@ -18853,6 +18854,10 @@ function _cwShowChangelogModal() {
   const old = D.getElementById('cwChangelogModal');
   if (old && old.parentNode) old.parentNode.removeChild(old);
   const ENTRIES = [
+    { v: '3.1.66', date: '2026-12-22', items: [
+      '前端正则保存后少了 ```html 包裹的修复：此前「自动剥壳」（默认开启）会把查找式和替换内容的首尾代码围栏一并剥掉，替换内容里的 ```html 界面外壳在保存到卡、写入酒馆时被吃掉，界面渲染成纯文本。现自动剥壳只作用于「查找」，替换内容原样保留；正则管理器里的单条「剥掉查找式外壳」与「一键剥查找外壳」同样只处理查找，替换内容一律不动。',
+      '自动剥壳相关说明与按钮文案同步更新（明确「只剥查找式，替换内容里的 ```html 包裹保留」），替换内容需要清理围栏时直接在编辑框里手改即可。'
+    ]},
     { v: '3.1.65', date: '2026-12-21', items: [
       '深度保护：修复「在酒馆里手调好的 @D 深度，回到写卡器改一次内容就被压回卡内旧值」——全链路实测确认根因是写入时按条目名整条覆盖（position/depth/order 全量覆盖酒馆侧现值）。现给条目加内部标记 _depthExplicit，只有 AI 在操作块里显式写 depth 时才置位并允许覆盖；推断/模板/历史带入的 depth 一律沿用酒馆侧现值。首次新建条目仍用卡内值，MVU 系统条目逻辑不变。',
       '出口条目（position=7）修复：写入酒馆时此前被降级成 P4 深度注入，{{outlet::名称}} 完全不生效。根因是位置枚举转字符串时缺少 7→outlet 分支，sanitize 与兼容层 _wbPosNum 也都没有 outlet，最终兜底成 atDepth=4；同时兼容层没把 outlet_name 写成酒馆要求的 outletName 顶层字段，酒馆 world-info.js 的 outlet 分支会「no outlet name」整条跳过。现三处补 7→outlet，并写入 outletName。',
@@ -19275,12 +19280,12 @@ function openRegexManager() {
       '<div class="modal-content">' +
         '<div class="cw-rx-head"><h3>' + svgIcon('code', 16) + ' 正则脚本管理</h3>' +
         '<button class="cw-rx-mini" id="cwRxCloseX" title="关闭">✕</button></div>' +
-        '<p class="cw-rx-sub">直接查看/修改本卡正则的「查找 / 替换」。若 AI 在正则外层包了 ```markdown 代码块导致失效，可点单条或全部「剥外壳」。「保存到卡」后点顶栏「写入酒馆」生效；也可直接「保存并同步酒馆」。底部开关可设置 AI 输出后自动剥壳、写入酒馆时自动同步。</p>' +
+        '<p class="cw-rx-sub">直接查看/修改本卡正则的「查找 / 替换」。若 AI 在正则外层包了 ```markdown 代码块导致失效，可点单条或全部「剥外壳」。「保存到卡」后点顶栏「写入酒馆」生效；也可直接「保存并同步酒馆」。底部开关可设置 AI 输出后自动剥壳（只剥查找式，替换内容里的 ```html 包裹保留）、写入酒馆时自动同步。</p>' +
         '<div class="cw-rx-list" id="cwRxList"></div>' +
         '<div class="cw-rx-foot">' +
           '<button class="btn" id="cwRxAdd" style="background:var(--surface-soft);color:var(--ink-soft);border:1px solid var(--line)">＋新增正则</button>' +
-          '<button class="btn" id="cwRxCleanAll" style="background:var(--surface-soft);color:var(--ink-soft);border:1px solid var(--line)">一键剥外壳</button>' +
-          '<span class="cw-rx-switch-label" title="AI 输出正则并保存时，自动剥除误加的 markdown 代码外壳"><button type="button" class="cw-switch ' + (_cwRxAutoStripOn() ? 'on' : '') + '" id="cwRxAutoStrip" role="switch" aria-checked="' + (_cwRxAutoStripOn() ? 'true' : 'false') + '"><span class="cw-knob"></span></button>自动剥壳</span>' +
+          '<button class="btn" id="cwRxCleanAll" style="background:var(--surface-soft);color:var(--ink-soft);border:1px solid var(--line)">一键剥查找外壳</button>' +
+          '<span class="cw-rx-switch-label" title="AI 输出正则并保存时，自动剥除误加在「查找」上的 markdown 代码外壳（替换内容不动）"><button type="button" class="cw-switch ' + (_cwRxAutoStripOn() ? 'on' : '') + '" id="cwRxAutoStrip" role="switch" aria-checked="' + (_cwRxAutoStripOn() ? 'true' : 'false') + '"><span class="cw-knob"></span></button>自动剥壳</span>' +
           '<span class="cw-rx-switch-label" title="点顶栏「写入酒馆」时自动把本卡正则同步到酒馆；手动「保存并同步酒馆」始终可用"><button type="button" class="cw-switch ' + (_cwRxAutoSyncOn() ? 'on' : '') + '" id="cwRxAutoSync" role="switch" aria-checked="' + (_cwRxAutoSyncOn() ? 'true' : 'false') + '"><span class="cw-knob"></span></button>写入时同步</span>' +
           '<span class="cw-rx-spacer"></span>' +
           '<button class="btn" id="cwRxCancel" style="background:var(--surface-soft);color:var(--ink-soft);border:1px solid var(--line)">取消</button>' +
@@ -19314,7 +19319,7 @@ function openRegexManager() {
           '</div>' +
           '<div class="cw-rx-field"><label>查找正则 findRegex</label><textarea data-field="find" spellcheck="false">' + esc(find) + '</textarea></div>' +
           '<div class="cw-rx-field"><label>替换字符串 replaceString</label><textarea data-field="rep" spellcheck="false">' + esc(rep) + '</textarea></div>' +
-          '<div class="cw-rx-item-tools"><button class="cw-rx-mini" data-act="clean">剥掉 markdown 外壳</button></div>' +
+          '<div class="cw-rx-item-tools"><button class="cw-rx-mini" data-act="clean">剥掉查找式外壳</button></div>' +
         '</div>';
       }).join('');
     };
@@ -19339,8 +19344,8 @@ function openRegexManager() {
       const act = btn.getAttribute('data-act');
       if (act === 'del' && i >= 0) { draft.splice(i, 1); render(); }
       else if (act === 'clean' && i >= 0) {
+        // ★3.1.66：只剥查找式外壳，替换内容里的 ```html 界面包裹原样保留
         draft[i].findRegex = _cwStripRegexMarkdown(draft[i].findRegex);
-        draft[i].replaceString = _cwStripRegexMarkdown(draft[i].replaceString);
         render();
       }
     });
@@ -19355,13 +19360,13 @@ function openRegexManager() {
       let n = 0;
       draft.forEach(function(r) {
         if (!r) return;
+        // ★3.1.66：只清洗查找式外壳；替换内容（含 ```html 围栏）一律不动
         const a = _cwStripRegexMarkdown(r.findRegex);
-        const b = _cwStripRegexMarkdown(r.replaceString);
-        if (a !== (r.findRegex || '') || b !== (r.replaceString || '')) n++;
-        r.findRegex = a; r.replaceString = b;
+        if (a !== (r.findRegex || '')) n++;
+        r.findRegex = a;
       });
       render();
-      showToast(n ? ('已清洗 ' + n + ' 条正则的 markdown 外壳') : '没有发现 markdown 外壳', n ? 'success' : 'info', 2600);
+      showToast(n ? ('已清洗 ' + n + ' 条正则的查找式外壳（替换内容未改动）') : '没有发现查找式外壳', n ? 'success' : 'info', 2600);
     });
     // ★3.1.35 两个自动化开关：自动剥壳 / 写入酒馆时自动同步（持久化，默认开）
     const _bindRxSwitch = function (id, key, label) {
@@ -22492,10 +22497,11 @@ function buildPrompt(cardData, cardGenerated, messages, agentDirective) {
     const promptOnly = s.promptOnly !== undefined ? s.promptOnly :
       (s.prompt_only !== undefined ? s.prompt_only : (dest.prompt !== undefined ? !!dest.prompt : false));
     // ★3.1.35 写入酒馆转换时同样按开关剥除 markdown 外壳，避免 AI 误包围栏导致酒馆正则失效
+    // ★3.1.66：只剥「查找正则」，替换内容里的 ```html 围栏属于界面外壳，写入酒馆时原样保留
     let _convFind = s.findRegex || s.find_regex || s.find || '';
     let _convRepl = s.replaceString || s.replace_string || s.replace || '';
     if (typeof _cwRxAutoStripOn === 'function' && _cwRxAutoStripOn()) {
-      try { if (typeof _cwStripRegexMarkdown === 'function') { _convFind = _cwStripRegexMarkdown(_convFind); _convRepl = _cwStripRegexMarkdown(_convRepl); } } catch (_) {}
+      try { if (typeof _cwStripRegexMarkdown === 'function') { _convFind = _cwStripRegexMarkdown(_convFind); } } catch (_) {}
     }
     return {
       id: s.id,
