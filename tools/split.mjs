@@ -118,10 +118,19 @@ async function loadSource(argPath) {
     return { src: await readFile(DEFAULT_SRC, 'utf8'), from: DEFAULT_SRC };
   } catch (_) {
     const { execSync } = await import('node:child_process');
-    const src = execSync('git show main:src/v329/cardwriter.js', { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+    let src = null;
+    for (const ref of ['origin/main', 'main']) {
+      try {
+        src = execSync(`git show ${ref}:src/v329/cardwriter.js`, {
+          encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'],
+        });
+        break;
+      } catch (_) { /* 试下一个 ref */ }
+    }
+    if (!src) throw new Error('基线缺失：' + DEFAULT_SRC + ' 不存在，且 git 里也取不到 main:src/v329/cardwriter.js（先 git fetch origin main）');
     await mkdir(path.dirname(DEFAULT_SRC), { recursive: true });
     await writeFile(DEFAULT_SRC, src, 'utf8');
-    return { src, from: DEFAULT_SRC + ' (git show main:src/v329/cardwriter.js)' };
+    return { src, from: DEFAULT_SRC + '（来自 git 历史的 main:src/v329/cardwriter.js）' };
   }
 }
 const loaded = await loadSource(process.argv[2]);

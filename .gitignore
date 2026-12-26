@@ -4,3 +4,6 @@ node_modules/
 
 # 重构基线（来自 git 历史 main:src/v329/cardwriter.js，可按需重新生成）
 tools/reference/
+
+# 3.1.66 时代的同步包（误入版本库，本地保留即可）
+bundle.tar.gz

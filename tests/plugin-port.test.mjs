@@ -17,9 +17,15 @@ const read = (p) => readFile(new URL('../' + p, import.meta.url), 'utf8');
 async function loadBaseline() {
   try {
     return await read('tools/reference/cardwriter.3.1.66.js');
-  } catch (_) {
-    return execSync('git show main:src/v329/cardwriter.js', { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  } catch (_) { /* 基线不入库，干净 clone 下从 git 历史取 */ }
+  for (const ref of ['origin/main', 'main']) {
+    try {
+      return execSync(`git show ${ref}:src/v329/cardwriter.js`, {
+        encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'],
+      });
+    } catch (_) { /* 试下一个 ref */ }
   }
+  throw new Error('基线缺失：tools/reference 不存在，git 里也取不到 main:src/v329/cardwriter.js');
 }
 
 const v329 = await loadBaseline();
