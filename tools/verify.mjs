@@ -237,7 +237,7 @@ for (const [f, i] of info) {
 
 const mainSrc = await readFile(path.join(SRC_DIR, 'main.js'), 'utf8').catch(() => '');
 const imported = new Set([...mainSrc.matchAll(/import '([^']+)'/g)].map(m => path.normalize(path.join(SRC_DIR, m[1]))));
-const EXTRA_ENTRY = new Set(['src/compat/tavern-helper.js', 'src/st.js']); // 由 index.js 直接加载
+const EXTRA_ENTRY = new Set(['src/compat/tavern-helper.js', 'src/st.js', 'src/patch/compliance.js', 'src/patch/lifecycle.js']); // 由 index.js 直接加载
 const orphans = files.filter(f => !imported.has(path.normalize(f)) && !f.endsWith('main.js') && !EXTRA_ENTRY.has(path.normalize(f)));
 if (orphans.length) warnings.push(`[未挂载] 没有被 main.js 引入：${orphans.join(', ')}`);
 if (baseline) warnings.push(`原脚本自带未绑定名字 ${baselineNames.size} 个（历史遗留 typeof 探测/宿主全局）：${[...baselineNames].sort().join(', ')}`);

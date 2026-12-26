@@ -31,7 +31,9 @@ const STRICT = process.argv.includes('--strict');
 const argPath = process.argv.slice(2).find((a) => !a.startsWith('--'));
 
 // 重构前就存在的独立文件（宿主壳/兼容层/装配入口），不在 3.1.66 单文件之内
-const NOT_IN_BASELINE = new Set(['compat/tavern-helper.js', 'st.js', 'main.js']);
+// patch/compliance.js 是手写的宿主合规桥接层（CSRF 头补齐 / 宿主 fetch 还原），
+// 天生不对应 3.1.66 的任何片段，因此与上面三个文件一样不参与逐字等价性比对。
+const NOT_IN_BASELINE = new Set(['compat/tavern-helper.js', 'st.js', 'main.js', 'patch/compliance.js', 'patch/lifecycle.js']);
 // 工具生成的骨架标识符
 const SCAFFOLD_NAMES = new Set(['S', 'E', 'defs', 'run']);
 const isScaffoldName = (n) => SCAFFOLD_NAMES.has(n) || /^part\d+$/.test(n);

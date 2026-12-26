@@ -1,4 +1,4 @@
 
 原脚本自带未绑定名字 17 个（历史遗留 typeof 探测/宿主全局）：_cwPreRevokeBackup, _isStorageQuotaError, activeTab, calcProgress, currentTab, getButtonEvent, getCurrentMessages, getStreamMode, healHtmlFencesInCardData, iframe_events, lastUserInput, progress, renderStreamToggleState, rerenderChatMessages, saveToStorage, state, uiConfirm
 
-模块 100 / 回归 0
+模块 102 / 回归 0

@@ -573,9 +573,15 @@ assert.match(v329, /rerenderChatMessages\(\)/, '导入后应重渲染消息');
 assert.match(v329, /saveToStorage\(\)/, '导入后应持久化');
 // ⑦ 版本号三处同步
 assert.equal(v329.match(/const CW_EXT_VERSION = '([^']+)'/)[1], '3.1.66', '基线自身版本号应保持 3.1.66');
-assert.match(await read('src/core/meta.js'), /export const CW_EXT_VERSION = '3\.2\.0'/, '插件版版本号应为 3.2.0');
-assert.match(index, /'3\.2\.0'/, '入口版本兜底应为 3.2.0');
-assert.equal(manifest.version, '3.2.0', 'manifest 版本应为 3.2.0');
+// 版本号以 package.json 为唯一真源：meta.js 里的 CW_EXT_VERSION 必须与之逐字一致（发布 bump 时不用改测试）
+const pkg = JSON.parse(await read('package.json'));
+assert.match(
+  await read('src/core/meta.js'),
+  new RegExp("export const CW_EXT_VERSION = '" + pkg.version.replace(/\./g, '\\.') + "'"),
+  'meta.js 的 CW_EXT_VERSION 应与 package.json 版本一致（当前 ' + pkg.version + '）'
+);
+assert.ok(index.includes("'" + pkg.version + "'"), '入口版本兜底应与 package.json 一致（当前 ' + pkg.version + '）');
+assert.equal(manifest.version, pkg.version, 'manifest 版本应与 package.json 一致（当前 ' + pkg.version + '）');
 
 // ===== 3.1.46：去掉黄色暂停 UI + 长按真正停止 =====
 assert.doesNotMatch(v329, /svgIcon\('stop', 16, 'stop-icon'\)/, '生成中不再注入黄色暂停方块图标');
@@ -1286,7 +1292,7 @@ assert.match(v329, /v: '3\.1\.44'/, '应用内更新日志应有 3.1.44 条目')
 
 // ===== C. 插件形态与模块树（v3.2）=====
 {
-  const pkg = JSON.parse(await read('package.json'));
+  // 复用文件顶部读到的 pkg（避免重复声明）
   assert.equal(manifest.version, pkg.version, 'manifest 与 package 版本必须一致');
   assert.match(manifest.version, /^3\.2\./, 'v3.2 起为插件化版本号');
   assert.equal(manifest.js, 'index.js', 'manifest 入口应为 index.js');

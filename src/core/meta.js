@@ -3,7 +3,7 @@ export const CARDER_VERSION = 'v329.59';
 
 
   // ★v3.1.25：扩展自身版本号（index.js 注入 window.__cwBuildTag；兜底常量与 index.js/manifest/package 同步）
-  export const CW_EXT_VERSION = '3.2.0';
+  export const CW_EXT_VERSION = '3.2.1';
 
 export function _cwExtVersion() {
     try {

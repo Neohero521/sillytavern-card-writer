@@ -772,12 +772,37 @@
 
 **手动**
 
+SillyTavern 1.12.7 起，用户扩展落在 `data/<用户句柄>/extensions/<目录名>`（默认用户是 `default-user`）。
+页面上的 `/scripts/extensions/third-party/<目录名>/` 只是**静态路由前缀，不是磁盘路径**：
+
 ```bash
 git clone https://github.com/Neohero521/sillytavern-card-writer.git \
-  "<SillyTavern>/public/scripts/extensions/third-party/sillytavern-card-writer"
+  "<SillyTavern>/data/default-user/extensions/sillytavern-card-writer"
 ```
 
-刷新后页面右下角出现写卡器圆形入口。
+旧版（≤1.11）才把扩展放在 `public/scripts/extensions/third-party/`，现在那个位置只服务译「全局扩展」（`public/scripts/extensions/<name>`）。放错位置的表现是：扩展列表里看不到，但文件都在。
+
+刷新后页面**左下角**出现写卡器悬浮头像（默认贴左，可拖拽 / 滚轮缩放，位置记在浏览器本地）。
+
+**目录名可以改**（3.2.1 起）：入口脚本按 URL 形状自解析基址，不再依赖固定目录名；`manifest.json`、`index.js`、`src/` 保持在扩展根目录即可。
+
+**关于 `auto_update`**：`manifest.json` 里是 `true`，酒馆的「更新」会对**当前所在分支**执行 `git fetch` + `git pull`。装的是功能分支（如 `feat/modular-plugin`）就更新该分支；想跟随正式版请先 `git checkout main`。
+
+## 合规与宿主适配（对照官方扩展规范）
+
+审查依据：官方文档 docs.sillytavern.app（writing-extensions 等页）、本地 SillyTavern 1.19.1 源码、真机安装实测。完整矩阵见 `docs/COMPLIANCE.md`。
+
+| 事项 | 官方 / 宿主实际行为 | 本扩展做法 |
+| --- | --- | --- |
+| `manifest.css` | 可选字段，单文件相对路径；官方示例为 `"css": "style.css"`，Webpack 模板写空串 | **不写**。样式全部运行时注入（父页面 `<style>` + iframe `srcdoc` 内联），写了反而会让宿主多插一个空 `<link>` |
+| 入口加载 | 宿主固定用 `<script type="module" async>` 注入 `js` 指向的文件，**不是** getScript | `index.js` 兼容两种加载：IIFE 外壳 + 动态 `import()`，module / classic 都能跑 |
+| 基址解析 | module 脚本里 `document.currentScript` **恒为 null** | 按 `script[src]` 的 URL 形状（`/extensions/third-party/<任意目录>/index.js`）解析，再退到宿主生成的 `id="third-party_<目录>-js"`，最后才用兜底常量 |
+| lifecycle | 注入早于 `APP_READY`；`#extensions_settings` 是静态节点 | 顶层只定义，DOM 注册统一在 `scriptEntryPoint()`（由 `$()` ready 触发）；`pagehide`/`beforeunload` 卸载 |
+| 设置持久化 | 官方推荐 `getContext().extensionSettings[key]` + `saveSettingsDebounced()`；**小数据用 localStorage 是官方正面示例**，大数据建议 localforage | 配置走 localStorage、大存档走 IndexedDB，不进 `extensionSettings`（避免把几百 KB 存档塞进 settings.json 拖慢每次保存）。代价：不随酒馆「设置导出」迁移 |
+| CSRF | `csrf-sync` 校验 POST/PUT/PATCH/DELETE，裸 fetch 缺 `X-CSRF-Token` 直接 403 | `src/patch/compliance.js` 在出口统一补齐宿主 token（只补不改），原生请求头一律不动 |
+| 宿主函数 | 官方建议不要替换 `fetch` 等宿主函数 | 「请求抓包」确实包装了 `window.fetch`，因此补丁层接管 pristine fetch，卸载 / 禁用 / 热重载时还原 |
+| 全局污染 | — | 父页面 CSS 全部挂在 `#modelo-char-generator-*` 前缀下，无裸 `body` / `html` / `*` / `.mes` / `:root` 选择器；`@keyframes` 带 `szxq-` 前缀 |
+
 
 ## 它和旧单文件版的区别
 
@@ -790,9 +815,9 @@ git clone https://github.com/Neohero521/sillytavern-card-writer.git \
 | 世界书 | 写进卡数据或自建副本 | `/api/worldinfo/get` → 改 → `/api/worldinfo/edit` |
 | 正则 | 自建格式再转换 | 默认写角色卡 `data.extensions.regex_scripts`（随卡走），显式切全局才写 `extensionSettings.regex` |
 | 角色卡 | 手搓 PNG / JSON 导入 | 直连 `/api/characters/create`（multipart，自动刷新角色列表），失败退导出 JSON |
-| 样式 | `teleportStyle` 注入 head | 扩展自带 `style.css`，吃酒馆主题变量 |
-| 配置 | 自维护 localStorage 键 | `extensionSettings.cardWriter`，随酒馆设置保存 |
-| 大存档 | 塞 localStorage | IndexedDB `card_writer_v2` |
+| 样式 | `teleportStyle` 注入 head | 运行时注入 `<style>`（`#modelo-char-generator-*` 前缀）+ iframe 内联，不吃 `manifest.css` |
+| 配置 | 自维护 localStorage 键 | 仍在 localStorage（官方允许的小数据用法），不进 `extensionSettings`，不随设置导出 |
+| 大存档 | 塞 localStorage | IndexedDB `my_carder_db`（不进 `extensionSettings`，避免 settings.json 膨胀） |
 
 ## 移动端
 
