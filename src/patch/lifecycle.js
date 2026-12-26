@@ -76,6 +76,17 @@ const LS_EXPLICIT_UNPREFIXED = {
   aiAvatar: 'src/ui/editor/session-part-06.js:758 选键、:802 setItem；读取 :820',
 };
 
+// 3.2.3（审计 C323）：上述四个键已加 cw_ 前缀（src/patch/storage-migrate.js 一次性迁移，
+// session-part-06.js 的 postgen 补丁改读写键名并保留旧键回退）。
+// cw_ 前缀扫描（LS_PREFIXES）其实已能覆盖它们，这里仍显式登记，让 delete 清理清单可审计、
+// 不依赖「前缀恰好匹配」的隐式行为；迁移失败回退期间旧键仍可能被写入，故上面四个旧键必须保留。
+const LS_EXPLICIT_CW_KEYS = [
+  'cw_userPersona',
+  'cw_aiPersona',
+  'cw_userAvatar',
+  'cw_aiAvatar',
+];
+
 // IndexedDB：
 //   my_carder_db —— 现行唯一库：session-part-04.js:1303 DB_NAME（store: state，:1304），
 //                   float-icon.js:1122 也 open 同名库（store: state，:1124）。
@@ -583,7 +594,8 @@ export async function clearStoredData() {
       for (let i = 0; i < keys.length; i++) {
         const k = keys[i];
         const hitPrefix = LS_PREFIXES.some((p) => k.indexOf(p) === 0);
-        const hitExplicit = Object.prototype.hasOwnProperty.call(LS_EXPLICIT_UNPREFIXED, k);
+        const hitExplicit = Object.prototype.hasOwnProperty.call(LS_EXPLICIT_UNPREFIXED, k)
+          || LS_EXPLICIT_CW_KEYS.indexOf(k) !== -1;
         if (!hitPrefix && !hitExplicit) continue;
         try { ls.removeItem(k); removedLS.push(k); } catch (_) { /* ignore */ }
       }

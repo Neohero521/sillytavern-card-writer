@@ -1,6 +1,6 @@
-# 写卡器 v3.2.2 模块化架构说明
+# 写卡器 v3.2.3 模块化架构说明
 
-本文面向维护者，说明 `sillytavern-card-writer` 3.2.2 在 `feat/modular-plugin` 分支上的模块划分、启动顺序、状态通道、重构工具链与等价性边界。路径相对仓库根目录；模块清单、数量与行数以 `tools/module-manifest.json` 为准，当前记录 **97 个模块**、编辑器 **13 个 part**、S 字段 **20 个**、E 字段 **436 个**。
+本文面向维护者，说明 `sillytavern-card-writer` 3.2.3 在 `feat/modular-plugin` 分支上的模块划分、启动顺序、状态通道、重构工具链与等价性边界。路径相对仓库根目录；模块清单、数量与行数以 `tools/module-manifest.json` 为准，当前记录 **97 个模块**、编辑器 **13 个 part**、S 字段 **20 个**、E 字段 **436 个**。
 
 ---
 
@@ -8,9 +8,9 @@
 
 ### 1.1 交付形态
 
-3.2.2 是标准的 SillyTavern 第三方扩展：
+3.2.3 是标准的 SillyTavern 第三方扩展：
 
-- `manifest.json`：`js` 指向 `index.js`，`version` 为 `3.2.2`，`loading_order` 为 `120`，`auto_update` 为 `true`，`display_name` 为「我的写卡器」；没有 `settings.html`，不提供独立设置页。
+- `manifest.json`：`js` 指向 `index.js`，`version` 为 `3.2.3`，`loading_order` 为 `120`，`auto_update` 为 `true`，`display_name` 为「我的写卡器」；没有 `settings.html`，不提供独立设置页。
 - `index.js`：薄入口（约 60 行），负责计算扩展基址、缓存戳、重入保护、安装宿主兼容层、动态 `import src/main.js`。
 - `src/`：ESM 模块树，`package.json` 声明 `"type": "module"`，浏览器原生 import 加载，**无打包步骤、无构建产物**。
 - `src/compat/tavern-helper.js`：宿主兼容层，把 329 时代依赖的酒馆助手 / JS-Slash-Runner 全局 API 垫到当前酒馆页面。
@@ -38,7 +38,7 @@
 
 1. **重入保护**：`window.__cardWriterV329Loaded` 已为真时打印警告并返回；启动失败的 `catch` 会复位该标志，允许重试。
 2. **计算 base URL**：优先 `document.currentScript.src`；取不到时在 `script[src]` 中用正则 `/sillytavern-card-writer\/index\.js/` 反查；仍失败回退 `/scripts/extensions/third-party/sillytavern-card-writer/`。
-3. **缓存戳**：`VERSION` 依次取 `window.__cwBuildTag`、`document.currentScript.dataset.version`、字面量 `'3.2.2'`，拼成 `?ver=<encodeURIComponent(VERSION)>` 追加到动态 import。
+3. **缓存戳**：`VERSION` 依次取 `window.__cwBuildTag`、`document.currentScript.dataset.version`、字面量 `'3.2.3'`，拼成 `?ver=<encodeURIComponent(VERSION)>` 追加到动态 import。
 4. **先兼容层后装配**：先 `import(base + 'src/compat/tavern-helper.js' + bust)` 并调用 `compat.installCompat()`（报告写入 `window.__cwCompatReport`），再 `import(base + 'src/main.js' + bust)`；失败时复位重入标志、打印 `[写卡器] 启动失败`，并在 `window.toastr` 存在时弹错。
 
 ### 2.2 `src/main.js`：装配顺序
@@ -62,7 +62,7 @@
 - 1 条入口派发：`typeof $ !== 'undefined'` 时 `$(scriptEntryPoint)`，否则尝试 `window.parent.$`，都没有则直接调用 `scriptEntryPoint()`；
 - 末尾 1 个 try 注册 `window.__cwV329 = { version: '329.59', entry: scriptEntryPoint, cleanup: cleanupScriptArtifacts }`。
 
-`__cwV329` 是调试与自动化契约：冒烟脚本和控制台都通过 `entry()` 启动、`cleanup()` 卸载。`'329.59'` 是沿用的内部代号，与发布版本 `3.2.2` 是两套版本字符串（见 6.4）。
+`__cwV329` 是调试与自动化契约：冒烟脚本和控制台都通过 `entry()` 启动、`cleanup()` 卸载。`'329.59'` 是沿用的内部代号，与发布版本 `3.2.3` 是两套版本字符串（见 6.4）。
 
 `scriptEntryPoint`（`src/ui/entry.js`）注册 `pagehide` / `beforeunload` 清理，调用 `addDynamicFloatIcon()` 挂常驻悬浮图标，并调用 `tryInit()`（`src/ui/float-icon.js`）：优先用酒馆助手事件 `registerButton()` 注册脚本按钮；失败则每 500 ms 重试、最多 10 次；仍失败用 `addFloatingButton()` 挂固定兜底按钮。
 
@@ -314,7 +314,7 @@ export async function openEditor() {
 - 非声明语句统一进 `core/boot.js`；超长文件头注释块进 `core/changelog.js`。
 - `openEditor` 单独处理：定位跨度超 20000 行的大 `try`，本体与 try 块直接声明迁入 `E`；函数声明进 `defs`，其余语句按 1400 行预算切 part；生成 `ui/editor/index.js` 与 `session-parts.js`。
 - 落盘时自动生成各文件 import 列表、`src/main.js` 装配顺序，并写出 `tools/module-manifest.json`（`source`、`modules`、`editorParts`、`stateNames`、`editorLocals`）。
-- 版本同步：落盘 `core/meta.js` 时把 `CW_EXT_VERSION` 的 `'3.1.66'` 字面量替换为 `BUILD_VERSION`（`'3.2.2'`），与 `manifest.json`、`package.json`、`index.js` 的版本兜底值一致；`tools/reference` 基线文件保持 3.1.66 原文，不回写。
+- 版本同步：落盘 `core/meta.js` 时把 `CW_EXT_VERSION` 的 `'3.1.66'` 字面量替换为 `BUILD_VERSION`（`'3.2.3'`），与 `manifest.json`、`package.json`、`index.js` 的版本兜底值一致；`tools/reference` 基线文件保持 3.1.66 原文，不回写。
 - 注释保真：`openEditor` 自身的前置注释（SECTION 8 头、「主界面」分隔线，经 `openEditorPrefix` 捕获）与大 try 块的前置注释（如「全局 cardData 已上移到 IIFE 最前面」，经 `prefixFor(bigTry)` 捕获）会原样写入生成的 `ui/editor/index.js`，不随语句切分丢失。
 - 这是一次性迁移工具；当前 `src/` 已生成并纳入工作区，日常维护直接改模块文件，**不要重跑**（会覆盖手工修改）。
 
@@ -344,7 +344,7 @@ export async function openEditor() {
 
 1. **前缀白名单（0 容忍）**：每一处 `S.x` 的 `x` 必须属于 manifest 的 20 个 `stateNames`；每一处 `E.x` 的 `x` 必须是模块树中真实存在的 `E.x = ...` 赋值字段（声明相与语句相都计入）。越界即说明函数内部局部变量被误加前缀，属于静默语义损坏。
 2. **标识符多重集**：每个 Identifier 出现次数一致（顺序无关，因声明相前置、模块按字母序装配）；归一化把 `S.x`/`E.x` 还原为 `x`，`S`/`E`/`defs`/`run`/`partNN` 等骨架名不计。
-3. **字面量多重集**：字符串、数字、正则逐个比对，防止文案或常量被改写；所有 `3.x.y` 形式的版本字符串在指纹中归一为 `3.x`，因此生成时把 `CW_EXT_VERSION` 从 `3.1.66` 升到 `3.2.2` 不计差异。
+3. **字面量多重集**：字符串、数字、正则逐个比对，防止文案或常量被改写；所有 `3.x.y` 形式的版本字符串在指纹中归一为 `3.x`，因此生成时把 `CW_EXT_VERSION` 从 `3.1.66` 升到 `3.2.3` 不计差异。
 4. **注释集合（软差异）**：用 acorn `onComment` 取注释原文（避免把字符串内的 `/*` 误判为注释），空白折叠后按集合比对，只检查「有没有丢」，重复不算问题；注释差异计入 `soft` 而不导致失败。当前实测基线 7156 条、模块树 7159 条（多出的 3 条为工具生成的装配注释），**丢失 0 条**。
 5. **顶层声明名清单**：基线 IIFE 每个顶层 function/const/let/var 名字都必须在模块树 export 或 `S.x = ...` 初始化中找到，防止「函数搬丢但被 `typeof` 兜住」。
 6. **控制结构计数**：对 `TryStatement`、`catchBlock`（`TryStatement.handler`）、`finallyBlock`（`TryStatement.finalizer`）、`ReturnStatement`、`ThrowStatement` 五类 AST 节点分别计数，要求与基线完全相等。当前实测（基线/模块树）为 `TryStatement` 1758/1758、`catchBlock` 1756/1756、`finallyBlock` 13/13、`ReturnStatement` 3337/3337、`ThrowStatement` 73/73。标识符与字面量多重集看不到「语句形状」：例如把 `try/catch/finally` 生成成「`catch` 后接一个裸块」时标识符一个都不会少，只有节点计数能发现 finally 结构缺失，这是本项独立存在的理由。
@@ -381,20 +381,20 @@ export async function openEditor() {
 2. 20 个顶层可变绑定引用加 `S.` 前缀，436 个编辑器局部量加 `E.` 前缀；
 3. `openEditor` 大 try 块按序切成 13 个 part，函数声明前置为 `defs(E)` 中的 `E.fn = function fn(){}` 声明相；外层 `try/catch/finally` 结构按原文拼接（`} ${handlerSrc} finally ${finallySrc}`）；
 4. 原 L120 的 `'use strict';` 省略（ESM 天然严格），故 `boot.js` 为 26 条顶层语句而非基线 27 条非声明语句；
-5. 落盘 `core/meta.js` 时 `CW_EXT_VERSION` 由 `'3.1.66'` 改为 `'3.2.2'`，与 manifest/package/index 版本一致；该版本串在 `equiv.mjs` 中按 `3.x` 归一，不计为字面量差异，基线 reference 文件仍保留 `3.1.66`。
+5. 落盘 `core/meta.js` 时 `CW_EXT_VERSION` 由 `'3.1.66'` 改为 `'3.2.3'`，与 manifest/package/index 版本一致；该版本串在 `equiv.mjs` 中按 `3.x` 归一，不计为字面量差异，基线 reference 文件仍保留 `3.1.66`。
 
 ### 6.3 运行环境差异（非代码改写）
 
 - **IndexedDB 缺失**：jsdom 不提供 `indexedDB`。存档恢复时 `_pickBestIdbArchive` 因 `E._IDB` 不可用提前返回 `null`；若打开 IndexedDB 抛错，则被 `catch` 记录为 `storage.pickBestArchive` 警告并返回 `null`，恢复链路回退 localStorage 快照（含 `:lite` 键），不阻断编辑器打开。真实浏览器中 IndexedDB 可用，按 current / prev / local / unload 候选的时间戳与来源优先级选择存档。
-- **宿主 API 差异**：旧脚本运行在酒馆助手隐藏 iframe，依赖 `window.parent` 桥接与自带 mini jQuery；3.2.2 作为同页面扩展，由 compat 把旧 API 代理到 `getContext()` 与原生 REST，兼容层只补 API、不改业务分支。
+- **宿主 API 差异**：旧脚本运行在酒馆助手隐藏 iframe，依赖 `window.parent` 桥接与自带 mini jQuery；3.2.3 作为同页面扩展，由 compat 把旧 API 代理到 `getContext()` 与原生 REST，兼容层只补 API、不改业务分支。
 
 ### 6.4 版本标识口径
 
-发布版本在 `manifest.json`、`package.json`、`index.js` 兜底值与 `core/meta.js` 的 `CW_EXT_VERSION` 中均为 **3.2.2**：`split.mjs` 落盘 `core/meta.js` 时把基线的 `'3.1.66'` 字面量替换为 `BUILD_VERSION`（`'3.2.2'`），`tools/reference` 基线文件保持 3.1.66 原文；`equiv.mjs` 把所有 `3.x.y` 版本串归一为 `3.x`，该替换不计入等价差异。代码内部仍保留历史代号：`core/meta.js` 的 `CARDER_VERSION = 'v329.59'`、`boot.js` 控制台日志与 `window.__cwV329.version = '329.59'`，它们是脚本内部代号，不代表扩展清单版本。运行时 `_cwExtVersion()` 优先读 `window.__cwBuildTag`；当前仓库没有写入 `__cwBuildTag` 的位置，未被外部注入时使用 `CW_EXT_VERSION`（3.2.2）。
+发布版本在 `manifest.json`、`package.json`、`index.js` 兜底值与 `core/meta.js` 的 `CW_EXT_VERSION` 中均为 **3.2.3**：`split.mjs` 落盘 `core/meta.js` 时把基线的 `'3.1.66'` 字面量替换为 `BUILD_VERSION`（`'3.2.3'`），`tools/reference` 基线文件保持 3.1.66 原文；`equiv.mjs` 把所有 `3.x.y` 版本串归一为 `3.x`，该替换不计入等价差异。代码内部仍保留历史代号：`core/meta.js` 的 `CARDER_VERSION = 'v329.59'`、`boot.js` 控制台日志与 `window.__cwV329.version = '329.59'`，它们是脚本内部代号，不代表扩展清单版本。运行时 `_cwExtVersion()` 优先读 `window.__cwBuildTag`；当前仓库没有写入 `__cwBuildTag` 的位置，未被外部注入时使用 `CW_EXT_VERSION`（3.2.3）。
 
 ### 6.5 README 口径差
 
-`README.md`「安装」段仍保留旧版描述（`public/scripts/extensions/third-party` 路径、右下角圆形入口、`style.css`、`card_writer_v2` IndexedDB 等），对应更早的 v2 扩展形态。3.2.2 分支的权威安装与入口以第 7 节和实际代码为准；README 功能说明可作背景，目录与存储细节可能已过时。
+`README.md`「安装」段仍保留旧版描述（`public/scripts/extensions/third-party` 路径、右下角圆形入口、`style.css`、`card_writer_v2` IndexedDB 等），对应更早的 v2 扩展形态。3.2.3 分支的权威安装与入口以第 7 节和实际代码为准；README 功能说明可作背景，目录与存储细节可能已过时。
 
 ---
 
@@ -425,4 +425,4 @@ git clone https://github.com/Neohero521/sillytavern-card-writer.git \
 
 ### 7.3 更新
 
-扩展面板执行 Update（`manifest.json` 的 `auto_update` 为 `true`），或在扩展目录 `git pull`，然后刷新酒馆页面。`index.js` 以 `?ver=<版本号>` 给模块 URL 加缓存戳，版本取 `__cwBuildTag`、`script.dataset.version` 或字面量 `3.2.2`；若仍命中旧模块缓存，强制刷新（Ctrl/Cmd+Shift+R）后重开编辑器。
+扩展面板执行 Update（`manifest.json` 的 `auto_update` 为 `true`），或在扩展目录 `git pull`，然后刷新酒馆页面。`index.js` 以 `?ver=<版本号>` 给模块 URL 加缓存戳，版本取 `__cwBuildTag`、`script.dataset.version` 或字面量 `3.2.3`；若仍命中旧模块缓存，强制刷新（Ctrl/Cmd+Shift+R）后重开编辑器。

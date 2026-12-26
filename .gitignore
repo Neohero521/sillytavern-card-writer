@@ -9,8 +9,8 @@ tools/reference/
 bundle.tar.gz
 
 # 工具生成物（tools/symbols.mjs、tools/verify.mjs 运行后写出；审计 D10）
-# 注意：tools/symbols.txt、tools/verify-report.txt 已被 git 跟踪，
-# 本规则只对未跟踪文件生效；要从版本库移除需另行 git rm --cached（见 audit2/work-fix/E.md 清单）。
+# 3.2.3 起已 git rm --cached 移出索引（本地保留），这条规则从现在起真正生效；
+# 历史提交里仍有这些文件的内容，属历史遗留（见 docs/REPO-HYGIENE.md）。
 tools/verify-report.txt
 tools/symbols.txt
 

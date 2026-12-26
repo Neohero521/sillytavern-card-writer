@@ -1335,7 +1335,9 @@ assert.match(v329, /v: '3\.1\.44'/, '应用内更新日志应有 3.1.44 条目')
     return out;
   })()) {
     const code = await read(f);
-    for (const m of code.matchAll(/cdn\.jsdelivr\.net\/gh\/[^'"`\s)]+/g)) {
+    // 注意主机名：真实运行时 URL 走的是 testingcf.jsdelivr.net / fastly.jsdelivr.net 等
+    // 子域，只匹配 cdn.jsdelivr.net 会空转（audit2/work-fix/D323.md 提醒 1）。
+    for (const m of code.matchAll(/(?:[a-z0-9-]+\.)?jsdelivr\.net\/gh\/[^'"`\s)]+/g)) {
       if (!/@[0-9a-f]{7,40}\//.test(m[0])) ghFloating.push(f + ': ' + m[0]);
     }
   }
@@ -1344,6 +1346,7 @@ assert.match(v329, /v: '3\.1\.44'/, '应用内更新日志应有 3.1.44 条目')
 
   // 入口必须够薄：只做 base URL 解析 + 兼容层 + import 模块树
   const indexLines = index.split('\n').length;
+  // 3.2.3 的入口多了 storage-migrate 迁移调用（压缩成 6 行），仍守在 90 行内。
   assert.ok(indexLines < 90, 'index.js 应保持薄入口（实际 ' + indexLines + ' 行）');
   assert.match(index, /__cardWriterV329Loaded/, '入口应有重入保护');
   assert.match(index, /installCompat\(\)/, '入口应先装宿主兼容层');
@@ -1401,3 +1404,60 @@ assert.match(v329, /v: '3\.1\.44'/, '应用内更新日志应有 3.1.44 条目')
 }
 
 console.log('v329 移植结构检查通过');
+
+// ===== D323：英文上架文档 / manifest 英文字段 / 零 dependencies 硬门禁 / 工作树无 bundle.tar.gz =====
+{
+  const { existsSync } = await import('node:fs');
+  const { execFileSync } = await import('node:child_process');
+  const { fileURLToPath } = await import('node:url');
+  const repoRoot = fileURLToPath(new URL('../', import.meta.url));
+
+  // ① README.en.md 必须存在且非空，并覆盖安装步骤、jsDelivr 远程运行时说明、SillyTavern-Content 规则 10 说明
+  const enReadmePath = join(repoRoot, 'README.en.md');
+  assert.ok(existsSync(enReadmePath), 'README.en.md 必须存在');
+  const enReadme = await readFile(enReadmePath, 'utf8');
+  assert.ok(enReadme.trim().length > 0, 'README.en.md 不能为空');
+  for (const token of ['Install', 'jsDelivr', 'SillyTavern-Content']) {
+    assert.ok(enReadme.includes(token), 'README.en.md 必须包含关键内容：' + token);
+  }
+
+  // ② manifest.display_name / description 必须存在且为纯 ASCII 英文（SillyTavern-Content 规则 7）
+  const asciiEnglish = /^[\x20-\x7E]+$/;
+  assert.ok(
+    typeof manifest.display_name === 'string' && asciiEnglish.test(manifest.display_name),
+    'manifest.display_name 必须是非空英文（ASCII）字符串'
+  );
+  assert.ok(
+    typeof manifest.description === 'string' && asciiEnglish.test(manifest.description),
+    'manifest.description 必须是非空英文（ASCII）字符串'
+  );
+
+  // ③ 硬门禁：运行时零依赖，manifest 刻意不声明 dependencies（devDependencies 只属于 package.json 测试工具链）
+  assert.ok(
+    !Object.prototype.hasOwnProperty.call(manifest, 'dependencies'),
+    'manifest.json 不得声明 dependencies（运行时零依赖硬门禁）'
+  );
+  const manifestRaw = await readFile(join(repoRoot, 'manifest.json'), 'utf8');
+  assert.ok(
+    !/"dependencies"\s*:/.test(manifestRaw),
+    'manifest.json 文本中不得出现 dependencies 键（含嵌套）'
+  );
+
+  // ④ 工作树不得残留误入版本库的 bundle.tar.gz：文件系统检查始终执行；
+  //    git 可用时再断言它未被索引跟踪（非 git 环境如源码包下载则跳过跟踪检查）
+  assert.ok(
+    !existsSync(join(repoRoot, 'bundle.tar.gz')),
+    '工作树不得存在 bundle.tar.gz（3.1.66 误入的同步包）'
+  );
+  try {
+    const trackedBundle = execFileSync('git', ['ls-files', '--', 'bundle.tar.gz'], {
+      cwd: repoRoot,
+      encoding: 'utf8',
+    }).trim();
+    assert.equal(trackedBundle, '', 'bundle.tar.gz 不得被 git 跟踪（git ls-files 应为空）');
+  } catch (_gitErr) {
+    // git 不可用或当前目录不是仓库：文件系统断言已覆盖，跳过索引检查
+  }
+
+  console.log('D323 双语/卫生断言通过：README.en.md、英文 manifest 字段、无 dependencies、无 bundle.tar.gz');
+}

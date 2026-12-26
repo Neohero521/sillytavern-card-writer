@@ -184,6 +184,72 @@ export const POSTGEN = [
     why: `EJS 卡自动安装器脚本（fixed-scripts.js:26，审计 hint 未列、本次全量扫描新增）同样是未锁 commit 的远程代码，会作为卡脚本在酒馆助手环境执行（实测解析到 0.3.471；pin 后 200 immutable，sha256 66c1349a…）。锁 1d4ff741。其 data 里的 codeberg.org/zonde306/ST-Prompt-Template 是交给安装器的 git 目标 URL（由酒馆 /api/extensions/install 克隆），不是本扩展直接 import 的代码，不在本条目范围。`,
     ref: `审计 C4 补充项；curl-evidence/ejs_installer_unpinned.headers、ejs_installer_pinned.headers；基线 cardwriter.3.1.66.js:10379`,
   },
+
+  // ---- 3.2.3（审计 C323）：四个全局人设/头像 localStorage 键加 cw_ 前缀 + 旧键读取/写入回退 ----
+  // 背景：userPersona/aiPersona/userAvatar/aiAvatar 是无前缀键，与宿主/其他扩展共用命名空间，
+  //   且直接改名会让老存档读不到。迁移模块 src/patch/storage-migrate.js 负责一次性「读旧→写新→删旧」，
+  //   失败保留旧键；生成代码侧的读取必须永远能回退旧键，写入新键失败时也回退写旧键。
+  // 注意：以下 find 均为**不含行首缩进的单行子串**，因为生成树（E. 前缀、缩进重排）与 3.1.66 基线
+  //   （function 声明、doc 局部变量、8 空格缩进）的多行文本并不逐字相同；单行子串在两边都逐字存在，
+  //   applyToBaseline 才能把同一补丁应用到基线，equiv --strict 的字面量/标识符/控制结构多重集才一致。
+
+  {
+    file: 'src/ui/editor/session-part-06.js',
+    find: `const key = role === 'user' ? 'userAvatar' : 'aiAvatar';`,
+    replace: `const key = role === 'user' ? 'cw_userAvatar' : 'cw_aiAvatar';`,
+    replaceAll: true,
+    why: '头像选键三元组在 triggerAvatarUpload（写入，session-part-06.js:758）与 refreshAllAvatars（读取，:820）各出现一次，文本完全相同且两处都要改成 cw_ 前缀，故 replaceAll 全量替换；替换后写入口写 cw_ 键、读取口先读 cw_ 键。',
+    ref: '审计 C323；src/ui/editor/session-part-06.js:758,820；基线 tools/reference/cardwriter.3.1.66.js:32556,32619',
+  },
+  {
+    file: 'src/ui/editor/session-part-06.js',
+    find: `const saved = localStorage.getItem(key);`,
+    replace: `const saved = localStorage.getItem(key) ?? localStorage.getItem(role === 'user' ? 'userAvatar' : 'aiAvatar');`,
+    why: '头像读取回退：cw_ 新键为 null（未迁移/迁移失败/隐私模式）时回退读旧无前缀键，旧头像不丢。必须用 ?? 而非 ||：新键是空字符串（用户主动清空）时不能再用旧值把头像「复活」。',
+    ref: '审计 C323；src/ui/editor/session-part-06.js:821；基线 cardwriter.3.1.66.js:32620',
+  },
+  {
+    file: 'src/ui/editor/session-part-06.js',
+    find: `localStorage.setItem(key, dataUrl);`,
+    replace: `(function (_cwAvatarK, _cwAvatarV) { try { localStorage.setItem(_cwAvatarK, _cwAvatarV); } catch (_cwAvatarSetErr) { try { localStorage.setItem(role === 'user' ? 'userAvatar' : 'aiAvatar', _cwAvatarV); } catch (_cwAvatarSetErr2) { /* cw_ 新键与旧键均不可写（quota/隐私模式/SecurityError）：本次头像保存放弃，已有存档的读取回退不受影响 */ } } })(key, dataUrl);`,
+    why: '头像写入回退：cw_ 新键 setItem 抛错（配额超限/隐私模式/SecurityError）时改写旧键，尽量保证本次头像不丢；旧键也失败则吞掉异常，不阻断编辑器后续流程。读取侧 ?? 回退保证旧键仍生效。用 IIFE 传参而非原样包 try/catch，是为了让 find 的原语句不成为 replace 的子串（postgen 幂等与「find 必须消失」守门要求）。',
+    ref: '审计 C323；src/ui/editor/session-part-06.js:802；基线 cardwriter.3.1.66.js:32600',
+  },
+  {
+    file: 'src/ui/editor/session-part-06.js',
+    find: `const aiP = (localStorage.getItem('aiPersona') || '').trim();`,
+    replace: `const aiP = (localStorage.getItem('cw_aiPersona') ?? localStorage.getItem('aiPersona') ?? '').trim();`,
+    why: 'AI 全局人设读取：先读 cw_aiPersona，缺失（null）再回退旧 aiPersona；?? 链保留空串语义，用户清空后不会被旧键复活。',
+    ref: '审计 C323；src/ui/editor/session-part-06.js:1128；基线 cardwriter.3.1.66.js:32943',
+  },
+  {
+    file: 'src/ui/editor/session-part-06.js',
+    find: `const userP = (localStorage.getItem('userPersona') || '').trim();`,
+    replace: `const userP = (localStorage.getItem('cw_userPersona') ?? localStorage.getItem('userPersona') ?? '').trim();`,
+    why: '用户全局人设读取：先读 cw_userPersona，缺失再回退旧 userPersona；语义同 AI 人设。',
+    ref: '审计 C323；src/ui/editor/session-part-06.js:1129；基线 cardwriter.3.1.66.js:32944',
+  },
+  {
+    file: 'src/ui/editor/session-part-06.js',
+    find: `const key = role === 'user' ? 'userPersona' : 'aiPersona';`,
+    replace: `const key = role === 'user' ? 'cw_userPersona' : 'cw_aiPersona';`,
+    why: '人设编辑弹窗选键（editPersona，session-part-06.js:1145）改为 cw_ 前缀；保存写入点 :1172 与读取点 :1147 共用该 key。',
+    ref: '审计 C323；src/ui/editor/session-part-06.js:1145；基线 cardwriter.3.1.66.js:32958',
+  },
+  {
+    file: 'src/ui/editor/session-part-06.js',
+    find: `const cur = localStorage.getItem(key) || '';`,
+    replace: `const cur = localStorage.getItem(key) ?? localStorage.getItem(role === 'user' ? 'userPersona' : 'aiPersona') ?? '';`,
+    why: '人设编辑弹窗打开时的当前值读取（session-part-06.js:1147）也要回退旧键：迁移失败/未迁移时 textarea 仍显示旧人设，而不是空白。?? 链保证新键为空串（用户已清空）时不被旧值复活。',
+    ref: '审计 C323；src/ui/editor/session-part-06.js:1147；基线 cardwriter.3.1.66.js:32960',
+  },
+  {
+    file: 'src/ui/editor/session-part-06.js',
+    find: `localStorage.setItem(key, val);`,
+    replace: `(function (_cwPersonaK, _cwPersonaV) { try { localStorage.setItem(_cwPersonaK, _cwPersonaV); } catch (_cwPersonaSetErr) { try { localStorage.setItem(role === 'user' ? 'userPersona' : 'aiPersona', _cwPersonaV); } catch (_cwPersonaSetErr2) { /* cw_ 新键与旧键均不可写（quota/隐私模式/SecurityError）：本次人设保存放弃，已有存档仍可经读取回退访问 */ } } })(key, val);`,
+    why: '人设保存写入回退：cw_ 新键 setItem 失败时改写旧键，避免迁移失败/配额异常时用户编辑的人设丢失；旧键也失败则吞错，不影响弹窗关闭等后续 UI。IIFE 传参同样是为保证 postgen 幂等（find 不成为 replace 子串）。',
+    ref: '审计 C323；src/ui/editor/session-part-06.js:1172；基线 cardwriter.3.1.66.js:32985',
+  },
 ];
 
 /** 把补丁应用到一段文本；assertUnique 为真时要求 find 唯一命中 */
@@ -197,8 +263,11 @@ export function applyToText(file, text, { assertUnique = true } = {}) {
       throw new Error(`[postgen] ${file}: find 片段未命中，补丁已漂移：${p.why.slice(0, 40)}…`);
     }
     const hits = out.split(p.find).length - 1;
-    if (assertUnique && hits !== 1) {
-      throw new Error(`[postgen] ${file}: find 命中 ${hits} 次（要求唯一）：${p.why.slice(0, 40)}…`);
+    // replaceAll 用于「同一行片段在多个函数里逐字重复、且替换内容完全相同」的场景
+    // （如 session-part-06.js 头像选键三元组在写入/读取两处各出现一次）；
+    // 缺省仍要求 find 唯一命中，历史 16 条补丁行为不变。
+    if (!p.replaceAll && assertUnique && hits !== 1) {
+      throw new Error(`[postgen] ${file}: find 命中 ${hits} 次（要求唯一；确需全量替换请显式标 replaceAll:true）：${p.why.slice(0, 40)}…`);
     }
     out = out.split(p.find).join(p.replace);
     applied.push(p);

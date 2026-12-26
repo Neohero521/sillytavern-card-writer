@@ -19,7 +19,7 @@ export { activate, clean, delete, disable, enable } from './src/patch/lifecycle.
   'use strict';
 
   const TAG = '[写卡器]';
-  const VERSION = window.__cwBuildTag || '3.2.2';
+  const VERSION = window.__cwBuildTag || '3.2.3';
 
   if (window.__cardWriterV329Loaded) {
     console.warn(TAG, '已有实例在运行，跳过重复加载');
@@ -45,6 +45,12 @@ export { activate, clean, delete, disable, enable } from './src/patch/lifecycle.
     const compat = await mod('src/compat/tavern-helper.js');
     compat.installCompat();
     console.log(TAG, '宿主兼容层就绪', window.__cwCompatReport);
+
+    // 1.5) ★3.2.3（C323）：四个无前缀人设/头像键一次性迁到 cw_ 前缀；失败保留旧键、读取回退，try/catch 吞错不阻断启动。
+    try {
+      const _sm = await mod('src/patch/storage-migrate.js');
+      if (_sm && typeof _sm.migrateLegacyKeys === 'function') _sm.migrateLegacyKeys();
+    } catch (_smErr) { console.warn(TAG, '存储键迁移未执行（旧键继续可用）', _smErr && _smErr.message); }
 
     // 2) 宿主 API 兜底：_tavernFn('updateCharacterWith') 先查 window[name]（tavern-core.js:15-40），
     //    这里补上 REST 实现，没装酒馆助手时主保存流程不再整段抛错（审计 B1）

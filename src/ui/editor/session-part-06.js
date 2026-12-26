@@ -755,7 +755,7 @@ export function defs(E) {
           return '';
         };
   E.triggerAvatarUpload = function triggerAvatarUpload(role) {
-          const key = role === 'user' ? 'userAvatar' : 'aiAvatar';
+          const key = role === 'user' ? 'cw_userAvatar' : 'cw_aiAvatar';
           const input = E.doc.createElement('input');
           input.type = 'file';
           input.accept = 'image/*';
@@ -799,7 +799,7 @@ export function defs(E) {
                   sy = (img.height - size) / 2;
                 ctx.drawImage(img, sx, sy, size, size, 0, 0, 128, 128);
                 const dataUrl = canvas.toDataURL('image/png');
-                localStorage.setItem(key, dataUrl);
+                (function (_cwAvatarK, _cwAvatarV) { try { localStorage.setItem(_cwAvatarK, _cwAvatarV); } catch (_cwAvatarSetErr) { try { localStorage.setItem(role === 'user' ? 'userAvatar' : 'aiAvatar', _cwAvatarV); } catch (_cwAvatarSetErr2) { /* cw_ 新键与旧键均不可写（quota/隐私模式/SecurityError）：本次头像保存放弃，已有存档的读取回退不受影响 */ } } })(key, dataUrl);
                 E.refreshAllAvatars(role);
                 showToast((role === 'user' ? '用户' : 'AI') + '头像已更新', 'success');
               };
@@ -817,8 +817,8 @@ export function defs(E) {
           input.click();
         };
   E.refreshAllAvatars = function refreshAllAvatars(role) {
-          const key = role === 'user' ? 'userAvatar' : 'aiAvatar';
-          const saved = localStorage.getItem(key);
+          const key = role === 'user' ? 'cw_userAvatar' : 'cw_aiAvatar';
+          const saved = localStorage.getItem(key) ?? localStorage.getItem(role === 'user' ? 'userAvatar' : 'aiAvatar');
           if (!saved) return;
           const avatars = E.doc.querySelectorAll('.chat-msg.' + role + ' .avatar-clickable');
           for (let i = 0; i < avatars.length; i++) {
@@ -1125,8 +1125,8 @@ export function defs(E) {
 
         // 全局人设：AI人设 / 用户人设（存localStorage，buildPrompt注入）
         E.getPersonaHeader = function getPersonaHeader() {
-          const aiP = (localStorage.getItem('aiPersona') || '').trim();
-          const userP = (localStorage.getItem('userPersona') || '').trim();
+          const aiP = (localStorage.getItem('cw_aiPersona') ?? localStorage.getItem('aiPersona') ?? '').trim();
+          const userP = (localStorage.getItem('cw_userPersona') ?? localStorage.getItem('userPersona') ?? '').trim();
           let hdr = '';
           if (aiP) hdr += '【AI全局人设】\n' + aiP + '\n';
           if (userP) hdr += '【用户全局人设】\n' + userP + '\n';
@@ -1142,9 +1142,9 @@ export function defs(E) {
 
         // 编辑全局人设（弹窗textarea）
         E.editPersona = function editPersona(role) {
-          const key = role === 'user' ? 'userPersona' : 'aiPersona';
+          const key = role === 'user' ? 'cw_userPersona' : 'cw_aiPersona';
           const title = role === 'user' ? '用户全局人设' : 'AI全局人设';
-          const cur = localStorage.getItem(key) || '';
+          const cur = localStorage.getItem(key) ?? localStorage.getItem(role === 'user' ? 'userPersona' : 'aiPersona') ?? '';
           const html = '<div class="modal-content" style="max-width:560px">' +
             '<h3 style="margin:0 0 8px;color:var(--accent-deep)">' + svgIcon('settings', 16) + ' ' + title + '</h3>' +
             '<div style="font-size:.78em;color:var(--muted);margin-bottom:8px">该人设会注入到每次AI对话的开头，对当前工具内的AI生效（与状态栏/角色卡界面互不影响，仅影响工具内对话）。</div>' +
@@ -1169,7 +1169,7 @@ export function defs(E) {
           E.doc.getElementById('personaCancelBtn').addEventListener('click', close);
           E.doc.getElementById('personaSaveBtn').addEventListener('click', function() {
             const val = ta ? ta.value : '';
-            localStorage.setItem(key, val);
+            (function (_cwPersonaK, _cwPersonaV) { try { localStorage.setItem(_cwPersonaK, _cwPersonaV); } catch (_cwPersonaSetErr) { try { localStorage.setItem(role === 'user' ? 'userPersona' : 'aiPersona', _cwPersonaV); } catch (_cwPersonaSetErr2) { /* cw_ 新键与旧键均不可写（quota/隐私模式/SecurityError）：本次人设保存放弃，已有存档仍可经读取回退访问 */ } } })(key, val);
             close();
             showToast(title + '已保存', 'success');
           });

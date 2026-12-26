@@ -78,14 +78,92 @@ function _wbToStEntry(e, index) {
     extra: (src.extra && typeof src.extra === 'object') ? src.extra : {},
   };
 }
+/* 3.2.3 条目级并发：
+   - wbBaselines：按书名保存「最近一次读到/成功写入」的 uid -> 条目内容指纹（完整 16 位 hex）。
+     只有 writeBook 成功落盘后才更新；冲突/失败一律不更新（任务要求 3）。
+   - callSnapshots：readBook 返回的整份 data 上挂一个不可枚举快照，entriesObject 把它随
+     「读-改-写」链路传到本次 writeBook，保证同一页面内 A/B 两个流程交错时，各自按自己读到的
+     旧指纹判断「本条是否被我改过」，而不是被后一次成功写入的全局基线覆盖。
+   - 指纹 = 稳定序列化（键排序、数组保序）后 cyrb53 哈希，字段顺序无关；错误信息只展示前 8 位。 */
+const WB_SNAPSHOT = Symbol('wbEntrySnapshot');
+const wbBaselines = new Map();
+const callSnapshots = new WeakMap();
+
+function wbStableStringify(value) {
+  if (value === null || value === undefined) return 'null';
+  const t = typeof value;
+  if (t === 'string') return JSON.stringify(value);
+  if (t === 'number' || t === 'boolean') return JSON.stringify(value);
+  if (t === 'bigint') return JSON.stringify(String(value));
+  if (Array.isArray(value)) {
+    return '[' + value.map((v) => wbStableStringify(v)).join(',') + ']';
+  }
+  if (t === 'object') {
+    const keys = Object.keys(value).sort();
+    return '{' + keys.map((k) => JSON.stringify(k) + ':' + wbStableStringify(value[k])).join(',') + '}';
+  }
+  return JSON.stringify(String(value));
+}
+
+function wbCyrb53(str, seed = 0) {
+  let h1 = 0xdeadbeef ^ seed;
+  let h2 = 0x41c6ce57 ^ seed;
+  for (let i = 0, ch; i < str.length; i += 1) {
+    ch = str.charCodeAt(i);
+    h1 = Math.imul(h1 ^ ch, 2654435761);
+    h2 = Math.imul(h2 ^ ch, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(16).padStart(16, '0');
+}
+
+/* 条目指纹：统一过一遍 _wbToStEntry 归一化，避免磁盘原始条目缺默认字段（outletName/scanDepth 等）
+   与调用方传入的助手格式在字段集合上的差异造成「假修改」。归一化对 ST 原生条目幂等。 */
+function wbEntryFingerprint(entry, uidFallback) {
+  const src = (entry && typeof entry === 'object') ? entry : {};
+  const normalized = _wbToStEntry(src, Number.isFinite(Number(uidFallback)) ? Number(uidFallback) : 0);
+  return wbCyrb53(wbStableStringify(normalized));
+}
+
+function wbFingerprintBook(book) {
+  const map = new Map();
+  const entries = (book && book.entries) || {};
+  Object.keys(entries).forEach((uid) => {
+    map.set(String(uid), wbEntryFingerprint(entries[uid], uid));
+  });
+  return map;
+}
+
+function wbFp8(fp) {
+  return fp ? String(fp).slice(0, 8) : null;
+}
+
+async function readBookRaw(name) {
+  const data = await postJson('/api/worldinfo/get', { name });
+  if (!data || typeof data !== 'object') return { entries: {} };
+  if (!data.entries || typeof data.entries !== 'object') data.entries = {};
+  return data;
+}
+
 /* B2：/api/worldinfo/get 返回的是整份世界书 JSON（宿主 src/endpoints/worldinfo.js:71-79
    直接 response.send(readWorldInfoFile(...))，文件不存在时返回 {entries:{}} 占位，:17-20）。
    这里必须把顶层 name/extensions/originalData 等字段原样保留给 writeBook 合并，
    旧实现只回 { entries }，导致写回时顶层字段全部丢失（审计 B2，uid 9001 实测）。 */
 export async function readBook(name) {
-  const data = await postJson('/api/worldinfo/get', { name });
-  if (!data || typeof data !== 'object') return { entries: {} };
-  if (!data.entries || typeof data.entries !== 'object') data.entries = {};
+  const data = await readBookRaw(name);
+  const bookName = String(name || '');
+  const snapshot = wbFingerprintBook(data);
+  // 显式读取即更新「上次读到的指纹基线」（writeBook 内部读盘走 readBookRaw，不会提前覆盖）
+  wbBaselines.set(bookName, snapshot);
+  try {
+    Object.defineProperty(data, WB_SNAPSHOT, {
+      value: snapshot,
+      enumerable: false,
+      configurable: true,
+      writable: true,
+    });
+  } catch (_) { /* 极端情况下 data 不可扩展时退化为仅全局基线 */ }
   return data;
 }
 
@@ -101,54 +179,224 @@ function enqueueWorldbookWrite(name, task) {
   return run;
 }
 
-/* 顶层内容指纹：排除 entries（条目级合并由调用方的完整期望集合负责），
-   只比对 name/extensions/originalData 等文件级字段，用于检测写前是否被其他标签页/进程改动。 */
+/* 顶层内容指纹：排除 entries（条目级并发由 buildEntryMerge 负责），
+   只比对 name/extensions/originalData/bookMeta/version 等文件级字段，用于检测写前是否被其他标签页/进程改动。
+   稳定序列化使键顺序变化（外部编辑器重排）不构成伪冲突。 */
 function worldbookTopFingerprint(book) {
   const src = (book && typeof book === 'object') ? book : {};
   const top = {};
   Object.keys(src).forEach((k) => {
     if (k !== 'entries') top[k] = src[k];
   });
-  return JSON.stringify(top);
+  return wbStableStringify(top);
 }
 
-const WB_WRITE_MAX_ATTEMPTS = 4;
+const WB_WRITE_MAX_ATTEMPTS = 4; // 首次尝试 + 最多 3 次重试（任务要求「重试最多 3 次」）
 const WB_WRITE_RETRY_BASE_MS = 40;
+
+function wbEntryDisplayName(entry) {
+  if (!entry || typeof entry !== 'object') return '';
+  return String(entry.comment || entry.name || entry.title || '').trim();
+}
+
+/* 条目级三方合并。
+   oldMap   ：本次写者「读到时」的 uid->指纹（调用方快照，或全局基线，或首轮 base 读）
+   diskEntries：写前最新一次 /get 的磁盘原始条目
+   localEntries：本次调用方期望写入的归一化条目（_wbToStEntry 之后），缺 uid 视为本地删除意图
+   返回 merged（可直接落盘的条目对象）、conflicts（不可自动合并的条目）、diskMap。
+
+   判定矩阵（按 uid）：
+   - 本地改/新增（localFp≠oldFp 或 old 中不存在）：
+       磁盘也改/删/新增同一 uid → 冲突（两侧都改，含 改vs删、新增vs新增）；否则用本地值。
+   - 本地删除（old 有、local 无）：
+       磁盘也删 → 一致，保持删除；磁盘改过 → 删vs改冲突；磁盘未动 → 执行删除。
+   - 本地未改（localFp==oldFp）：
+       一律采用磁盘最新值（磁盘改了就跟进、磁盘删了就接受删除），绝不拿本地旧值覆盖。
+   - 本地与旧基线都没有、仅磁盘有：外部新增条目，原样保留。 */
+function buildEntryMerge({ oldMap, diskEntries, localEntries }) {
+  const diskMap = wbFingerprintBook({ entries: diskEntries });
+  const localMap = wbFingerprintBook({ entries: localEntries });
+  const conflicts = [];
+  const merged = {};
+  const allUids = new Set([
+    ...(oldMap ? oldMap.keys() : []),
+    ...diskMap.keys(),
+    ...localMap.keys(),
+  ]);
+
+  allUids.forEach((uid) => {
+    const hasOld = !!(oldMap && oldMap.has(uid));
+    const oldFp = hasOld ? oldMap.get(uid) : null;
+    const diskEntry = diskEntries ? diskEntries[uid] : undefined;
+    const hasDisk = diskMap.has(uid);
+    const diskFp = hasDisk ? diskMap.get(uid) : null;
+    const localEntry = localEntries ? localEntries[uid] : undefined;
+    const hasLocal = localMap.has(uid);
+    const localFp = hasLocal ? localMap.get(uid) : null;
+
+    const localChanged = hasLocal && (!hasOld || localFp !== oldFp);
+    const localDeleted = !hasLocal && hasOld;
+    const diskChanged = (hasDisk !== hasOld)
+      || (hasDisk && hasOld && diskFp !== oldFp);
+
+    const name = wbEntryDisplayName(localEntry)
+      || wbEntryDisplayName(diskEntry)
+      || ('uid=' + uid);
+
+    if (localChanged) {
+      if (diskChanged) {
+        conflicts.push({
+          uid,
+          name,
+          reason: hasDisk ? 'both-modified' : 'local-modified-disk-deleted',
+          expectedFp: oldFp,
+          localFp,
+          diskFp,
+        });
+        return;
+      }
+      merged[uid] = localEntry;
+      return;
+    }
+
+    if (localDeleted) {
+      if (hasDisk && diskFp !== oldFp) {
+        conflicts.push({
+          uid,
+          name,
+          reason: 'local-deleted-disk-modified',
+          expectedFp: oldFp,
+          localFp: null,
+          diskFp,
+        });
+        return;
+      }
+      // 磁盘同样删除，或磁盘未变化：接受本地删除（不写入该 uid）
+      return;
+    }
+
+    if (hasLocal) {
+      // 本地未修改：磁盘有就用磁盘最新对象（保留外部修改与未知字段），磁盘已删则不复活
+      if (hasDisk) merged[uid] = diskEntry;
+      return;
+    }
+
+    // 仅磁盘存在：外部新增，保留
+    if (hasDisk) merged[uid] = diskEntry;
+  });
+
+  return { merged, conflicts, diskMap };
+}
+
+function formatEntryConflictError(bookName, conflicts, attempt) {
+  const retriesUsed = attempt - 1;
+  const lines = conflicts.map((c) => {
+    const expected = c.expectedFp ? wbFp8(c.expectedFp) : '无基线';
+    const disk = c.diskFp ? wbFp8(c.diskFp) : '条目已被磁盘删除';
+    const local = c.localFp ? wbFp8(c.localFp) : '本地已删除';
+    return '  - uid=' + c.uid + ' 条目名「' + c.name + '」：期望指纹(读取基线) ' + expected
+      + '，本地待写指纹 ' + local + '，磁盘指纹 ' + disk;
+  });
+  const err = new Error(
+    '世界书「' + bookName + '」存在 ' + conflicts.length + ' 个条目级并发冲突，'
+    + '已重试 ' + retriesUsed + ' 次（最多 ' + (WB_WRITE_MAX_ATTEMPTS - 1) + ' 次重试）仍无法自动合并，'
+    + '为避免静默覆盖已中止写入、磁盘内容未被修改：\n' + lines.join('\n')
+    + '\n请重新读取该世界书，合并其他窗口/标签页的修改后再保存。',
+  );
+  err.code = 'WB_ENTRY_CONFLICT';
+  err.conflicts = conflicts.map((c) => ({
+    uid: c.uid,
+    name: c.name,
+    reason: c.reason,
+    expectedFp: c.expectedFp ? wbFp8(c.expectedFp) : null,
+    localFp: c.localFp ? wbFp8(c.localFp) : null,
+    diskFp: c.diskFp ? wbFp8(c.diskFp) : null,
+  }));
+  return err;
+}
+
+function wbMapsEqual(a, b) {
+  if (a.size !== b.size) return false;
+  for (const [k, v] of a) {
+    if (b.get(k) !== v) return false;
+  }
+  return true;
+}
 
 export async function writeBook(name, data) {
   const entries = (data && data.entries) || {};
-  const out = {};
+  const normalized = {};
   Object.keys(entries).forEach((uid, i) => {
-    out[uid] = _wbToStEntry(entries[uid], Number.isFinite(Number(uid)) ? Number(uid) : i);
+    normalized[uid] = _wbToStEntry(entries[uid], Number.isFinite(Number(uid)) ? Number(uid) : i);
   });
   const bookName = String(name || '');
 
   return enqueueWorldbookWrite(bookName, async () => {
     let lastConflict = null;
+    // 优先使用本次调用链上 readBook 挂的快照（同进程多流程交错时各写各的旧基线），
+    // 其次用全局基线（直接 writeBook 的调用方），都没有则在首轮 base 读时播种。
+    let oldMap = callSnapshots.get(entries) || wbBaselines.get(bookName) || null;
+
     for (let attempt = 1; attempt <= WB_WRITE_MAX_ATTEMPTS; attempt += 1) {
-      // 1) 读全量（含顶层 name/extensions/...）
-      const base = await readBook(bookName);
-      // 2) 只替换 entries，其余顶层字段原样带回（宿主 /edit 整份 data 落盘，worldinfo.js:154）
-      const payloadData = Object.assign({}, base);
-      payloadData.entries = out;
-      if (payloadData.name === undefined || payloadData.name === null || payloadData.name === '') {
-        payloadData.name = bookName; // 新书占位对象没有 name，补齐为文件名（/list 也以文件名兜底，worldinfo.js:55）
-      }
-      // 3) 写前再读一次：顶层指纹变了说明有外部写者，丢弃本次快照重试，避免覆盖其文件级字段
-      const fresh = await readBook(bookName);
+      // 1) 读全量（含顶层 name/extensions/bookMeta/version/...）
+      const base = await readBookRaw(bookName);
+      if (!oldMap) oldMap = wbFingerprintBook(base);
+      // 2) 写前再读一次：顶层指纹变了说明有外部写者，丢弃本次快照重试，避免覆盖其文件级字段
+      const fresh = await readBookRaw(bookName);
       if (worldbookTopFingerprint(base) !== worldbookTopFingerprint(fresh)) {
-        lastConflict = new Error('世界书「' + bookName + '」在保存过程中被其他标签页或进程修改，已重试 ' + attempt + ' 次');
+        lastConflict = new Error('世界书「' + bookName + '」在保存过程中被其他标签页或进程修改（顶层字段变化），已重试 ' + (attempt - 1) + ' 次');
         if (attempt < WB_WRITE_MAX_ATTEMPTS) {
           await new Promise((r) => setTimeout(r, WB_WRITE_RETRY_BASE_MS * attempt));
           continue;
         }
         throw lastConflict;
       }
-      // 4) 整体回写：data 必须含 entries（worldinfo.js:144-146 否则 400），且是整份对象
+
+      // 3) 条目级三方合并：未改条目跟随磁盘最新值，仅本次真正改动的条目覆盖；
+      //    两侧同改/改删冲突时不写盘，重读后按原意图重试，超过上限抛带条目名的错误。
+      const { merged, conflicts, diskMap } = buildEntryMerge({
+        oldMap,
+        diskEntries: fresh.entries,
+        localEntries: normalized,
+      });
+      if (conflicts.length) {
+        lastConflict = formatEntryConflictError(bookName, conflicts, attempt);
+        if (attempt < WB_WRITE_MAX_ATTEMPTS) {
+          await new Promise((r) => setTimeout(r, WB_WRITE_RETRY_BASE_MS * attempt));
+          continue;
+        }
+        throw lastConflict;
+      }
+
+      // 4) 零变更快路径：合并结果与磁盘逐条同指纹（含 uid 集合），无需整份重写，
+      //    也避免把磁盘未知字段经归一化后丢掉。
+      const mergedMap = wbFingerprintBook({ entries: merged });
+      if (wbMapsEqual(mergedMap, diskMap)) {
+        return {
+          ok: true,
+          attempts: attempt,
+          skipped: true,
+          preservedTopLevelKeys: Object.keys(fresh).filter((k) => k !== 'entries'),
+        };
+      }
+
+      // 5) 整份回写：data 必须含 entries（worldinfo.js:144-146 否则 400），且是整份对象；
+      //    顶层字段全部以 fresh 磁盘副本为底原样带回（宿主 /edit 整份落盘，worldinfo.js:154）。
+      const payloadData = Object.assign({}, fresh);
+      payloadData.entries = merged;
+      if (payloadData.name === undefined || payloadData.name === null || payloadData.name === '') {
+        payloadData.name = bookName; // 新书占位对象没有 name，补齐为文件名（/list 也以文件名兜底，worldinfo.js:55）
+      }
       await postJson('/api/worldinfo/edit', { name: bookName, data: payloadData });
+
+      // 6) 只有写入成功才更新「已读指纹基线」；冲突/失败路径均不会执行到这里。
+      wbBaselines.set(bookName, wbFingerprintBook(payloadData));
+      callSnapshots.delete(entries);
+
       return {
         ok: true,
         attempts: attempt,
+        skipped: false,
         preservedTopLevelKeys: Object.keys(payloadData).filter((k) => k !== 'entries'),
       };
     }
@@ -410,6 +658,8 @@ function entriesObject(list, old) {
     const uid = e && e.uid != null ? Number(e.uid) : i;
     out[uid] = Object.assign({}, base[uid] || {}, e, { uid });
   });
+  // 3.2.3：把本次 readBook 的条目指纹快照挂到新 entries 对象上，供 writeBook 做条目级三方合并
+  if (old && old[WB_SNAPSHOT]) callSnapshots.set(out, old[WB_SNAPSHOT]);
   return out;
 }
 async function getWorldbook(name) {

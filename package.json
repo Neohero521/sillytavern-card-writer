@@ -1,6 +1,6 @@
 {
   "name": "sillytavern-card-writer",
-  "version": "3.2.2",
+  "version": "3.2.3",
   "description": "SillyTavern 扩展：AI 写卡 Agent——一句需求写出角色卡字段、世界书条目、正则与内嵌脚本",
   "license": "MIT",
   "repository": {
@@ -14,7 +14,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node tools/verify.mjs --strict && node tools/equiv.mjs --strict && node tests/postgen.test.mjs && node tests/plugin-port.test.mjs && node tests/compliance-patch.test.mjs && node tests/worldbook-merge.test.mjs && node tests/lifecycle-cleanup.test.mjs && node tools/smoke.mjs --strict",
+    "test": "node tools/verify.mjs --strict && node tools/equiv.mjs --strict && node tests/postgen.test.mjs && node tests/plugin-port.test.mjs && node tests/compliance-patch.test.mjs && node tests/worldbook-merge.test.mjs && node tests/storage-migrate.test.mjs && node tests/host-api-avatar.test.mjs && node tests/host-api-reconcile.test.mjs && node tests/lifecycle-cleanup.test.mjs && node tools/smoke.mjs --strict",
     "verify": "node tools/verify.mjs",
     "equiv": "node tools/equiv.mjs",
     "smoke": "node tools/smoke.mjs",

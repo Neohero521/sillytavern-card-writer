@@ -17,7 +17,7 @@ import * as acorn from 'acorn';
 import { loadBaseline as loadBaselineShared } from './baseline.mjs';
 import { applyToText as applyPostgenText, filesTouched as postgenFiles } from './postgen.mjs';
 
-const BUILD_VERSION = '3.2.2';
+const BUILD_VERSION = '3.2.3';
 const ROOT = 'src';
 
 // [目标文件, 起始行上限(不含)]，按顺序匹配 unit 起始行
