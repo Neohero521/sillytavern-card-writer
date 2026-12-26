@@ -14,8 +14,8 @@
 import { readFile, writeFile, mkdir, rm } from 'node:fs/promises';
 import path from 'node:path';
 import * as acorn from 'acorn';
+import { loadBaseline as loadBaselineShared } from './baseline.mjs';
 
-const DEFAULT_SRC = 'tools/reference/cardwriter.3.1.66.js';
 const BUILD_VERSION = '3.2.0';
 const ROOT = 'src';
 
@@ -111,29 +111,7 @@ const STATE_FILE = 'core/state.js';
 const EDITOR_DIR = 'ui/editor';
 const EDITOR_PART_BUDGET = 1400;
 
-// 基线来源：显式参数 → tools/reference 备份 → 从 git 历史的 main 分支取（保证新克隆也能重跑）
-async function loadSource(argPath) {
-  if (argPath) return { src: await readFile(argPath, 'utf8'), from: argPath };
-  try {
-    return { src: await readFile(DEFAULT_SRC, 'utf8'), from: DEFAULT_SRC };
-  } catch (_) {
-    const { execSync } = await import('node:child_process');
-    let src = null;
-    for (const ref of ['origin/main', 'main']) {
-      try {
-        src = execSync(`git show ${ref}:src/v329/cardwriter.js`, {
-          encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'],
-        });
-        break;
-      } catch (_) { /* 试下一个 ref */ }
-    }
-    if (!src) throw new Error('基线缺失：' + DEFAULT_SRC + ' 不存在，且 git 里也取不到 main:src/v329/cardwriter.js（先 git fetch origin main）');
-    await mkdir(path.dirname(DEFAULT_SRC), { recursive: true });
-    await writeFile(DEFAULT_SRC, src, 'utf8');
-    return { src, from: DEFAULT_SRC + '（来自 git 历史的 main:src/v329/cardwriter.js）' };
-  }
-}
-const loaded = await loadSource(process.argv[2]);
+const loaded = await loadBaselineShared(process.argv[2]);
 const SRC = loaded.from;
 const src = loaded.src;
 const ast = acorn.parse(src, { ecmaVersion: 2022, sourceType: 'script', locations: true });

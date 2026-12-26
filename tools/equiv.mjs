@@ -21,12 +21,12 @@
  * 用法：node tools/equiv.mjs [基线路径] [--strict]
  *   基线缺省 tools/reference/cardwriter.3.1.66.js，缺失时自动 git show main:src/v329/cardwriter.js
  */
-import { readFile, readdir, stat, writeFile, mkdir } from 'node:fs/promises';
+import { readFile, readdir, stat } from 'node:fs/promises';
 import path from 'node:path';
 import * as acorn from 'acorn';
+import { loadBaseline as loadBaselineShared } from './baseline.mjs';
 
 const ROOT = 'src';
-const DEFAULT_SRC = 'tools/reference/cardwriter.3.1.66.js';
 const STRICT = process.argv.includes('--strict');
 const argPath = process.argv.slice(2).find((a) => !a.startsWith('--'));
 
@@ -37,28 +37,6 @@ const SCAFFOLD_NAMES = new Set(['S', 'E', 'defs', 'run']);
 const isScaffoldName = (n) => SCAFFOLD_NAMES.has(n) || /^part\d+$/.test(n);
 
 const SKIP_KEYS = new Set(['type', 'start', 'end', 'loc', 'range', 'raw', 'sourceType', 'phase']);
-
-async function loadBaseline() {
-  if (argPath) return { src: await readFile(argPath, 'utf8'), from: argPath };
-  try {
-    return { src: await readFile(DEFAULT_SRC, 'utf8'), from: DEFAULT_SRC };
-  } catch (_) {
-    const { execSync } = await import('node:child_process');
-    let src = null;
-    for (const ref of ['origin/main', 'main']) {
-      try {
-        src = execSync(`git show ${ref}:src/v329/cardwriter.js`, {
-          encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'],
-        });
-        break;
-      } catch (_) { /* 试下一个 ref */ }
-    }
-    if (!src) throw new Error('基线缺失：' + DEFAULT_SRC + ' 不存在，且 git 里也取不到 main:src/v329/cardwriter.js（先 git fetch origin main）');
-    await mkdir(path.dirname(DEFAULT_SRC), { recursive: true });
-    await writeFile(DEFAULT_SRC, src, 'utf8');
-    return { src, from: DEFAULT_SRC + '（来自 git 历史的 main:src/v329/cardwriter.js）' };
-  }
-}
 
 const isPrefixObj = (n) => n && n.type === 'Identifier' && (n.name === 'S' || n.name === 'E');
 
@@ -162,7 +140,7 @@ async function collectFiles(dir, acc = []) {
 
 // ---------------------------------------------------------------------------
 console.log('== 等价性校验 ==');
-const baseline = await loadBaseline();
+const baseline = await loadBaselineShared(argPath);
 console.log('基线:', baseline.from, `(${baseline.src.split('\n').length} 行)`);
 
 const baseComments = [];

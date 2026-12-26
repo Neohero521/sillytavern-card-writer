@@ -11,30 +11,9 @@
 import { readFile, readdir, writeFile, mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import * as acorn from 'acorn';
+import { loadBaseline } from './baseline.mjs';
 
 const SRC_DIR = 'src';
-const BASELINE = 'tools/reference/cardwriter.3.1.66.js';
-
-/** 取基线：本地备份 → git 历史（origin/main 或 main）落盘回 tools/reference。
- *  基线 3.4MB 不入库（.gitignore 排除 tools/reference/），干净 clone / CI 下靠 git 取回，
- *  与 tools/split.mjs、tools/equiv.mjs 的解析顺序保持一致；三处都失败才算真缺基线。 */
-async function loadBaseline() {
-  try {
-    return { src: await readFile(BASELINE, 'utf8'), from: BASELINE };
-  } catch (_) { /* 继续找 git */ }
-  const { execSync } = await import('node:child_process');
-  for (const ref of ['origin/main', 'main']) {
-    try {
-      const src = execSync(`git show ${ref}:src/v329/cardwriter.js`, {
-        encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'],
-      });
-      await mkdir(path.dirname(BASELINE), { recursive: true });
-      await writeFile(BASELINE, src, 'utf8');
-      return { src, from: `${BASELINE} ← git show ${ref}:src/v329/cardwriter.js` };
-    } catch (_) { /* 试下一个 ref */ }
-  }
-  return { src: null, from: null };
-}
 
 const HOST_GLOBALS = new Set([
   'window', 'document', 'console', 'localStorage', 'sessionStorage', 'navigator', 'location',
@@ -232,11 +211,10 @@ async function listFiles(dir, out = []) {
   return out;
 }
 
-const baselineLoad = await loadBaseline();
-const baselineRaw = baselineLoad.src;
-const baseline = baselineRaw ? analyze(baselineRaw, { sourceType: 'script', moduleInfo: false }) : null;
-const baselineNames = new Set(baseline ? baseline.unbound.keys() : []);
-if (baseline) console.log('基线:', baselineLoad.from);
+const baselineLoad = await loadBaseline(process.argv.find((a) => a.endsWith('.js')));
+const baseline = analyze(baselineLoad.src, { sourceType: 'script', moduleInfo: false });
+const baselineNames = new Set(baseline.unbound.keys());
+console.log('基线:', baselineLoad.from);
 
 const files = (await listFiles(SRC_DIR)).sort();
 const info = new Map();
