@@ -90,3 +90,28 @@
 ## 七、本轮测试与门禁
 
 `npm test` 串 10 关：`verify --strict` → `equiv --strict` → `postgen`(3) → `plugin-port` → `compliance-patch`(21) → `worldbook-merge`(**11**) → `storage-migrate`(**13**) → `host-api-avatar`(**12**) → `host-api-reconcile`(**6**) → `smoke --strict`。合计 8 个测试文件 **79** 条用例全绿；`equiv --strict` 0 差异（标识符 89346/89346、字面量 28327/28327、控制流计数全等、顶层额外 0）。
+
+---
+
+## 八、3.2.3 产物的最终真机验收（提交 `52b867b` 之后重跑）
+
+环境：ST **1.19.1**，全新 dataRoot `data-final-323`（空目录，扩展用 `git clone -b feat/modular-plugin --depth 1` 真装进去、带 `.git` 以便测更新），独立实例 **8116**，**CSRF 开启**（`--no-disableCsrf`，`/csrf-token` 返回 64 位真 token，日志 0 次 "CSRF protection is disabled"）。
+脚本 `audit2/accept_323.py`，结果 `audit2/accept-323.json`，控制台 `audit2/accept-323-console.log`。
+
+| 验收项 | 结果 |
+| --- | --- |
+| 安装（git clone 分支） | `manifest.version=3.2.3`、`display_name=My Card Writer`、`hooks` 5 个、HEAD=`52b867b` |
+| 加载 | `window.__cwV329` 就绪、浮动入口在、`pageerror` **0** |
+| CSRF 装前基线（`__pristineFetch` 直连） | `POST /api/characters/create` → **403** |
+| 补丁后字符串 POST / `fetch(new Request())` 单参 | **500 / 500**（都已过 CSRF，只缺 `ch_name` 业务校验） |
+| `__cwComplianceRestore()` 后 | **403**、`fetch` 原生、`__cwComplianceInstalled`/`__cwWireTapInstalled` 均 `false` |
+| 目录改名（`cw-renamed-323`）后重载 | 仍正常加载（`__cwV329` 就绪、入口在）——基址来自 `import.meta.url` |
+| 禁用前 → 后：本扩展监听（CDP 归属） | window **4 → 0**、document **5 → 0**（宿主监听总数只减去这些） |
+| 禁用后：前缀全局 / `fetch` / 重入锁 / 自有 DOM | **36 → 0** / 回 pristine / `false` / **3 → 0** |
+| 编辑器已打开时禁用（补充探针） | 禁用前 `[id^=modelo-char-generator]` = 6 → 禁用后 **0**，`__cwV329` undefined，前缀全局 **0** |
+| 启用 → 整页刷新 | `enableExtension` 返回 ok，刷新后 `__cwV329` 就绪（`enable()` 只提示需刷新，符合 `extensions.js:473-483`） |
+| 更新 | `POST /api/extensions/update` → **200**、`shortCommitHash=52b867b`、`isUpToDate=true` |
+| 干净 clone 门禁 | `tools/ci-fresh.sh`：`git clone --depth 1` → `npm ci` → `npm test` 全绿，**8s，退出码 0** |
+| 8000 端口实例 / `config.yaml` | 全程未触碰；验收实例已停 |
+
+`main` 仍未改动（`3a70d70`），没有重写任何历史。
