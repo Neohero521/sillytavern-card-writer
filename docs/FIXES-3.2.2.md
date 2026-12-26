@@ -177,3 +177,30 @@
 5. 生成文件里 3 处可选的加固补丁（modal 样式、匿名 `visibilitychange`、jolt 定时器）已写好 find/replace，但**本轮未采纳**：
    真机 CDP 金标准显示禁用/删除后残留为 0，加补丁的收益小于改动等价性的风险。需要时按 `audit2/work-fix/B-postgen-requests.md` 加进 `postgen.mjs`。
 6. `.git` 在线暴露、`main` 历史 blob、README 全文英译三项需要你决策（见二·2/5/6）。
+
+---
+
+## 五、3.2.2 产物上的最终真机验收（提交后重跑）
+
+环境：ST **1.19.1**（`/home/user/st-dev`），全新 dataRoot `data-accept-322`（从 `data-audit` 复制、扩展用提交后的工作树副本、剥掉 `.git`/`node_modules`），
+独立实例 **8112**，**CSRF 开启**（`--no-disableCsrf`；`/csrf-token` 返回 64 位真 token，日志 0 次 "CSRF protection is disabled"）。
+探针：`audit2/accept_322.py`，结果原文 `audit2/accept-322.json`、控制台 `audit2/accept-322-console.log`。
+
+| 验收项 | 结果 |
+| --- | --- |
+| 干净 dataRoot 安装后自动加载 | `window.__cwV329` 就绪、浮动入口存在、`pageerror` **0 条** |
+| 无 JSR 时的宿主 API 来源 | `__cwHostApiReport.source = "rest-fallback"`（走 REST 兜底，不静默失败） |
+| CSRF 装前基线（pristine fetch 直连） | `POST /api/characters/create` → **403** |
+| 补丁后字符串/FormData POST | **200**（真实建卡成功，CSRF 已放行） |
+| 补丁后 `fetch(new Request(...))` 单参 | **500**（已过 CSRF，只缺 `ch_name` 业务校验；修复前同用例会 403） |
+| `__cwComplianceRestore()` 后 | **403**、`fetch` 回到原生、`__cwComplianceInstalled`/`__cwWireTapInstalled` 均 `false` |
+| 禁用前 → 禁用后：`__cw*`/`__cardWriter*`/`__modelo*` 全局 | **34 → 0** |
+| 禁用前 → 禁用后：window 上本扩展监听 | **4 → 0**（总数 32 → 28） |
+| 禁用前 → 禁用后：document 上本扩展监听 | **5 → 0**（总数 77 → 72） |
+| 禁用后 `fetch` / 重入锁 / 自有 DOM | 原生 pristine 引用 / `false` / **0**（`[id^=modelo-char-generator]` 3 → 0） |
+| 宿主页样式污染 | `hostStyleLeak = 0`（`send-panel` 的 D6 加固生效） |
+| 目录改名后加载（D9） | 扩展目录改名为 `card-writer-renamed` 后整页重载：`__cwV329` 正常、入口在、`pageerror` 0 —— 基址确实来自 `import.meta.url` |
+| 干净 clone 门禁 | `tools/ci-fresh.sh`：`git clone --depth 1` → `npm ci` → `npm test` 全绿，**6s，退出码 0** |
+| 8000 端口实例 / `config.yaml` | 全程未触碰（验收用 8112 + 独立 dataRoot，进程已停） |
+
+本文件对应的提交：`283c23b`（`feat/modular-plugin`）。`main` 未改动。
