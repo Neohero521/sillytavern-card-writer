@@ -17,16 +17,34 @@
 
   const PRISTINE_KEY = '__cwCompliancePristineFetch';
 
-  function hostGetRequestHeaders() {
+  // 宿主取头的三种来源，按可靠性排序：
+  //   1. window.getRequestHeaders —— 老版本/其他分支把它挂成全局时可用；
+  //   2. import('/script.js') 的具名导出 —— 1.19.x 是 ESM 导出，**不是**全局（真机实测 window 上没有）；
+  //   3. <meta name="csrf-token"> —— 留作兜底（1.19.1 未输出该 meta，未来版本若有则自动生效）。
+  let headerGetterPromise = null;
+
+  function resolveHostHeaderGetter() {
     try {
-      if (typeof window.getRequestHeaders === 'function') return window.getRequestHeaders;
-      if (window.parent && window.parent !== window && typeof window.parent.getRequestHeaders === 'function') return window.parent.getRequestHeaders;
-    } catch (_) { /* 跨域/隔离时读不到父窗口，按无 token 处理 */ }
-    return null;
+      if (typeof window.getRequestHeaders === 'function') return Promise.resolve(window.getRequestHeaders);
+    } catch (_) { /* ignore */ }
+    if (headerGetterPromise) return headerGetterPromise;
+    headerGetterPromise = import('/script.js')
+      .then((mod) => (mod && typeof mod.getRequestHeaders === 'function' ? mod.getRequestHeaders : null))
+      .catch(() => null)
+      .then((fn) => {
+        if (fn) return fn;
+        let token = null;
+        try {
+          const meta = document.querySelector('meta[name="csrf-token"], meta[name="csrf_token"]');
+          token = meta && meta.getAttribute('content');
+        } catch (_) { token = null; }
+        if (!token) return null;
+        return () => ({ 'X-CSRF-Token': token });
+      });
+    return headerGetterPromise;
   }
 
-  function mergeCsrfHeader(headers) {
-    const get = hostGetRequestHeaders();
+  function mergeCsrfHeader(headers, get) {
     if (typeof get !== 'function') return headers;
     let host = null;
     try { host = get({ omitContentType: true }); } catch (_) { host = null; }
@@ -58,18 +76,23 @@
       window[PRISTINE_KEY] = pristine;
 
       window.fetch = function cwComplianceFetch(input, init) {
+        const args = arguments;
+        const self = this;
         try {
           const url = String(typeof input === 'string' ? input : ((input && input.url) || ''));
           const method = String((init && init.method) || (input && input.method) || 'GET').toUpperCase();
           const needsCsrf = method !== 'GET' && method !== 'HEAD' && method !== 'OPTIONS' && /\/api\//.test(url);
           if (needsCsrf) {
-            const headers = mergeCsrfHeader(init && init.headers);
-            if (headers !== (init && init.headers)) {
-              init = Object.assign({}, init || {}, { headers });
-            }
+            // 取头是异步的（可能要 import('/script.js')），先把它解析出来再发原始请求；
+            // 任何失败都退化为「原样发送」，绝不让补头把请求卡死。
+            return resolveHostHeaderGetter().then((get) => {
+              const headers = mergeCsrfHeader(init && init.headers, get);
+              const nextInit = headers !== (init && init.headers) ? Object.assign({}, init || {}, { headers }) : init;
+              return pristine.apply(self, args.length > 1 ? [input, nextInit] : [input]);
+            }, () => pristine.apply(self, args.length > 1 ? [input, init] : [input]));
           }
         } catch (_) { /* 任何异常都不影响原请求发出 */ }
-        return pristine.apply(this, arguments.length > 1 ? [input, init] : [input]);
+        return pristine.apply(self, args.length > 1 ? [input, init] : [input]);
       };
     } catch (_) { /* 装不上就退化为宿主原生 fetch */ }
   }
