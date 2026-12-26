@@ -10,6 +10,7 @@
  */
 import assert from 'node:assert/strict';
 import { readFile, readdir, stat } from 'node:fs/promises';
+import { join } from 'node:path';
 import { loadBaseline as loadBaselineShared } from '../tools/baseline.mjs';
 
 const read = (p) => readFile(new URL('../' + p, import.meta.url), 'utf8');
@@ -1304,7 +1305,42 @@ assert.match(v329, /v: '3\.1\.44'/, '应用内更新日志应有 3.1.44 条目')
   assert.equal(manifest.version, pkg.version, 'manifest 与 package 版本必须一致');
   assert.match(manifest.version, /^3\.2\./, 'v3.2 起为插件化版本号');
   assert.equal(manifest.js, 'index.js', 'manifest 入口应为 index.js');
+  // 官方要求 hook 必须是入口模块的导出函数（public/scripts/extensions.js:406-465 按 manifest.hooks 取导出）
+  const entry = await read('index.js');
+  for (const [hook, fn] of Object.entries(manifest.hooks || {})) {
+    assert.ok(new RegExp(`\\b${fn}\\b`).test(entry), `manifest.hooks.${hook} 指向 ${fn}，入口必须导出它`);
+  }
   assert.ok(!manifest.css, '不应再向宿主注入旧自建 UI 样式');
+  // 文档/构建常量的版本同步（审计 D1）：README 与架构文档允许保留历史版本号，
+  // 所以断言「包含当前版本」；split.mjs 的 BUILD_VERSION 必须逐字等于 package.json。
+  const readme = await read('README.md');
+  const arch = await read('docs/ARCHITECTURE-3.2.md');
+  const splitSrc = await read('tools/split.mjs');
+  assert.ok(readme.includes(pkg.version), 'README 必须包含当前版本 ' + pkg.version);
+  assert.ok(arch.includes(pkg.version), 'docs/ARCHITECTURE-3.2.md 必须包含当前版本 ' + pkg.version);
+  assert.match(splitSrc, new RegExp(`BUILD_VERSION = '${pkg.version.replace(/\./g, '\\.')}'`),
+    'tools/split.mjs 的 BUILD_VERSION 必须等于 package.json 的版本');
+  // 远程代码引用必须锁 commit（审计 C4）：jsDelivr 的 gh/ 引用不带 @<sha> 就是浮动供应链
+  const ghFloating = [];
+  for (const f of await (async () => {
+    const out = [];
+    const walk = async (dir) => {
+      for (const e of await readdir(dir, { withFileTypes: true })) {
+        const full = join(dir, e.name);
+        if (e.isDirectory()) await walk(full);
+        else if (e.name.endsWith('.js')) out.push(full);
+      }
+    };
+    await walk('src');
+    return out;
+  })()) {
+    const code = await read(f);
+    for (const m of code.matchAll(/cdn\.jsdelivr\.net\/gh\/[^'"`\s)]+/g)) {
+      if (!/@[0-9a-f]{7,40}\//.test(m[0])) ghFloating.push(f + ': ' + m[0]);
+    }
+  }
+  assert.deepEqual(ghFloating, [], 'jsDelivr gh/ 远程引用必须锁 commit（审计 C4）');
+
 
   // 入口必须够薄：只做 base URL 解析 + 兼容层 + import 模块树
   const indexLines = index.split('\n').length;

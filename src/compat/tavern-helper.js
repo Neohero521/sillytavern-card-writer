@@ -8,6 +8,9 @@
  * 只补 API，不改原脚本行为。
  */
 import { getCtx, postJson, generate as stGenerate, generateStream, getStreamProfile } from '../st.js';
+/* B1：无酒馆助手时为 window.updateCharacterWith 提供 REST 全量读-改-写兜底（见 patch/host-api.js）。
+   必须在 main.js 模块图执行前安装：index.js 先 await installCompat() 再 import main.js。 */
+import { installHostApi, restoreHostApi, updateCharacterWithRest } from '../patch/host-api.js';
 /* 世界书 REST 兜底：只在原生 TavernHelper 对应 API 缺失或抛错时使用。
    注意 ST 世界书磁盘字段是 disable（true=禁用），助手格式是 enabled，必须显式转换。 */
 function _wbPosNum(raw) {
@@ -75,17 +78,82 @@ function _wbToStEntry(e, index) {
     extra: (src.extra && typeof src.extra === 'object') ? src.extra : {},
   };
 }
-async function readBook(name) {
+/* B2：/api/worldinfo/get 返回的是整份世界书 JSON（宿主 src/endpoints/worldinfo.js:71-79
+   直接 response.send(readWorldInfoFile(...))，文件不存在时返回 {entries:{}} 占位，:17-20）。
+   这里必须把顶层 name/extensions/originalData 等字段原样保留给 writeBook 合并，
+   旧实现只回 { entries }，导致写回时顶层字段全部丢失（审计 B2，uid 9001 实测）。 */
+export async function readBook(name) {
   const data = await postJson('/api/worldinfo/get', { name });
-  return { entries: (data && data.entries) || {} };
+  if (!data || typeof data !== 'object') return { entries: {} };
+  if (!data.entries || typeof data.entries !== 'object') data.entries = {};
+  return data;
 }
-async function writeBook(name, data) {
+
+/* B2 并发保护：同一个世界书名在本进程内串行化读-改-写，避免两个保存流程交错
+   （A 读 → B 读 → A 写 → B 写，B 的写基于旧快照覆盖 A）。队列只按书名隔离，不同书并行。 */
+const worldbookQueues = new Map();
+function enqueueWorldbookWrite(name, task) {
+  const key = String(name || '');
+  const prev = worldbookQueues.get(key) || Promise.resolve();
+  const run = prev.then(task, task);
+  // 队列尾部永远保持 resolved，避免一次失败把后续写全部短路；调用方仍从 run 收到 rejection
+  worldbookQueues.set(key, run.catch(() => {}));
+  return run;
+}
+
+/* 顶层内容指纹：排除 entries（条目级合并由调用方的完整期望集合负责），
+   只比对 name/extensions/originalData 等文件级字段，用于检测写前是否被其他标签页/进程改动。 */
+function worldbookTopFingerprint(book) {
+  const src = (book && typeof book === 'object') ? book : {};
+  const top = {};
+  Object.keys(src).forEach((k) => {
+    if (k !== 'entries') top[k] = src[k];
+  });
+  return JSON.stringify(top);
+}
+
+const WB_WRITE_MAX_ATTEMPTS = 4;
+const WB_WRITE_RETRY_BASE_MS = 40;
+
+export async function writeBook(name, data) {
   const entries = (data && data.entries) || {};
   const out = {};
   Object.keys(entries).forEach((uid, i) => {
     out[uid] = _wbToStEntry(entries[uid], Number.isFinite(Number(uid)) ? Number(uid) : i);
   });
-  await postJson('/api/worldinfo/edit', { name, data: { entries: out } });
+  const bookName = String(name || '');
+
+  return enqueueWorldbookWrite(bookName, async () => {
+    let lastConflict = null;
+    for (let attempt = 1; attempt <= WB_WRITE_MAX_ATTEMPTS; attempt += 1) {
+      // 1) 读全量（含顶层 name/extensions/...）
+      const base = await readBook(bookName);
+      // 2) 只替换 entries，其余顶层字段原样带回（宿主 /edit 整份 data 落盘，worldinfo.js:154）
+      const payloadData = Object.assign({}, base);
+      payloadData.entries = out;
+      if (payloadData.name === undefined || payloadData.name === null || payloadData.name === '') {
+        payloadData.name = bookName; // 新书占位对象没有 name，补齐为文件名（/list 也以文件名兜底，worldinfo.js:55）
+      }
+      // 3) 写前再读一次：顶层指纹变了说明有外部写者，丢弃本次快照重试，避免覆盖其文件级字段
+      const fresh = await readBook(bookName);
+      if (worldbookTopFingerprint(base) !== worldbookTopFingerprint(fresh)) {
+        lastConflict = new Error('世界书「' + bookName + '」在保存过程中被其他标签页或进程修改，已重试 ' + attempt + ' 次');
+        if (attempt < WB_WRITE_MAX_ATTEMPTS) {
+          await new Promise((r) => setTimeout(r, WB_WRITE_RETRY_BASE_MS * attempt));
+          continue;
+        }
+        throw lastConflict;
+      }
+      // 4) 整体回写：data 必须含 entries（worldinfo.js:144-146 否则 400），且是整份对象
+      await postJson('/api/worldinfo/edit', { name: bookName, data: payloadData });
+      return {
+        ok: true,
+        attempts: attempt,
+        preservedTopLevelKeys: Object.keys(payloadData).filter((k) => k !== 'entries'),
+      };
+    }
+    throw lastConflict || new Error('世界书「' + bookName + '」保存冲突，重试失败');
+  });
 }
 
 const native = {};
@@ -401,27 +469,87 @@ async function createCharacter(name, opts) {
   }
   const n = String(name || '').trim();
   if (!n) throw new Error('角色名为空');
+  opts = opts && typeof opts === 'object' ? opts : {};
+
+  // B3：JSR 风格入参 first_messages: string[]（[0]=首条，[1:]=备选开场白）；
+  // 兼容直接给 first_mes / alternate_greetings 的调用方。
+  const firstMessages = Array.isArray(opts.first_messages)
+    ? opts.first_messages.map((x) => (x == null ? '' : String(x)))
+    : (opts.first_mes !== undefined ? [String(opts.first_mes)] : []);
+  const firstMes = firstMessages[0] || '';
+  const alternateGreetings = Array.isArray(opts.alternate_greetings)
+    ? opts.alternate_greetings.map((x) => (x == null ? '' : String(x)))
+    : firstMessages.slice(1);
+  const tags = Array.isArray(opts.tags) ? opts.tags.map(String) : [];
+  const description = String(opts.description || '');
+  const personality = String(opts.personality || '');
+  const scenario = String(opts.scenario || '');
+  const mesExample = String(opts.mes_example || '');
+  const creatorNotes = String(opts.creator_notes || '');
+  const systemPrompt = String(opts.system_prompt || '');
+  const postHistory = String(opts.post_history_instructions || '');
+  const creator = String(opts.creator || 'Neohero521');
+  const characterVersion = String(opts.character_version || '1.0');
+  const world = String(opts.world || '');
+
+  // 完整 V2 卡：/api/characters/create 的 charaFormatData 以 json_data 为底
+  // （宿主 src/endpoints/characters.js:567），再用表单字段覆盖（:580-654）。
+  // 因此 json_data 必须自带 data.name / first_mes / alternate_greetings / tags 等，
+  // 表单字段也逐一 append，避免任何一个字段被默认值清空。
+  const card = {
+    spec: 'chara_card_v2',
+    spec_version: '2.0',
+    data: {
+      name: n,
+      description,
+      personality,
+      scenario,
+      first_mes: firstMes,
+      mes_example: mesExample,
+      creator_notes: creatorNotes,
+      system_prompt: systemPrompt,
+      post_history_instructions: postHistory,
+      tags,
+      creator,
+      character_version: characterVersion,
+      alternate_greetings: alternateGreetings,
+      extensions: { world },
+    },
+  };
+
   const fd = new FormData();
+  // B3 关键：宿主 characters.js:1029 第一行就 sanitize(request.body.ch_name)，
+  // 缺 ch_name（只发 name）会抛 Input must be string → 500（audit2/08 §1.3 实测）。
   fd.append('ch_name', n);
-  fd.append('description', '');
-  fd.append('personality', '');
-  fd.append('scenario', '');
-  fd.append('first_mes', (opts && opts.first_messages && opts.first_messages[0]) || '');
-  fd.append('mes_example', '');
-  fd.append('creator_notes', '');
-  fd.append('system_prompt', '');
-  fd.append('post_history_instructions', '');
-  fd.append('creator', 'Neohero521');
-  fd.append('character_version', '1.0');
+  fd.append('description', description);
+  fd.append('personality', personality);
+  fd.append('scenario', scenario);
+  fd.append('first_mes', firstMes);
+  fd.append('mes_example', mesExample);
+  fd.append('creator_notes', creatorNotes);
+  fd.append('system_prompt', systemPrompt);
+  fd.append('post_history_instructions', postHistory);
+  fd.append('creator', creator);
+  fd.append('character_version', characterVersion);
   fd.append('talkativeness', '0.5');
   fd.append('fav', 'false');
-  fd.append('world', '');
-  fd.append('extensions', '{}');
-  fd.append('json_data', JSON.stringify({ spec: 'chara_card_v2', spec_version: '2.0', data: { name: n, description: '', personality: '', scenario: '', first_mes: (opts && opts.first_messages && opts.first_messages[0]) || '', mes_example: '', creator_notes: '', system_prompt: '', post_history_instructions: '', tags: [], creator: 'Neohero521', character_version: '1.0', extensions: {} } }));
+  fd.append('world', world);
+  fd.append('tags', tags.join(',')); // charaFormatData 对字符串 tags 按逗号拆分（characters.js:593,609）
+  fd.append('extensions', JSON.stringify({ world }));
+  // 备选开场白：charaFormatData.getAlternateGreetings 只把数组当数组（characters.js:573-577），
+  // 字符串会被整体包成单元素数组；multer 对同名字段重复 append 会解析成数组，故逐条 append。
+  alternateGreetings.forEach((greeting) => fd.append('alternate_greetings', greeting));
+  fd.append('json_data', JSON.stringify(card));
+
   const c = ctx();
   const headers = (c && typeof c.getRequestHeaders === 'function') ? c.getRequestHeaders({ omitContentType: true }) : {};
   const res = await fetch('/api/characters/create', { method: 'POST', headers, body: fd, cache: 'no-cache' });
-  if (!res.ok) throw new Error('创建角色失败：' + res.status);
+  if (!res.ok) {
+    let detail = '';
+    try { detail = await res.text(); } catch (_) { /* ignore */ }
+    throw new Error('创建角色失败：' + res.status + ' ' + String(detail || '').slice(0, 160));
+  }
+  // 成功响应是纯文本头像文件名（characters.js:1040/1046，res.send(avatarName)），不是 JSON。
   const avatar = String(await res.text()).trim().replace(/^"|"$/g, '');
   try { if (c && typeof c.getCharacters === 'function') await c.getCharacters(); } catch (_) { /* ignore */ }
   return avatar;
@@ -457,7 +585,27 @@ async function rebindCharWorldbooks(scope, payload) {
     d.extensions = Object.assign({}, d.extensions || {}, ext);
   }
 }
-async function replaceCharacterData() { throw new Error('replaceCharacter 未实现，请使用 merge-attributes 路径'); }
+/* B1 相邻加固：旧实现是必抛桩（audit2/08 §5 实测：旧卡缺 alternate_greetings 时
+   _tavernEnsureCharacter 在 tavern-write.js:164-172 调用它并立即失败，后续保存全部中断）。
+   无酒馆助手时复用 host-api 的全量读-改-写：把 JSR 风格 partial 合并进完整视图后落盘。 */
+async function replaceCharacterData(name, patch, options) {
+  const direct = pick('replaceCharacter');
+  if (direct) {
+    try { return await direct(name, patch, options); } catch (_) { /* fall through to REST */ }
+  }
+  return updateCharacterWithRest(name, (charData) => {
+    if (patch && typeof patch === 'object') {
+      Object.keys(patch).forEach((key) => {
+        if (key === 'extensions' && patch.extensions && typeof patch.extensions === 'object') {
+          charData.extensions = Object.assign({}, charData.extensions || {}, patch.extensions);
+        } else {
+          charData[key] = patch[key];
+        }
+      });
+    }
+    return charData;
+  });
+}
 
 /* ---------------- 其它 ---------------- */
 function substitudeMacros(text) {
@@ -496,17 +644,192 @@ function tavernEvents() {
   };
 }
 
+/* ================= B5：28 个宿主全局的描述符记账 / 缺失补齐 / 可还原 =================
+ * 旧实现（审计 B5，tavern-helper.js:499-505 旧行号）无条件 defineProperty 覆盖，
+ * 不存原描述符、clean 不还原；与酒馆助手共存时会整体替换 JSR 的 iframe_events(7键)、
+ * tavern_events(40+键)，并把 eventOn 的 {stop()} 契约换成函数。
+ * 现在：
+ *   1) 每个名字安装前记录原始描述符（含「原本不存在」）到 compatDescriptors；
+ *   2) 原生/JSR 已存在且有定义值（或为访问器）时保留原值，只把我们的值存进
+ *      window.__cwCompatValues 备查，绝不覆盖；仅当属性缺失或值为 undefined 才补；
+ *   3) tavern_events / iframe_events 走 defineEnum 按键合并，只补缺失键；
+ *   4) restoreCompat()（同时挂 window.__cwCompatRestore）按原描述符还原：
+ *      原本没有的 delete，原本有的 defineProperty 还原，枚举对象只删本次新增键。
+ */
+const compatDescriptors = new Map();
+const compatValues = {};
+
+function _ownDescriptor(name) {
+  try { return Object.getOwnPropertyDescriptor(window, name) || null; } catch (_) { return null; }
+}
+function _ownKeyDescriptor(obj, key) {
+  try { return Object.getOwnPropertyDescriptor(obj, key) || null; } catch (_) { return null; }
+}
+function _isPlainObject(v) {
+  return !!v && typeof v === 'object' && !Array.isArray(v);
+}
+
 function define(name, value) {
+  const original = _ownDescriptor(name);
+  const existed = !!original;
+  const isAccessor = !!original && !('value' in original);
+  const hasDefinedValue = !!original && ('value' in original) && original.value !== undefined;
+  const record = {
+    name,
+    existed,
+    original,
+    ourValue: value,
+    mode: 'created', // created | filled-undefined | preserved | assigned-fallback | failed
+    addedKeys: null,
+    keyOriginals: null,
+    replacedWhole: false,
+  };
+
+  // 原生/JSR 已存在：保留，不覆盖；我们的值仅挂自有命名空间备查
+  if (existed && (isAccessor || hasDefinedValue)) {
+    record.mode = 'preserved';
+    compatDescriptors.set(name, record);
+    compatValues[name] = value;
+    return false;
+  }
+
   try {
     Object.defineProperty(window, name, { configurable: true, enumerable: true, writable: true, value });
+    record.mode = existed ? 'filled-undefined' : 'created';
   } catch (_) {
-    try { window[name] = value; } catch (__) { /* ignore */ }
+    try {
+      window[name] = value;
+      record.mode = 'assigned-fallback';
+    } catch (__) {
+      record.mode = 'failed';
+    }
   }
+  compatDescriptors.set(name, record);
+  compatValues[name] = value;
+  return true;
+}
+
+/* 枚举型全局合并：宿主/JSR 已有同名对象时，只把缺失键补进去（不覆盖已有键值），
+ * 并逐键记录原描述符；对象不可扩展（冻结）时才整体替换为合并副本并保存原描述符。 */
+function defineEnum(name, ours) {
+  const original = _ownDescriptor(name);
+  const existed = !!original;
+  const existing = existed ? window[name] : undefined;
+  const record = {
+    name,
+    existed,
+    original,
+    ourValue: ours,
+    mode: 'enum-merge', // enum-merge | enum-created | enum-replaced-frozen | failed
+    addedKeys: [],
+    keyOriginals: {},
+    replacedWhole: false,
+  };
+
+  if (_isPlainObject(existing)) {
+    Object.keys(ours).forEach((key) => {
+      const keyExisted = Object.prototype.hasOwnProperty.call(existing, key);
+      const keyDesc = _ownKeyDescriptor(existing, key);
+      const missing = !keyExisted || existing[key] === undefined;
+      if (!missing) return; // 已有定义值（含 JSR 的 js_* 键 / 40+ 事件名）：保留
+      record.keyOriginals[key] = keyDesc; // 原本不存在时为 undefined，还原时 delete
+      try {
+        existing[key] = ours[key];
+        record.addedKeys.push(key);
+      } catch (_) { /* 只读/冻结：留到整体替换兜底 */ }
+    });
+
+    const stillMissing = Object.keys(ours).filter(
+      (key) => !Object.prototype.hasOwnProperty.call(existing, key),
+    );
+    if (stillMissing.length) {
+      const merged = Object.assign({}, ours, existing); // 宿主/JSR 键优先
+      try {
+        Object.defineProperty(window, name, {
+          configurable: true, enumerable: true, writable: true, value: merged,
+        });
+        record.replacedWhole = true;
+        record.mode = 'enum-replaced-frozen';
+      } catch (_) {
+        record.mode = 'failed';
+      }
+    }
+    compatDescriptors.set(name, record);
+    compatValues[name] = ours;
+    return;
+  }
+
+  // 原本不存在，或同名值不是对象：走普通缺失补齐
+  define(name, ours);
+  const rec = compatDescriptors.get(name);
+  if (rec) rec.mode = 'enum-created';
+}
+
+/** 按安装时保存的描述符还原全部 28 个全局；返回逐项结果供审计/报告使用。 */
+export function restoreCompat() {
+  const results = [];
+  compatDescriptors.forEach((rec, name) => {
+    try {
+      if (rec.mode === 'enum-merge' && !rec.replacedWhole && rec.addedKeys.length) {
+        const target = window[name];
+        if (_isPlainObject(target)) {
+          rec.addedKeys.forEach((key) => {
+            const keyDesc = rec.keyOriginals[key];
+            try {
+              if (keyDesc) Object.defineProperty(target, key, keyDesc);
+              else delete target[key];
+            } catch (_) { /* 单个键还原失败不影响其余 */ }
+          });
+        }
+      } else if (rec.mode === 'preserved') {
+        // 原生属性从未被改动，无需还原
+      } else if (rec.original) {
+        Object.defineProperty(window, name, rec.original);
+      } else {
+        delete window[name];
+      }
+      results.push({ name, ok: true, mode: rec.mode });
+    } catch (err) {
+      results.push({ name, ok: false, mode: rec.mode, error: String((err && err.message) || err) });
+    }
+  });
+  try { delete window.__cwCompatValues; } catch (_) { /* ignore */ }
+  try { window.__cwCompatRestoredAt = Date.now(); } catch (_) { /* ignore */ }
+  try { window.__cwCompatInstalled = false; } catch (_) { /* ignore */ }
+  // B1 兜底函数不属于 28 个全局，但同属本扩展安装的 window 能力，clean/失败时一并还原。
+  // 先调本模块静态实例；若 index.js 的 ?ver 动态实例才是定义者，再走全局 namespace 兜底。
+  try { restoreHostApi(); } catch (_) { /* ignore */ }
+  try { if (window.__cwHostApi && typeof window.__cwHostApi.restore === 'function') window.__cwHostApi.restore(); } catch (_) { /* ignore */ }
+  return results;
+}
+
+function buildCompatLedger() {
+  return Array.from(compatDescriptors.values()).map((rec) => ({
+    name: rec.name,
+    nativeExists: rec.existed,
+    nativeKind: rec.original
+      ? (('value' in rec.original)
+        ? (rec.original.value === undefined ? 'data-undefined' : typeof rec.original.value)
+        : 'accessor')
+      : 'absent',
+    installedMode: rec.mode,
+    ourValueType: typeof compatValues[rec.name],
+    addedEnumKeys: rec.addedKeys ? rec.addedKeys.slice() : null,
+    restoreAction: rec.mode === 'preserved'
+      ? 'unchanged-native'
+      : (rec.mode === 'enum-merge'
+        ? 'remove-added-keys'
+        : (rec.original ? 'restore-original-descriptor' : 'delete-property')),
+  }));
 }
 
 export function installCompat() {
   if (window.__cwCompatInstalled) return window.__cwCompatReport;
   window.__cwCompatInstalled = true;
+
+  // B1：最先安装 updateCharacterWith 的 REST 兜底（内部自行探测 JSR，已存在则不覆盖）
+  const hostApiReport = installHostApi();
+
   native._installedEventOn = !!(th() && typeof th().eventOn === 'function');
   native._installedGenerate = !!(th() && typeof th().generate === 'function');
   native._installedGenerateRaw = false;
@@ -518,7 +841,7 @@ export function installCompat() {
 
   define('eventOn', eventOn);
   define('eventEmit', eventEmit);
-  define('tavern_events', tavernEvents());
+  defineEnum('tavern_events', tavernEvents());
   define('getVariables', getVariables);
   define('setVariables', setVariables);
   define('insertOrAssignVariables', insertOrAssignVariables);
@@ -543,21 +866,36 @@ export function installCompat() {
   define('substitudeMacros', substitudeMacros);
   define('triggerSlash', triggerSlash);
   define('getButtonEvent', getButtonEvent);
-  define('iframe_events', {
+  // B5：枚举型全局改为按键合并，JSR 已有的 js_* 键 / 40+ 事件名全部保留
+  defineEnum('iframe_events', {
     STREAM_TOKEN_RECEIVED_FULLY: 'iframe_events::STREAM_TOKEN_RECEIVED_FULLY',
     STREAM_TOKEN_RECEIVED: 'iframe_events::STREAM_TOKEN_RECEIVED',
     GENERATION_STARTED: 'iframe_events::GENERATION_STARTED',
     GENERATION_ENDED: 'iframe_events::GENERATION_ENDED',
   });
 
+  const ledger = buildCompatLedger();
   const report = {
     tavernHelper: hasTavernHelper() ? 'available' : 'missing',
     worldbook: native._installedWI ? 'tavern-helper' : 'rest',
     characters: native._installedChar ? 'tavern-helper' : 'rest',
     generation: native._installedGenerate ? 'tavern-helper' : 'native',
     stream: getStreamProfile() ? 'connection-manager' : 'fallback',
+    // B1：updateCharacterWith 能力探测（tavern-helper | rest | none）
+    hostApi: hostApiReport.updateCharacterWith,
+    hostApiSource: hostApiReport.source,
+    hostApiReport,
+    // B5：28 个全局的安装/还原记账
+    globalsLedger: ledger,
+    globalsCount: ledger.length,
   };
   window.__cwCompatReport = report;
+  window.__cwCompatLedger = ledger;
+  // 我们提供的值统一挂自有命名空间备查（不污染宿主命名空间）
+  try { window.__cwCompatValues = compatValues; } catch (_) { /* ignore */ }
+  // B5：clean/disable/delete 时由 lifecycle 调用（lifecycle.js 由其他负责人维护，
+  // 接线建议见 audit2/work-fix/A.md「生成文件补丁请求」之外的 lifecycle 接线项）
+  window.__cwCompatRestore = restoreCompat;
   return report;
 }
 

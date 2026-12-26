@@ -5,13 +5,15 @@
   "optional": [],
   "js": "index.js",
   "author": "Neohero521",
-  "version": "3.2.1",
+  "version": "3.2.2",
   "homePage": "https://github.com/Neohero521/sillytavern-card-writer",
   "auto_update": true,
-  "minimum_client_version": "1.12.0",
+  "minimum_client_version": "1.17.0",
   "hooks": {
     "activate": "activate",
     "clean": "clean",
-    "delete": "delete"
+    "delete": "delete",
+    "disable": "disable",
+    "enable": "enable"
   }
 }

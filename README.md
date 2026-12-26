@@ -2,7 +2,20 @@
 
 写在酒馆里的 AI 写卡 Agent：一句需求进去，角色卡字段、世界书条目、正则、脚本各自落到酒馆真正的位置。
 
-> 版本 **3.2.0（模块化插件版）**：把 3.1.66 那个 49524 行的单闭包脚本（`src/v329/cardwriter.js`）整体重写成真正的 SillyTavern 扩展形态——`manifest.json` + 薄入口 `index.js`（只做扩展基址解析、缓存戳、重入保护，然后装宿主兼容层并 `import src/main.js`）+ `src/` 下 97 个 ES 模块（core / harness / ui / worldbook / ai / prompts / edit / mvu / st / templates / styles / render / profile，编辑器另拆 13 个 part）。功能面与 3.1.66 一对一，没有删减也没有新增玩法，改的只是组织方式：模块级纯函数与常量原样 `export`（唯一改动是补 `export` 关键字，import 由工具按作用域解析生成），20 个模块级可变量收进 `S`（`src/core/state.js`），`openEditor` 那个 21180 行 try 块里的 436 个局部量收进每次打开新建的 `E`，块内 312 个 function 声明改为「声明相」`defs(E)`（等价函数提升）、其余语句按原顺序切成 13 个 `run(E)` 依次 await，外层 `try/catch/finally` 原样复刻。等价性由工具链守门：`node tools/verify.mjs` 以 3.1.66 基线做未绑定标识符回环比对（当前 0 回归），`node tools/equiv.mjs` 做 AST 指纹比对（标识符 89264 对 89264、字面量 28301 对 28301、S/E 前缀 0 越界、注释丢失 0 条、try/catch/finally/return/throw 结构计数全等），`node tools/smoke.mjs` 在 jsdom 里装出酒馆页面、装配整棵模块树、注册 `window.__cwV329`、调 `entry()`、打开编辑器并挂上 iframe（7 步全绿）。`npm test` 跑的就是这三关加结构测试。架构说明见 `docs/ARCHITECTURE-3.2.md`。
+> **English summary**
+>
+> **My Card Writer** is an AI character-card authoring extension for [SillyTavern](https://docs.sillytavern.app/): describe the character in natural language, and it writes card fields, world-info entries, regex scripts and embedded scripts directly into SillyTavern.
+>
+> - **Requirements:** SillyTavern **≥ 1.17.0** (lifecycle hooks; verified on 1.19.1). The runtime has no external npm dependencies; Node.js is only needed for the optional test/toolchain (`npm test`).
+> - **Install:** in SillyTavern open **Extensions → Install Extension**, paste `https://github.com/Neohero521/sillytavern-card-writer`, and refresh the page.
+> - **License:** MIT. **Issues:** <https://github.com/Neohero521/sillytavern-card-writer/issues>
+> - The full README is currently in Chinese; an English translation is planned. This extension must be installed in a SillyTavern instance protected by access control — see [部署前提与安全边界](#部署前提与安全边界).
+
+> 版本 **3.2.2（模块化插件版）**：把 3.1.66 那个 49524 行的单闭包脚本（`src/v329/cardwriter.js`）整体重写成真正的 SillyTavern 扩展形态——`manifest.json` + 薄入口 `index.js`（只做扩展基址解析、缓存戳、重入保护，然后装宿主兼容层并 `import src/main.js`）+ `src/` 下 103 个 ES 模块（core / harness / ui / worldbook / ai / prompts / edit / mvu / st / templates / styles / render / profile，编辑器另拆 13 个 part）。功能面与 3.1.66 一对一，没有删减也没有新增玩法，改的只是组织方式：模块级纯函数与常量原样 `export`（唯一改动是补 `export` 关键字，import 由工具按作用域解析生成），20 个模块级可变量收进 `S`（`src/core/state.js`），`openEditor` 那个 21180 行 try 块里的 436 个局部量收进每次打开新建的 `E`，块内 312 个 function 声明改为「声明相」`defs(E)`（等价函数提升）、其余语句按原顺序切成 13 个 `run(E)` 依次 await，外层 `try/catch/finally` 原样复刻。等价性由工具链守门：`node tools/verify.mjs` 以 3.1.66 基线做未绑定标识符回环比对（当前 0 回归），`node tools/equiv.mjs` 做 AST 指纹比对（标识符 89316 对 89316、字面量 28313 对 28313、S/E 前缀 0 越界、注释丢失 0 条、try/catch/finally/return/throw 结构计数全等），`node tools/smoke.mjs` 在 jsdom 里装出酒馆页面、装配整棵模块树、注册 `window.__cwV329`、调 `entry()`、打开编辑器并挂上 iframe（7 个步骤断言全部通过）。`npm test` 跑的就是这三关加结构测试。架构说明见 `docs/ARCHITECTURE-3.2.md`。
+>
+> **版本真源**：只有 `package.json` 的 `version`。运行时版本位置（`manifest.json`、`index.js` 的版本兜底、`src/core/meta.js` 的 `CW_EXT_VERSION`）由 `npm test` 中的 `tests/plugin-port.test.mjs` 断言与 `package.json` 逐字一致；`README.md`、`docs/ARCHITECTURE-3.2.md` 与 `tools/split.mjs` 的 `BUILD_VERSION` 同样由 `tests/plugin-port.test.mjs` 断言（前两者要求「包含当前版本」，`BUILD_VERSION` 要求逐字相等）；同一条测试还会扫描 `src/**` 里所有 jsDelivr `gh/` 引用，未锁 commit 直接失败（审计 D1/C4）。
+>
+> 版本 **3.2.2 的合规整改清单**：独立审计查出的 6 项必修（`updateCharacterWith` 硬依赖、世界书写入被整份覆盖、缺 `disable` hook、`fetch`/28 个宿主全局不可还原、CDN 远程代码未锁、工程硬伤）与全部非必修结论，逐条「问题 → 修法 → 官方文档/源码 `file:line` 证据 → 真机实测」写在 [`docs/FIXES-3.2.2.md`](docs/FIXES-3.2.2.md)。
 >
 > 版本 **3.1.66**：前端正则保存后不再丢 ` ```html ` 包裹——「自动剥壳」（默认开）此前把查找式与替换内容的首尾代码围栏一起剥掉，替换内容里的 ` ```html ` 界面外壳在保存到卡、写入酒馆时被吃掉，界面退化成纯文本。现自动剥壳只作用于「查找」，替换内容原样保留；正则管理器的单条「剥掉查找式外壳」与「一键剥查找外壳」同样只处理查找。
 >
@@ -787,6 +800,18 @@ git clone https://github.com/Neohero521/sillytavern-card-writer.git \
 **目录名可以改**（3.2.1 起）：入口脚本按 URL 形状自解析基址，不再依赖固定目录名；`manifest.json`、`index.js`、`src/` 保持在扩展根目录即可。
 
 **关于 `auto_update`**：`manifest.json` 里是 `true`，酒馆的「更新」会对**当前所在分支**执行 `git fetch` + `git pull`。装的是功能分支（如 `feat/modular-plugin`）就更新该分支；想跟随正式版请先 `git checkout main`。
+
+## 部署前提与安全边界
+
+本扩展是运行在酒馆页面里的第三方代码，拥有与酒馆前端相同的能力（读取聊天与角色卡、调用 `/api/*` 接口、访问浏览器本地存储）。安装与部署前请注意：
+
+1. **必须装在有访问控制的酒馆里，不要把酒馆暴露到公网。** 默认的 loopback 监听 + 酒馆自身的用户认证 / 反向代理白名单是主要边界；不要在无认证的公网反代、内网穿透或临时公网域名后面裸跑。一旦扩展静态路由可达，扩展目录里的文件（包括 `.git`）可能被按精确路径下载。
+2. **扩展静态路由会下发整个扩展目录，且点文件拦截只看路径最后一段。** 宿主的扩展路由 `createExtensionsRouteHandler`（`src/users.js:1092-1120`）对磁盘上存在的文件直接 `res.sendFile(filePath, { root: directory })`，**没有传 `dotfiles` 选项**；底层 `send@0.19.0`（`node_modules/send/index.js:559-577`）的点文件检查只判断路径的**最后一段**：最后一段是点文件名（如 `.gitignore`）时按 `ignore` 返回 404，而 `.git/config`、`.git/HEAD`、`.git/objects/pack/*`、`.git/logs/HEAD` 等文件最后一段不是点文件名，会按 `allow` 正常下发。用宿主同版 `send@0.19.0` 在本机实测：`/.git/config → 200`、`/.git/HEAD → 200`、`/.gitignore → 404`、`/README.md → 200`；独立审计在 SillyTavern 1.19.1 真机上另测到 `.git` pack 文件与 reflog 均为 200（见审计 C1）。`git clone` 安装必然带 `.git`（`auto_update` 依赖它），公网暴露时整个仓库历史（含已删除的大体积 blob 与内部审计文档）都可能被拖走。本轮**不修改 SillyTavern 源码**；部署侧只能靠第 1 条（不暴露公网 / 反代加认证与 IP 白名单）缓解，或改用只含发布文件的 `git archive` 包 / Release 资产安装。
+3. **`node_modules/`、`tools/`、`tests/`、`docs/` 不进发布包，但仍在 clone 仓库里。** 仓库根的 `.gitattributes` 对 `docs/`、`tests/`、`tools/`、`.github/`、`audit*/` 以及除 `README.md` 外的所有 Markdown（`*.md`，`LICENSE` 无 `.md` 后缀天然保留）设置了 `export-ignore`：执行 `git archive` 或下载 GitHub 自动源码包时会排除这些内部文件（本机 `git archive --worktree-attributes HEAD` 实测发布包仅含根级 7 个文件与 `src/` 运行时模块）。需要注意：
+   - `export-ignore` 是 **git archive 语义**，只影响导出的发布包；`git clone` / `git pull` 与本地 `npm test` 仍需要 `tools/`、`tests/`，因此这些目录**不会被物理删除**，仓库中照常存在；
+   - 它**不能**阻止运行中的酒馆静态路由下载已 clone 目录里的文件（包括 `.git`），那是第 1、2 条的部署暴露面问题；
+   - `node_modules/` 本就不入库（`.gitignore`），且运行时零外部 npm 依赖，仅测试工具链需要 `npm ci` 安装。酒馆只扫描扩展根下一层且要求 `manifest.json`，`node_modules/` 不会被当作扩展加载，但整目录拷贝进扩展目录会增大可下载面。
+4. **内部文档含本机路径与排查记录**（如 `docs/COMPLIANCE.md`、`docs/ARCHITECTURE-3.2.md`），随仓库 clone 可见，但不进 `git archive` 发布包；请勿把整个扩展目录直接放到无访问控制的 Web 目录或公网服务器上分发。
 
 ## 合规与宿主适配（对照官方扩展规范）
 

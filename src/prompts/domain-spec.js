@@ -537,7 +537,7 @@
     '          type: \'(value: Input | (() => Input)) => z.ZodType\'\n' +
     '          limit: \'`value` must be a valid input of the schema itself. i.e. `z.object({ 好感度: z.coerce.number().prefault(0) }).prefault({})` is valid, while `z.object({ 好感度: z.coerce.number() }).prefault({})` is not (the input must contain the `好感度` field in this case)\'\n\n' +
     '【变量结构脚本模板】\n' +
-    '  import { registerMvuSchema } from \'https://testingcf.jsdelivr.net/gh/StageDog/tavern_resource/dist/util/mvu_zod.js\';\n' +
+    '  import { registerMvuSchema } from \'https://testingcf.jsdelivr.net/gh/StageDog/tavern_resource@1d4ff741c1a11646a4466e4e5b1211d06f783ca6/dist/util/mvu_zod.js\';\n' +
     '\n' +
     '  export const Schema = z.object({\n' +
     '    ...\n' +
@@ -551,7 +551,7 @@
     '  - 结构清晰：合理使用嵌套，不要过度扁平或过度嵌套\n' +
     '  - 遵循额外要求：严格遵循额外给出的zod要求\n\n' +
     '【完整示例】\n' +
-    '  import { registerMvuSchema } from \'https://testingcf.jsdelivr.net/gh/StageDog/tavern_resource/dist/util/mvu_zod.js\';\n' +
+    '  import { registerMvuSchema } from \'https://testingcf.jsdelivr.net/gh/StageDog/tavern_resource@1d4ff741c1a11646a4466e4e5b1211d06f783ca6/dist/util/mvu_zod.js\';\n' +
     '\n' +
     '  export const Schema = z.object({\n' +
     '    世界: z.object({\n' +
@@ -736,7 +736,7 @@
     '【zod 脚本编写规范（第1条，你的输出）】\n' +
     '  · 输出方式：::: upsert script:变量结构，块内直接写完整 zod 代码\n' +
     '  · 结构：import 头 + `export const Schema = z.object({...})` + 结尾 `$(() => { registerMvuSchema(Schema); });`\n' +
-    '  · ★import 铁律：**只 import registerMvuSchema 这一行**，路径逐字照抄：`import { registerMvuSchema } from \'https://testingcf.jsdelivr.net/gh/StageDog/tavern_resource/dist/util/mvu_zod.js\';`；**z 与 _ 是全局可用对象，严禁 import z / import * as z / 本地定义 z**——import z 的 schema 无法注册。\n' +
+    '  · ★import 铁律：**只 import registerMvuSchema 这一行**，路径逐字照抄：`import { registerMvuSchema } from \'https://testingcf.jsdelivr.net/gh/StageDog/tavern_resource@1d4ff741c1a11646a4466e4e5b1211d06f783ca6/dist/util/mvu_zod.js\';`；**z 与 _ 是全局可用对象，严禁 import z / import * as z / 本地定义 z**——import z 的 schema 无法注册。\n' +
     '  · 类型映射：数值 z.coerce.number()（不要用 z.number()）；布尔 z.boolean()（★严禁 z.coerce.boolean()）；字符串 z.string()；固定值 z.literal(\'值\')；有限取值 z.enum([\'平静\', \'开心\', ...])\n' +
     '  · 集合结构：固定键 z.object({...})；动态键 z.record(键类型, 值类型)；可选键集合 z.partialRecord(...)；数组 z.array(子类型)——★优先用对象映射代替数组\n' +
     '  · 范围约束：z.coerce.number().transform(v => _.clamp(v, 0, 100))——★严禁 .min()/.max()（丢弃越界值而非修复）；transform 回调只接受一个参数 (value) => ...\n' +

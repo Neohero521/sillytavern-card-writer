@@ -99,7 +99,7 @@ export function _cwWireInstall() {
                   const m = String(txt || '').match(/"finish_reason"\s*:\s*"([A-Za-z_]+)"/g);
                   if (m && m.length) {
                     const last = m[m.length - 1];
-                    const fm = last.match(/"([A-Za-z_]+)"/);
+                    const fm = last.match(/"finish_reason"\s*:\s*"([A-Za-z_]+)"/);
                     rec.finish = fm ? fm[1] : '';
                   }
                 } catch (_tErr) {}

@@ -23,6 +23,10 @@ export function _sendEsc(s) {
 
 export function _sendPanelStyle() {
   const D = _sendDoc();
+  // ★3.2.2（审计 D6）：_sendDoc() 在 S._sendUIDoc 缺失时回退到宿主 document，
+  //   那份样式里有 4 条无前缀选择器（.send-content-panel / .ctx-actions*），
+  //   注入父页面就会污染酒馆全局样式。面板只属于编辑器/预览 iframe，宿主文档直接跳过。
+  if (!D || D === document) return;
   if (D.getElementById('cwSendStyle')) return;
   const st = D.createElement('style');
   st.id = 'cwSendStyle';

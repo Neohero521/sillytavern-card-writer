@@ -259,8 +259,19 @@ export function _tavernValidateName(name) {
   // 直接 POST /api/characters/create，兼容所有 ST 版本
   export async function _tavernCreateCharacterViaFetch(name) {
     const formData = new FormData();
+    // ★3.2.2（审计 B3）：ST 1.19.1 的 /api/characters/create 强制 ch_name
+    //   （src/endpoints/characters.js:1029 sanitize(request.body.ch_name)，缺失即 500），
+    //   name 只是旧宿主的冗余镜像；同时补完整 json_data（服务端以 tryParse(json_data)||{} 打底，
+    //   见 characters.js:567），并按服务端真实解析规则修正 tags / alternate_greetings 的形态：
+    //   tags 是逗号分隔字符串（characters.js:609-611），alternate_greetings 是多值字段（:573-577）。
+    formData.append('ch_name', name);
     formData.append('name', name);
-    // 最小化字段：只需 name，其余字段后续由 _tavernWriteCharacterData 填充
+    const _emptyV2 = {
+      name: name, description: '', personality: '', scenario: '', first_mes: '', mes_example: '',
+      creator_notes: '', system_prompt: '', post_history_instructions: '', tags: [], creator: '',
+      character_version: '', alternate_greetings: [], extensions: {},
+    };
+    formData.append('json_data', JSON.stringify(_emptyV2));
     formData.append('description', '');
     formData.append('first_mes', '');
     formData.append('mes_example', '');
@@ -268,8 +279,8 @@ export function _tavernValidateName(name) {
     formData.append('creator_notes', '');
     formData.append('character_version', '');
     formData.append('system_prompt', '');
-    formData.append('tags', '[]');
-    formData.append('alternate_greetings', '[]');
+    formData.append('tags', '');
+    // 多值字段：空备用开场白直接不 append（传字符串会被包成 ['[]']）
     // srcdoc iframe 的 baseURI 可能是 about:srcdoc，相对路径 /api/... 会解析失败。
     // 优先用父窗口 origin 拼绝对 URL；父窗口不可访问时回退相对路径（同域场景仍可用）。
     let _createUrl = '/api/characters/create';
@@ -278,8 +289,18 @@ export function _tavernValidateName(name) {
       const _origin = _parentLoc ? _parentLoc.origin : '';
       if (_origin && _origin !== 'null' && /^https?:/.test(_origin)) _createUrl = _origin + _createUrl;
     } catch (_eOrigin) { /* 跨域时父窗口 location 不可读，保持相对路径 */ }
+    // CSRF：ST 1.19.1 默认开启（src/server-main.js:168-200），/api/characters/create 是 POST。
+    //   取头口径与 src/patch/compliance.js 一致：getRequestHeaders 在 1.19.x 是 script.js 的 ESM 导出，
+    //   window 上通常没有，所以这里同时支持 context 与全局两条路，取不到就不带头（CSRF 关闭场景）。
+    let _createHeaders = {};
+    try {
+      const _ctxH = (window.SillyTavern && window.SillyTavern.getContext) ? window.SillyTavern.getContext() : null;
+      if (_ctxH && typeof _ctxH.getRequestHeaders === 'function') _createHeaders = _ctxH.getRequestHeaders({ omitContentType: true }) || {};
+      else if (typeof window.getRequestHeaders === 'function') _createHeaders = window.getRequestHeaders({ omitContentType: true }) || {};
+    } catch (_eHdr) { _createHeaders = {}; }
     const resp = await fetch(_createUrl, {
       method: 'POST',
+      headers: _createHeaders,
       body: formData
     });
     if (!resp.ok) {

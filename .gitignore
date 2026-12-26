@@ -7,3 +7,16 @@ tools/reference/
 
 # 3.1.66 时代的同步包（误入版本库，本地保留即可）
 bundle.tar.gz
+
+# 工具生成物（tools/symbols.mjs、tools/verify.mjs 运行后写出；审计 D10）
+# 注意：tools/symbols.txt、tools/verify-report.txt 已被 git 跟踪，
+# 本规则只对未跟踪文件生效；要从版本库移除需另行 git rm --cached（见 audit2/work-fix/E.md 清单）。
+tools/verify-report.txt
+tools/symbols.txt
+
+# 临时 / 编辑器 / 系统文件
+*.tmp
+*.bak
+*.swp
+*~
+Thumbs.db

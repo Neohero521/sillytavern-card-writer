@@ -143,7 +143,7 @@ export function _fixSchemaHeaderFooter(s) {
     out = out.replace(/^\s*import\s*\{[^}]*\bz\b[^}]*\}\s*from\s*['"][^'"]*['"];?[ \t]*$/gm, '');
     // 3) 没有 mvu_zod 导入 → 补标准头
     if (!/mvu_zod\.js/.test(out)) {
-      const _head = "import { registerMvuSchema } from 'https://testingcf.jsdelivr.net/gh/StageDog/tavern_resource/dist/util/mvu_zod.js';";
+      const _head = "import { registerMvuSchema } from 'https://testingcf.jsdelivr.net/gh/StageDog/tavern_resource@1d4ff741c1a11646a4466e4e5b1211d06f783ca6/dist/util/mvu_zod.js';";
       out = _head + '\n\n' + out.replace(/^\s+/, '');
     }
     // 4) 裸调用 registerMvuSchema(Schema) → 包进 $(() => ...)（保证注册时机）
@@ -194,7 +194,7 @@ export function generateMvuSchemaScript(initVarContent) {
     // 1. HEADER 只 import registerMvuSchema（z 和 _ 运行期全局可用，不要 import）
     // 2. FOOTER 补 registerMvuSchema(Schema) 注册
     // 3. transform 用 _.clamp（_ 默认可用
-    const HEADER = "import { registerMvuSchema } from 'https://testingcf.jsdelivr.net/gh/StageDog/tavern_resource/dist/util/mvu_zod.js';\n\nexport const Schema = z.object({";
+    const HEADER = "import { registerMvuSchema } from 'https://testingcf.jsdelivr.net/gh/StageDog/tavern_resource@1d4ff741c1a11646a4466e4e5b1211d06f783ca6/dist/util/mvu_zod.js';\n\nexport const Schema = z.object({";
 
     function escapeKey(key) {
       if (/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(key) || /^[\u4e00-\u9fff\w]+$/.test(key)) {

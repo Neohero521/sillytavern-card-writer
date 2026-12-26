@@ -1,0 +1,31 @@
+# 发布包卫生（独立合规审计 D10 / C1 / #29 / #31）
+#
+# export-ignore 是 git archive 语义：只让 `git archive`（含 GitHub 自动生成的源码压缩包）
+# 排除这些路径，使「发布包」只含运行时需要的文件。它不会影响 git clone / git pull，
+# 也不会影响本地 `npm test`：tools/ 与 tests/ 仍在工作区（测试依赖它们，不能物理删除）。
+#
+# 注意：export-ignore 不能阻止运行中的 SillyTavern 扩展静态路由下发已 clone 目录里的文件
+# （包括 .git）；那是部署暴露面问题，见 README「部署前提与安全边界」。
+#
+# 依据：
+# - 官方上架规则 SillyTavern-Content README「Extension submissions」第 5/6/8 条要求公开仓库、
+#   可读源码与说明清楚的 README，但并未要求把内部审计文档、测试与构建工具随发布包分发；
+# - 宿主扩展静态路由 src/users.js:1092-1120 对目录内存在的文件直接 res.sendFile，未传 dotfiles；
+#   底层 send@0.19.0（node_modules/send/index.js:559-577）的点文件检查只看路径最后一段，
+#   实测 /.git/config -> 200、/.git/HEAD -> 200、/.gitignore -> 404。
+#   内部文档与工具链随包分发会扩大可下载面（审计 C1）。
+
+# 内部目录：内部文档、测试、构建/审计工具、CI 配置不进 git archive 发布包
+/docs/      export-ignore
+/tests/     export-ignore
+/tools/     export-ignore
+/.github/   export-ignore
+
+# 审计取证目录（当前分支不存在；若日后误入仓库则不随包分发）
+/audit*/    export-ignore
+
+# 仓库内所有 Markdown 默认不随发布包分发；仅反向保留 README.md。
+# LICENSE 没有 .md 后缀，本就不被上一条命中，这里显式保留以表达意图。
+*.md        export-ignore
+README.md   -export-ignore
+LICENSE     -export-ignore

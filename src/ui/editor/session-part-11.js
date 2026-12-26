@@ -190,7 +190,7 @@ export function defs(E) {
               enabled: true,
               name: 'MVU',
               id: '961f366d-e403-45c2-8155-3d14ec86de53',
-              content: "import'https://testingcf.jsdelivr.net/gh/MagicalAstrogy/MagVarUpdate/artifact/bundle.js';",
+              content: "import'https://testingcf.jsdelivr.net/gh/MagicalAstrogy/MagVarUpdate@008f155167284a2201dd68c700199eef195845cb/artifact/bundle.js';",
               info: '',
               button: {
                 enabled: true,
@@ -1505,7 +1505,7 @@ export function defs(E) {
                       let _body = String(ss.content || '').trim();
                       // ① import 路径归一化：任何变体（tavern_sync/dist/script/mvu_schema.js / mvu_zod.js 等）统一标准路径
                       _body = _body.replace(/import\s*\{[^}]*\}\s*from\s*'[^']*mvu_(?:schema|zod)[^']*'/,
-                        "import { registerMvuSchema } from 'https://testingcf.jsdelivr.net/gh/StageDog/tavern_resource/dist/util/mvu_zod.js';");
+                        "import { registerMvuSchema } from 'https://testingcf.jsdelivr.net/gh/StageDog/tavern_resource@1d4ff741c1a11646a4466e4e5b1211d06f783ca6/dist/util/mvu_zod.js';");
                       // ② 剥违规 import z（z 全局可用；注意：`import { z, registerMvuSchema }` 混合行已在 ① 被整体归一化）
                       _body = _body.replace(/import\s*\{\s*z\s*\}\s*from\s*'[^']*';\s*/g, '');
                       // ★v319.5 可空字段修复：z.string().prefault(null) → z.string().nullable().prefault(null)

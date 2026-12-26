@@ -139,4 +139,12 @@ await step('编辑器 iframe 已挂载', async () => {
 const real = errors.filter((e) => e);
 console.log(`\n== 冒烟结束：${real.length ? real.length + ' 个问题' : '全部通过'} ==`);
 for (const e of real.slice(0, 8)) console.log(' -', e && e.stack ? String(e.stack).split('\n').slice(0, 6).join('\n   ') : e);
-if (process.argv.includes('--strict') && real.length) process.exit(1);
+
+// 显式退出（审计 D2）：断言全过后进程曾 hang 到外部 timeout（实测 exit=124）。
+// 根因：src/ui/float-icon.js:357 的 500ms setInterval（_fiBadgeTimer）等是 Node 常驻定时器
+// （本脚本没有把 setInterval 映射进 jsdom，裸 setInterval 走 Node global，jsdom 的
+// window.close() 清不掉它们；探针实测结束时 getActiveResourcesInfo() 仍有 2 个 Timeout）。
+// 这些定时器的 id 是生成代码闭包私有，且按硬约束不能改 src/**，因此这里按断言结果显式结束。
+// window.close() 仅作 jsdom 侧资源的尽力清理，不承担退出职责。
+try { dom.window.close(); } catch (_) { /* jsdom 关闭失败不影响退出码 */ }
+process.exit(real.length ? 1 : 0);

@@ -23,7 +23,7 @@ export const EJS_PLUGIN_SCRIPT = {
     enabled: true,
     name: '自动安装提示词模板',
     id: EJS_PLUGIN_SCRIPT_ID,
-    content: "import 'https://testingcf.jsdelivr.net/gh/StageDog/tavern_resource/dist/酒馆助手/自动安装插件/index.js'",
+    content: "import 'https://testingcf.jsdelivr.net/gh/StageDog/tavern_resource@1d4ff741c1a11646a4466e4e5b1211d06f783ca6/dist/酒馆助手/自动安装插件/index.js'",
     info: '',
     button: { enabled: true, buttons: [] },
     data: { '自动安装插件': { '提示词模板': 'https://codeberg.org/zonde306/ST-Prompt-Template' } },

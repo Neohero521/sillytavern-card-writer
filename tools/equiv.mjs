@@ -33,7 +33,7 @@ const argPath = process.argv.slice(2).find((a) => !a.startsWith('--'));
 // 重构前就存在的独立文件（宿主壳/兼容层/装配入口），不在 3.1.66 单文件之内
 // patch/compliance.js 是手写的宿主合规桥接层（CSRF 头补齐 / 宿主 fetch 还原），
 // 天生不对应 3.1.66 的任何片段，因此与上面三个文件一样不参与逐字等价性比对。
-const NOT_IN_BASELINE = new Set(['compat/tavern-helper.js', 'st.js', 'main.js', 'patch/compliance.js', 'patch/lifecycle.js']);
+const NOT_IN_BASELINE = new Set(['compat/tavern-helper.js', 'st.js', 'main.js', 'patch/compliance.js', 'patch/lifecycle.js', 'patch/host-api.js']);
 // 工具生成的骨架标识符
 const SCAFFOLD_NAMES = new Set(['S', 'E', 'defs', 'run']);
 const isScaffoldName = (n) => SCAFFOLD_NAMES.has(n) || /^part\d+$/.test(n);
@@ -142,7 +142,15 @@ async function collectFiles(dir, acc = []) {
 
 // ---------------------------------------------------------------------------
 console.log('== 等价性校验 ==');
-const baseline = await loadBaselineShared(argPath);
+const baselineRaw = await loadBaselineShared(argPath);
+// 生成树补丁层：对基线应用同样的 find/replace，让「等价」的语义变成「基线 + 已登记补丁」
+const { applyToBaseline } = await import('./postgen.mjs');
+const _pgBase = applyToBaseline(baselineRaw.src);
+const baseline = { ...baselineRaw, src: _pgBase.src };
+if (_pgBase.skipped.length) {
+  console.log(`[postgen] 基线未命中的补丁 ${_pgBase.skipped.length} 条（模块树专属，等价差异由 tests/postgen.test.mjs 守护）：`);
+  for (const p of _pgBase.skipped) console.log(`  - ${p.file}: ${p.why.slice(0, 60)}…`);
+}
 console.log('基线:', baseline.from, `(${baseline.src.split('\n').length} 行)`);
 
 const baseComments = [];

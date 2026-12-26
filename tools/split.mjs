@@ -15,8 +15,9 @@ import { readFile, writeFile, mkdir, rm } from 'node:fs/promises';
 import path from 'node:path';
 import * as acorn from 'acorn';
 import { loadBaseline as loadBaselineShared } from './baseline.mjs';
+import { applyToText as applyPostgenText, filesTouched as postgenFiles } from './postgen.mjs';
 
-const BUILD_VERSION = '3.2.0';
+const BUILD_VERSION = '3.2.2';
 const ROOT = 'src';
 
 // [目标文件, 起始行上限(不含)]，按顺序匹配 unit 起始行
@@ -646,7 +647,7 @@ function renderImports(file) {
 
 for (const [file, b] of outFiles) {
   const full = path.join(ROOT, file);
-  // 版本号随插件形态升到 3.2.0（manifest/package/index.js 三处一致）
+  // 版本号随插件形态落到 BUILD_VERSION（manifest/package/index.js/meta.js 一致；真源为 package.json）
   await mkdir(path.dirname(full), { recursive: true });
   let text;
   if (b.raw) { const im = renderImports(file); text = (im ? im + '\n\n' : '') + b.raw; }
@@ -669,7 +670,16 @@ for (const [file, b] of outFiles) {
     text = [renderImports(file), '', body].filter((l, i) => l !== '' || i !== 1).join('\n') + '\n';
   }
   if (file === 'core/meta.js') text = text.replace(/const CW_EXT_VERSION = '3\.1\.66'/, `const CW_EXT_VERSION = '${BUILD_VERSION}'`);
+  // 生成树补丁层（tools/postgen.mjs 里登记的 find/replace，见该文件头注释）
+  const pg = applyPostgenText(file, text);
+  text = pg.text;
+  if (pg.applied.length) console.log(`  [postgen] ${file}: 应用 ${pg.applied.length} 条补丁`);
   await writeFile(full, text, 'utf8');
+}
+
+// 补丁条目指向的生成文件必须都存在，避免登记了却没人应用
+for (const f of postgenFiles()) {
+  if (!outFiles.has(f)) throw new Error(`[postgen] 登记的补丁文件不存在：${f}`);
 }
 
 const allModules = [...outFiles.keys()].sort();

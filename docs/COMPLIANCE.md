@@ -22,7 +22,7 @@
 | 2 | `css` 该不该写、写哪个文件 | ① 官方原文仅一句 `css is an optional style file reference.`，示例全部是相对路径字符串 `"css": "style.css"`，官方 Webpack 模板写的是空串 `"css": ""`；② 源码 `extensions.js:781-805`：有 `css` 就往 `<head>` 追加一个 `<link>`，没有就跳过 | 本扩展**没有**静态 CSS 文件：父页面样式由 `src/ui/float-icon.js`、`src/ui/modal.js`、`src/ui/send-panel.js` 运行时注入 `<style>`（ID 前缀 `#modelo-char-generator-*`），编辑器样式 19.6 万字符全部拼进 iframe 的 `srcdoc` | **不适用（保持不写）** | 不写 `css`。理由：字段只接受「单文件相对路径」，写它等于让宿主额外插一个 `<link>` 去加载一个不存在的文件；官方没有「必须用 css 字段」的条文，空串/省略都合法。已在 `README.md`「合规与宿主适配」表里写明判断依据 |
 | 3 | `loading_order` 取值 | ① 官方示例 1/10/100 量级；② 源码 `extensions.js:49,571`：数字排序，缺失/NaN 回退文件名字典序 | 取 `120` | 合规 | 保留。仅影响激活顺序，高于内置扩展（1–100）是刻意为之（要在酒馆设置面板就绪后再挂 UI） |
 | 4 | `requires` / `optional` | ① 官方：旧 Extras 模块依赖字段，已不推荐；② 源码 `extensions.js:595-624`：非数组只 warn 不拦 | 都是空数组 | 合规（但属废弃字段） | 保留空数组（删掉会让旧客户端报缺字段），README 注明 |
-| 5 | `version` / `homePage` / `auto_update` | ① 官方示例字段；② 源码 `extensions.js:1958,1988-2011`：`auto_update` 只在前端按真值读 | 3.2.1 / GitHub 仓库地址 / `true` | 合规 | 版本从 3.2.0 → **3.2.1**，并让 `manifest`/`package`/`package-lock`/`index.js` 兜底/`src/core/meta.js` 五处逐字一致；测试改为以 `package.json` 为唯一真源 |
+| 5 | `version` / `homePage` / `auto_update` | ① 官方示例字段；② 源码 `extensions.js:1958,1988-2011`：`auto_update` 只在前端按真值读 | 3.2.2 / GitHub 仓库地址 / `true` | 合规 | 版本从 3.2.0 → 3.2.1 → **3.2.2**，`manifest`/`package`/`package-lock`/`index.js` 兜底/`src/core/meta.js` 五处逐字一致。运行时四处由 `tests/plugin-port.test.mjs` 断言与 `package.json` 相等（`plugin-port.test.mjs:38-39,580-584,1304-1305`）；`README.md`/`docs/ARCHITECTURE-3.2.md`/`tools/split.mjs` 的 `BUILD_VERSION` 也由同一条测试断言（3.2.2 起）；`package-lock.json` 仍靠人工同步 |
 | 6 | `minimum_client_version` | ① 官方可选字段，用于版本门禁 | 原来没有 | 待改 → 已改 | 新增 `"minimum_client_version": "1.12.0"`（1.12.7 起用户扩展走 `data/<user>/extensions/`，1.12 起入口按 module 注入） |
 | 7 | `hooks`（activate / clean / delete） | ① 官方：hook 必须是**入口模块的导出函数**；② 源码 `extensions.js:385-440`：按 `manifest.hooks[hookName]` 取函数名，再 `import()` 入口模块取该导出 | 原来没有 hooks，禁用/删除时不清理 DOM 与浏览器存档 | 待改 → 已改 | `manifest.json` 增 `hooks: {activate, clean, delete}`；`index.js` 用一行 `export { activate, clean, delete } from './src/patch/lifecycle.js'` 转发（**相对说明符是相对 index.js 自身 URL 解析的**，写成 `./patch/` 会 404 并让整条模块图加载失败，真机踩过，已加测试断言）；实现见 `src/patch/lifecycle.js`（clean = 卸载 UI + 还原宿主 fetch；delete = clean + 清 `szxq_`/`cw_`/`modelo_` 前缀 localStorage 与 `my_carder_db`/`card_writer_v2` 两个 IndexedDB） |
 
@@ -73,7 +73,7 @@
 
 | # | 条款 | 依据 | 现状 | 结论 | 动作 |
 | --- | --- | --- | --- | --- | --- |
-| 26 | `manifest.version` 与包体一致 | ① 官方示例；② 宿主不校验版本，只在「更新」时比较 git 落后提交 | 本轮统一到 **3.2.1**（manifest / package / package-lock / index 兜底 / meta.js 五处），测试以 package.json 为真源 | 待改 → 已改 | 补 `?ver=` 缓存戳只覆盖两个入口 import 的说明；内部代号 `329.59`（`__cwV329.version`、横幅）保留为「脚本血统号」，不进 manifest |
+| 26 | `manifest.version` 与包体一致 | ① 官方示例；② 宿主不校验版本，只在「更新」时比较 git 落后提交 | 本轮统一到 **3.2.2**（manifest / package / package-lock / index 兜底 / meta.js 五处），运行时四处被 `plugin-port.test.mjs` 断言为 `package.json` 的值 | 待改 → 已改 | `?ver=` 缓存戳按审计 #26 复核只加在 3 个动态 `import()`（compat / host-api / compliance 与 main 入口），**不覆盖静态模块图**——内部模块的更新仍靠浏览器对 `/scripts/extensions/...` 的默认缓存策略，改完请整页刷新；内部代号 `329.59`（`__cwV329.version`、横幅）保留为「脚本血统号」，不进 manifest |
 | 27 | `auto_update` 与分支安装 | ① 官方原文：`auto update when the version of the ST package changes`；② 源码 `src/endpoints/extensions.js:195-205`：`/update` 只对**当前分支** `git pull origin <currentBranch>`，不会切回默认分支，无 dirty 检查 | `auto_update: true`，本机装的就是 `feat/modular-plugin` | 合规（需知悉） | 真机实测：ST 启动时打了 `Auto-updating 3rd-party extension: 我的写卡器`，`git fetch` 后 `isUpToDate: true`，工作区未被改动。README 已写明「装分支就更新分支，想跟正式版请先 checkout main」 |
 | 28 | 改名/子路径安装能否被 update 处理 | ② 同上 | 目录名与仓库名不一致时，update 仍按 git 远端工作，不受影响 | 合规 | — |
 
@@ -81,16 +81,16 @@
 
 | # | 条款 | 依据 | 现状 | 结论 | 动作 |
 | --- | --- | --- | --- | --- | --- |
-| 29 | 有无多余文件（`bundle.tar.gz` 类） | ① 官方未规定；② 源码：整个扩展目录可被 HTTP 精确路径取到（`users.js:1092-1120`），无目录列举 | 仓库里曾有误提交的 `bundle.tar.gz` 与 `tools/reference/`（3.4MB 基线）；本轮磁盘上的 `bundle.tar.gz` 已删，`.gitignore` 覆盖 | 待改 → 已改 | 删掉工作区残留的 `bundle.tar.gz`（main 上那份按你的要求不动） |
-| 30 | `.gitignore` 会不会让安装少文件 | ① — | 忽略项：`node_modules/`、`*.log`、`.DS_Store`、`tools/reference/`、`bundle.tar.gz`；运行时必需文件（`index.js`/`manifest.json`/`src/**`）全部入库；`tools/reference` 缺失时 verify 会自动从 `origin/main` 取基线 | 合规 | — |
-| 31 | `node_modules` 会被 ST 扫到吗 | ② 源码 `endpoints/extensions.js:480-534`：只扫一层目录、只认 `manifest.json`，`node_modules` 无 manifest 被跳过并 warn | 仓库内有 21MB `node_modules`（未跟踪；ST 里那份是 clone，没有） | 合规 | 提醒：手动「拷贝整个工作目录」进 ST 时可能带上 `node_modules`/`tools`/`tests`，README 给出该删清单 |
-| 32 | `.git` 暴露 | ② 实测 `.git/config` 走静态路由返回 200（`send@0.19` 只拦 `.gitignore` 这类点文件名的直接请求） | clone 安装必然带 `.git`（update 需要） | 提示 | 保持 git 安装（这是官方推荐方式）；不要在扩展里放宽路径校验 |
+| 29 | 有无多余文件（`bundle.tar.gz` 类） | ① 官方未规定；② 源码：整个扩展目录可被 HTTP 精确路径取到（`users.js:1092-1120`），无目录列举 | 仓库里曾有误提交的 `bundle.tar.gz` 与 `tools/reference/`（3.4MB 基线）；工作区与 feat 分支已删且 `.gitignore` 覆盖 | 待改 → 部分已改 | 残留（审计 C1/#29）：**`origin/main` 仍跟踪 1,229,722 字节的 `bundle.tar.gz`，feat 历史含该 blob**；`tools/symbols.txt`、`tools/verify-report.txt` 仍被跟踪；`docs/` 等内部文档随 clone 可见。3.2.2 新增 `.gitattributes`（`export-ignore`，`git archive` 实测 126 文件只剩根 7 个 + `src/` 119 个）与 `.gitignore` 生成物规则；**彻底清理需重写历史强推，已列为待你拍板项** |
+| 30 | `.gitignore` 会不会让安装少文件 | ① — | 忽略项：`node_modules/`、`*.log`、`.DS_Store`、`tools/reference/`、`bundle.tar.gz`、`tools/verify-report.txt`、`tools/symbols.txt`、`*.tmp`/`*.bak`/`*.swp`/`*~`、`Thumbs.db`；运行时必需文件（`index.js`/`manifest.json`/`src/**`）全部入库；`tools/reference` 缺失时 verify 会自动从 `origin/main` 取基线 | 合规 | — |
+| 31 | `node_modules` 会被 ST 扫到吗 | ② 源码 `endpoints/extensions.js:480-534`：只扫一层目录、只认 `manifest.json`，`node_modules` 无 manifest 被跳过并 warn | 仓库内有 21MB `node_modules`（未跟踪；ST 里那份是 clone，没有） | 合规 | 提醒：手动「拷贝整个工作目录」进 ST 时可能带上 `node_modules`/`tools`/`tests`。3.2.2 的口径改为**不物理删除**（`npm test` 依赖 `tools/`、`tests/`），发版走 `git archive`/Release（`.gitattributes` 已排除），整目录拷贝时只需注意 `.git` 与 `node_modules` 的可下载面 |
+| 32 | `.git` 暴露 | ② 实测 `.git/config` 走静态路由返回 200（`send@0.19` 只拦 `.gitignore` 这类点文件名的直接请求） | clone 安装必然带 `.git`（update 需要） | **提示 → 安全级**（审计 C1 上调） | 保持 git 安装（官方推荐方式），不要在扩展里放宽路径校验。实测 `send@0.19.0` 的 dotfile 检查只看路径末段（`node_modules/send/index.js:559-577`，调用点 `src/users.js:1103` 未传 `dotfiles`），所以 `/.git/config` 返回 200、`/.gitignore` 反而 404。默认只听 loopback 时风险有限；**公网/反代暴露等于把整仓历史（含已删 blob）给出去**。3.2.2 缓解：README「部署前提与安全边界」+ `.gitattributes`；残留需宿主侧 `dotfiles:'deny'` 或部署隔离 |
 
 ## 九、其他官方建议（本轮不改，只登记）
 
 | # | 条款 | 现状 | 结论 |
 | --- | --- | --- | --- |
-| 33 | `i18n` / 多语言 | 全中文硬编码，无 `locales/` | 不适用（无多语言需求） |
+| 33 | `i18n` / 多语言 | 全中文硬编码，无 `locales/`；3.2.2 在 README 顶部加了 9 行 English summary | `i18n` manifest 字段确实可选，但**上架准入不适用判定有误**：SillyTavern-Content 规则 #7 要求名称/描述/README 为英文（可附加其他语言）、#8 要求 README 含安装/用法/截图。全文英译与 `manifest.display_name` 英文化待产品决策 |
 | 34 | `dependencies` 软依赖声明 | 依赖酒馆助手的部分能力，但已有 compat 层降级 | 不适用 |
 | 35 | 命令注册走 `SlashCommandParser` | 本扩展不注册 slash command | 不适用 |
 
@@ -137,9 +137,11 @@ tests/compliance-patch.test.mjs   （6/6：补头 / 不覆盖调用方 token / G
 == 冒烟结束：全部通过 ==
 ```
 
-> 说明：`tools/smoke.mjs` 打完「全部通过」后进程不会自己退出（jsdom 残留句柄），
-> 因而整条 `npm test` 的外部 `timeout` 会以 124 收尾。这是**基线 `9e96fd3` 就存在**的老问题
-> （在 `git worktree` 里对 9e96fd3 单独跑过 smoke，同样 hang），与 3.2.1 整改无关。
+> 说明（3.2.2 更正归因）：`tools/smoke.mjs` 打完「全部通过」后进程不会自己退出，实测是 **2 个 Node
+> `Timeout` 常驻句柄**——`src/ui/float-icon.js:357` 的 500ms `_fiBadgeTimer`，入口直调 + jQuery ready 各建一次；
+> smoke 没有把 `setInterval` 映射进 jsdom，`dom.window.close()` 清不掉 Node 侧定时器，于是外部 `timeout` 以 124 收尾。
+> 「基线 `9e96fd3` 同样 hang」的结论仍成立。3.2.2 已在 smoke 末尾显式 `process.exit(0/1)`：实测
+> `13.5s / 14.5s → exit 0`，失败路径 exit 1（审计 D2/#26）。
 
 ### C.2 真机（SillyTavern 1.19.1，端口 8000，`dataRoot: ./data-audit`）
 

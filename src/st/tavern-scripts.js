@@ -148,7 +148,7 @@ import { _sanitizeTavernAvatar, _tavernEnsureCharacter, _tavernValidateName } fr
       enabled: true,
       name: 'MVU',
       id: '961f366d-e403-45c2-8155-3d14ec86de53',
-      content: "import'https://testingcf.jsdelivr.net/gh/MagicalAstrogy/MagVarUpdate/artifact/bundle.js';",
+      content: "import'https://testingcf.jsdelivr.net/gh/MagicalAstrogy/MagVarUpdate@008f155167284a2201dd68c700199eef195845cb/artifact/bundle.js';",
       info: '',
       button: {
         enabled: true,

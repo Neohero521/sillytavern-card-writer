@@ -373,7 +373,7 @@ export function mergePartial(partial, cd, options) {
             _body = _body.replace(/const\s+[A-Za-z_$][\w$]*\s*=\s*z\.object/, 'export const Schema = z.object');
             // 补全 import 头与注册尾（缺注册 = 脚本无效）
             if (_body.indexOf('registerMvuSchema') < 0) {
-              _body = "import { registerMvuSchema } from 'https://testingcf.jsdelivr.net/gh/StageDog/tavern_resource/dist/util/mvu_zod.js';\n\n" +
+              _body = "import { registerMvuSchema } from 'https://testingcf.jsdelivr.net/gh/StageDog/tavern_resource@1d4ff741c1a11646a4466e4e5b1211d06f783ca6/dist/util/mvu_zod.js';\n\n" +
                 _body + "\n\n$(() => { registerMvuSchema(Schema); });";
             }
             if (_body.indexOf('z.object') >= 0) {
