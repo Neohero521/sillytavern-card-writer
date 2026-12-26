@@ -18,7 +18,7 @@
 
 ### 1.2 为什么要拆
 
-3.1.66 的全部代码是一个 **49524 行、约 3.4 MB 的单闭包 IIFE**（`src/v329/cardwriter.js`，基线备份在 `tools/reference/cardwriter.3.1.66.js`）。问题不在能否运行，而在维护成本：
+3.1.66 的全部代码是一个 **49524 行、约 3.4 MB 的单闭包 IIFE**（`src/v329/cardwriter.js`；基线缓存按需落在 `tools/reference/cardwriter.3.1.66.js`，不入库，由 `tools/baseline.mjs` 自动取回）。问题不在能否运行，而在维护成本：
 
 1. **作用域不可见**：顶层 20 个可变 `let/var` 与数百个函数共享闭包，远处逻辑可通过裸标识符互相影响；`cardData` 曾因声明位置与同名遮蔽触发暂时性死区（TDZ）错误，代码注释保留了修复记录。
 2. **依赖不可分析**：引用全是闭包内裸标识符，无法用 import/export 检查缺失导出或孤儿模块，重构只能全文搜索。
@@ -303,11 +303,13 @@ export async function openEditor() {
 
 ## 5. 重构工具链
 
+`tools/baseline.mjs` 是四个消费方共用的基线取用器（见下），`tools/split.mjs` 生成、`tools/verify.mjs` + `tools/equiv.mjs` 守门、`tools/smoke.mjs` 运行时冒烟、`tests/plugin-port.test.mjs` 结构回归。
+
 工具均为 Node ESM 脚本，依赖 `acorn`、`jsdom`、`jquery`（`package.json` 的 `devDependencies`）。
 
 ### 5.1 `tools/split.mjs`：一次性 AST 变换生成器
 
-- 基线解析顺序：显式参数 → `tools/reference/cardwriter.3.1.66.js` → `git show main:src/v329/cardwriter.js` 并回写 reference；新克隆即使没有备份也能从 `main` 取回 3.1.66 单文件。
+- 基线取用统一走 `tools/baseline.mjs`（verify / equiv / split / 测试共用）：显式参数 → `tools/reference/cardwriter.3.1.66.js` → `git show origin/main:src/v329/cardwriter.js` → `git show main:src/v329/cardwriter.js` → `git fetch --depth=1 origin main` 后 `git show FETCH_HEAD:src/v329/cardwriter.js`，取到即回写 `tools/reference/`。基线 3.4 MB 不入库，干净 clone、单分支 / 浅 clone 与 CI 都能自己取回；三条 git 路径都失败才抛「基线缺失」并提示 `git fetch origin main`。
 - acorn 解析为 `sourceType: 'script'`，定位 IIFE 函数体，收集顶层函数/类/`const`/`let`/`var` 与非声明语句；作用域解析区分函数与块作用域，只有模块级 `let/var` 标记迁入 `S`，标识符重写按作用域链查找。
 - 非声明语句统一进 `core/boot.js`；超长文件头注释块进 `core/changelog.js`。
 - `openEditor` 单独处理：定位跨度超 20000 行的大 `try`，本体与 try 块直接声明迁入 `E`；函数声明进 `defs`，其余语句按 1400 行预算切 part；生成 `ui/editor/index.js` 与 `session-parts.js`。
@@ -338,7 +340,7 @@ export async function openEditor() {
 
 ### 5.4 `tools/equiv.mjs`：AST 等价性比对
 
-`node tools/equiv.mjs [基线路径] [--strict]`，基线解析顺序与 `split.mjs` 相同（显式参数 → `tools/reference/cardwriter.3.1.66.js` → `git show main:src/v329/cardwriter.js` 并回写）。它把基线单文件与整个 `src/` 模块树归一化后做六项检查：
+`node tools/equiv.mjs [基线路径] [--strict]`，基线取用与 `split.mjs`、`verify.mjs`、结构测试同一入口 `tools/baseline.mjs`（见 §5.1）。它把基线单文件与整个 `src/` 模块树归一化后做六项检查：
 
 1. **前缀白名单（0 容忍）**：每一处 `S.x` 的 `x` 必须属于 manifest 的 20 个 `stateNames`；每一处 `E.x` 的 `x` 必须是模块树中真实存在的 `E.x = ...` 赋值字段（声明相与语句相都计入）。越界即说明函数内部局部变量被误加前缀，属于静默语义损坏。
 2. **标识符多重集**：每个 Identifier 出现次数一致（顺序无关，因声明相前置、模块按字母序装配）；归一化把 `S.x`/`E.x` 还原为 `x`，`S`/`E`/`defs`/`run`/`partNN` 等骨架名不计。
