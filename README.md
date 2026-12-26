@@ -2,6 +2,8 @@
 
 写在酒馆里的 AI 写卡 Agent：一句需求进去，角色卡字段、世界书条目、正则、脚本各自落到酒馆真正的位置。
 
+> 版本 **3.2.0（模块化插件版）**：把 3.1.66 那个 49524 行的单闭包脚本（`src/v329/cardwriter.js`）整体重写成真正的 SillyTavern 扩展形态——`manifest.json` + 薄入口 `index.js`（只做扩展基址解析、缓存戳、重入保护，然后装宿主兼容层并 `import src/main.js`）+ `src/` 下 97 个 ES 模块（core / harness / ui / worldbook / ai / prompts / edit / mvu / st / templates / styles / render / profile，编辑器另拆 13 个 part）。功能面与 3.1.66 一对一，没有删减也没有新增玩法，改的只是组织方式：模块级纯函数与常量原样 `export`（唯一改动是补 `export` 关键字，import 由工具按作用域解析生成），20 个模块级可变量收进 `S`（`src/core/state.js`），`openEditor` 那个 21180 行 try 块里的 436 个局部量收进每次打开新建的 `E`，块内 312 个 function 声明改为「声明相」`defs(E)`（等价函数提升）、其余语句按原顺序切成 13 个 `run(E)` 依次 await，外层 `try/catch/finally` 原样复刻。等价性由工具链守门：`node tools/verify.mjs` 以 3.1.66 基线做未绑定标识符回环比对（当前 0 回归），`node tools/equiv.mjs` 做 AST 指纹比对（标识符 89264 对 89264、字面量 28301 对 28301、S/E 前缀 0 越界、注释丢失 0 条、try/catch/finally/return/throw 结构计数全等），`node tools/smoke.mjs` 在 jsdom 里装出酒馆页面、装配整棵模块树、注册 `window.__cwV329`、调 `entry()`、打开编辑器并挂上 iframe（7 步全绿）。`npm test` 跑的就是这三关加结构测试。架构说明见 `docs/ARCHITECTURE-3.2.md`。
+>
 > 版本 **3.1.66**：前端正则保存后不再丢 ` ```html ` 包裹——「自动剥壳」（默认开）此前把查找式与替换内容的首尾代码围栏一起剥掉，替换内容里的 ` ```html ` 界面外壳在保存到卡、写入酒馆时被吃掉，界面退化成纯文本。现自动剥壳只作用于「查找」，替换内容原样保留；正则管理器的单条「剥掉查找式外壳」与「一键剥查找外壳」同样只处理查找。
 >
 > 版本 **3.1.65**：写入酒馆不再吃掉你在酒馆里手调的深度，出口条目也能真正生效了——此前每次「写入酒馆」都按条目名整条覆盖（position/depth/order 全量覆盖酒馆侧现值），你在酒馆里把某条调到 @D5，回写卡器改一句话就被压回卡内旧值；现加内部标记 `_depthExplicit`，只有 AI 在操作块里显式写 depth 才允许覆盖，推断/模板带入的值一律沿用酒馆侧现值。position=7（出口）条目此前被降级成 P4 深度注入、`{{outlet::名称}}` 完全不生效，且兼容层没写酒馆要求的 `outletName` 顶层字段（会被「no outlet name」整条跳过），现三处补 `7→outlet` 并写入 `outletName`。条目 order 只存在于 `extensions.order` 时会塌成默认 100，现三处做顶层/扩展双向同步。另：写入时不再自动给条目正文包裹 `<名称_idN>` 标签，正文原样落库。

@@ -1,10 +1,18 @@
 {
   "name": "sillytavern-card-writer",
-  "version": "3.1.66",
+  "version": "3.2.0",
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node tests/v329-port.test.mjs",
-    "check": "node tests/v329-port.test.mjs"
+    "test": "node tools/verify.mjs --strict && node tools/equiv.mjs --strict && node tests/plugin-port.test.mjs && node tools/smoke.mjs --strict",
+    "verify": "node tools/verify.mjs",
+    "equiv": "node tools/equiv.mjs",
+    "smoke": "node tools/smoke.mjs",
+    "check": "node --check index.js"
+  },
+  "devDependencies": {
+    "acorn": "^8.14.0",
+    "jsdom": "^25.0.1",
+    "jquery": "^3.7.1"
   }
 }

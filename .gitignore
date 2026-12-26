@@ -1,3 +1,6 @@
 node_modules/
 *.log
 .DS_Store
+
+# 重构基线（来自 git 历史 main:src/v329/cardwriter.js，可按需重新生成）
+tools/reference/

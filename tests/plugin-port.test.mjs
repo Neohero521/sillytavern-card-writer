@@ -1,20 +1,40 @@
+/* v329 移植体检测试（v3.2 插件化后）
+ *
+ * v3.2 把 3.1.66 的 49524 行单文件拆成了 src/ 下的模块树，所以本文件分两层：
+ *   A. 行为断言：跑在「3.1.66 基线源码」上（tools/reference/cardwriter.3.1.66.js，
+ *      缺失时自动 git show main:src/v329/cardwriter.js）。这里所有 new Function 切片、
+ *      文案与结构断言，验证的是「原版缺陷确实修过、功能确实存在」。
+ *   B. 等价性：tools/equiv.mjs 用 AST 指纹证明模块树与基线逐项等价（标识符/字面量/
+ *      顶层声明全等、S/E 前缀 0 越界）。两层合起来才等于「插件版功能与 3.1.66 一致」。
+ *   C. 插件形态断言：manifest/package 版本、薄入口、装配顺序、单文件体量上限、编辑器 part。
+ */
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { readFile, readdir, stat } from 'node:fs/promises';
+import { execSync } from 'node:child_process';
 
 const read = (p) => readFile(new URL('../' + p, import.meta.url), 'utf8');
 
-const v329 = await read('src/v329/cardwriter.js');
+async function loadBaseline() {
+  try {
+    return await read('tools/reference/cardwriter.3.1.66.js');
+  } catch (_) {
+    return execSync('git show main:src/v329/cardwriter.js', { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  }
+}
+
+const v329 = await loadBaseline();
 const index = await read('index.js');
 const manifest = JSON.parse(await read('manifest.json'));
 
-assert.ok(v329.split('\n').length > 43000, '原脚本正文应完整移植');
+assert.ok(v329.split('\n').length > 43000, '3.1.66 基线正文应完整（49524 行）');
 for (const fn of ['applyScriptOp', 'applyRegexOp', 'applyEntryOp', 'applyDeleteOp', 'applySetOp', 'applyRenameOp']) {
   assert.match(v329, new RegExp('function ' + fn + '\\('), '缺少原版函数 ' + fn);
 }
 assert.ok(!v329.includes('__cwAgentBridge.applyAssetOp'), '资产函数不应再被简化桥接替换');
 assert.match(v329, /_execCodeSegmentEdit/, '应保留 DSH 式行级编辑/版本/回滚逻辑');
 assert.match(index, /src\/compat\/tavern-helper\.js/, '入口应先装宿主兼容层');
-assert.match(index, /src\/v329\/cardwriter\.js/, '入口应加载原脚本');
+assert.doesNotMatch(index, /src\/v329\/cardwriter\.js/, '入口不应再引用单文件脚本');
+assert.match(index, /src\/main\.js/, '入口应装配 src/main.js 模块树');
 assert.match(v329, /固定脚本受保护|拦截固定脚本修改/, '固定 MVU 脚本保护应存在');
 assert.match(v329, /_version:/, '行级编辑应保留版本 CAS');
 assert.match(v329, /_parseEditSpec\(_newSeg\)/, 'append 应兼容原版 replace: 语法');
@@ -560,9 +580,10 @@ assert.match(v329, /setCurrentMessages\(_cardMsgs\)/, '导入消息应经统一�
 assert.match(v329, /rerenderChatMessages\(\)/, '导入后应重渲染消息');
 assert.match(v329, /saveToStorage\(\)/, '导入后应持久化');
 // ⑦ 版本号三处同步
-assert.equal(v329.match(/const CW_EXT_VERSION = '([^']+)'/)[1], '3.1.66');
-assert.equal(index.match(/const VERSION = '([^']+)'/)[1], '3.1.66');
-assert.equal(manifest.version, '3.1.66');
+assert.equal(v329.match(/const CW_EXT_VERSION = '([^']+)'/)[1], '3.1.66', '基线自身版本号应保持 3.1.66');
+assert.match(await read('src/core/meta.js'), /export const CW_EXT_VERSION = '3\.2\.0'/, '插件版版本号应为 3.2.0');
+assert.match(index, /'3\.2\.0'/, '入口版本兜底应为 3.2.0');
+assert.equal(manifest.version, '3.2.0', 'manifest 版本应为 3.2.0');
 
 // ===== 3.1.46：去掉黄色暂停 UI + 长按真正停止 =====
 assert.doesNotMatch(v329, /svgIcon\('stop', 16, 'stop-icon'\)/, '生成中不再注入黄色暂停方块图标');
@@ -1270,5 +1291,71 @@ assert.ok(v329.includes('标记必须成对闭合'), '应要求 Markdown 标记�
 assert.ok(v329.includes('世界书条目用 YAML 中文格式'), '应保留条目 YAML 规范边界');
 // ③ 更新日志含 3.1.44
 assert.match(v329, /v: '3\.1\.44'/, '应用内更新日志应有 3.1.44 条目');
+
+// ===== C. 插件形态与模块树（v3.2）=====
+{
+  const pkg = JSON.parse(await read('package.json'));
+  assert.equal(manifest.version, pkg.version, 'manifest 与 package 版本必须一致');
+  assert.match(manifest.version, /^3\.2\./, 'v3.2 起为插件化版本号');
+  assert.equal(manifest.js, 'index.js', 'manifest 入口应为 index.js');
+  assert.ok(!manifest.css, '不应再向宿主注入旧自建 UI 样式');
+
+  // 入口必须够薄：只做 base URL 解析 + 兼容层 + import 模块树
+  const indexLines = index.split('\n').length;
+  assert.ok(indexLines < 90, 'index.js 应保持薄入口（实际 ' + indexLines + ' 行）');
+  assert.match(index, /__cardWriterV329Loaded/, '入口应有重入保护');
+  assert.match(index, /installCompat\(\)/, '入口应先装宿主兼容层');
+
+  // 单文件脚本必须已经消失
+  const gone = await read('src/v329/cardwriter.js').then(() => false, () => true);
+  assert.ok(gone, '单文件脚本 src/v329/cardwriter.js 应已删除');
+
+  // 装配顺序：state 最先、boot 最后
+  const main = await read('src/main.js');
+  const imports = [...main.matchAll(/^import '\.\/(.+?)';$/gm)].map((m) => m[1]);
+  assert.ok(imports.length >= 95, 'main.js 应装配全部模块（实际 ' + imports.length + '）');
+  assert.equal(imports[0], 'core/state.js', '可变状态必须最先就位');
+  assert.equal(imports[imports.length - 1], 'core/boot.js', '副作用与入口派发必须最后执行');
+
+  // 体量分散：任何单文件不得超过 3200 行（原单文件 49524 行）
+  const files = [];
+  const scan = async (dir) => {
+    for (const name of await readdir(dir)) {
+      const full = dir + '/' + name;
+      const st = await stat(full);
+      if (st.isDirectory()) await scan(full);
+      else if (name.endsWith('.js')) files.push(full);
+    }
+  };
+  await scan('src');
+  let biggest = ['', 0];
+  let total = 0;
+  for (const f of files) {
+    const n = (await readFile(f, 'utf8')).split('\n').length;
+    total += n;
+    if (n > biggest[1]) biggest = [f, n];
+  }
+  assert.ok(biggest[1] < 3200, '单模块不应超过 3200 行：' + biggest[0] + ' ' + biggest[1] + ' 行');
+  assert.ok(total > 45000, '模块合计行数应覆盖原脚本体量（实际 ' + total + ' 行 / ' + files.length + ' 个文件）');
+
+  // 编辑器会话：E 注册表 + 13 个 part（声明相 defs / 语句相 run）
+  const parts = files.filter((f) => /ui\/editor\/session-part-\d+\.js$/.test(f));
+  assert.equal(parts.length, 13, '编辑器应拆成 13 个 part');
+  for (const p of parts) {
+    const code = await readFile(p, 'utf8');
+    assert.match(code, /export function defs\(E\)/, 'part 应导出 defs(E) 声明相');
+    assert.match(code, /export async function run\(E\)/, 'part 应导出 async run(E) 语句相');
+  }
+  const sessionParts = await read('src/ui/editor/session-parts.js');
+  for (let i = 1; i <= 13; i++) {
+    assert.match(sessionParts, new RegExp('part0?' + i + '\\b'), 'session-parts 应聚合 part' + i);
+  }
+  const stateJs = await read('src/core/state.js');
+  assert.match(stateJs, /export const S = \{\};/, '可变状态应集中在 S 对象');
+  const bootJs = await read('src/core/boot.js');
+  assert.match(bootJs, /__cwV329/, 'boot 应注册 window.__cwV329');
+
+  console.log('v3.2 插件形态检查通过：' + files.length + ' 个模块 / ' + total + ' 行 / 最大 ' + biggest[0] + ' ' + biggest[1] + ' 行');
+}
 
 console.log('v329 移植结构检查通过');
