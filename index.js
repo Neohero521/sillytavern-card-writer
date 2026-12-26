@@ -10,7 +10,7 @@
  */
 // 官方 lifecycle hooks：必须由入口模块导出（manifest.hooks 指向这些名字），
 // 具体实现在 patch/lifecycle.js —— 保持本文件薄，只做「基址解析 + 兼容层 + 模块树 + hook 转发」。
-export { activate, clean, delete } from './patch/lifecycle.js';
+export { activate, clean, delete } from './src/patch/lifecycle.js';
 
 (function () {
   'use strict';

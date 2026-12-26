@@ -583,6 +583,14 @@ assert.match(
 assert.ok(index.includes("'" + pkg.version + "'"), '入口版本兜底应与 package.json 一致（当前 ' + pkg.version + '）');
 assert.equal(manifest.version, pkg.version, 'manifest 版本应与 package.json 一致（当前 ' + pkg.version + '）');
 
+// 入口里的静态 import/export-from 必须能落到真实文件：ST 用 <script type="module" src=".../index.js">
+// 注入入口，相对说明符是相对 index.js 自身解析的（真机踩过 ./patch/ → 404 的坑）。
+for (const m of index.matchAll(/from\s+'(\.\/[^']+)'/g)) {
+  const rel = m[1].replace(/^\.\//, '');
+  const exists = await read(rel).then(() => true, () => false);
+  assert.ok(exists, '入口静态导入的相对路径必须存在：' + m[1] + '（相对扩展根目录）');
+}
+
 // ===== 3.1.46：去掉黄色暂停 UI + 长按真正停止 =====
 assert.doesNotMatch(v329, /svgIcon\('stop', 16, 'stop-icon'\)/, '生成中不再注入黄色暂停方块图标');
 assert.doesNotMatch(v329, /\.btn-send\.is-aborting\{background:linear-gradient\(135deg,var\(--amber\)/, 'is-aborting 不再使用琥珀黄渐变脉冲');
