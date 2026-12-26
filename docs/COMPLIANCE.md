@@ -24,7 +24,7 @@
 | 4 | `requires` / `optional` | ① 官方：旧 Extras 模块依赖字段，已不推荐；② 源码 `extensions.js:595-624`：非数组只 warn 不拦 | 都是空数组 | 合规（但属废弃字段） | 保留空数组（删掉会让旧客户端报缺字段），README 注明 |
 | 5 | `version` / `homePage` / `auto_update` | ① 官方示例字段；② 源码 `extensions.js:1958,1988-2011`：`auto_update` 只在前端按真值读 | 3.2.1 / GitHub 仓库地址 / `true` | 合规 | 版本从 3.2.0 → **3.2.1**，并让 `manifest`/`package`/`package-lock`/`index.js` 兜底/`src/core/meta.js` 五处逐字一致；测试改为以 `package.json` 为唯一真源 |
 | 6 | `minimum_client_version` | ① 官方可选字段，用于版本门禁 | 原来没有 | 待改 → 已改 | 新增 `"minimum_client_version": "1.12.0"`（1.12.7 起用户扩展走 `data/<user>/extensions/`，1.12 起入口按 module 注入） |
-| 7 | `hooks`（activate / clean / delete） | ① 官方：hook 必须是**入口模块的导出函数**；② 源码 `extensions.js:385-440`：按 `manifest.hooks[hookName]` 取函数名，再 `import()` 入口模块取该导出 | 原来没有 hooks，禁用/删除时不清理 DOM 与浏览器存档 | 待改 → 已改 | `manifest.json` 增 `hooks: {activate, clean, delete}`；`index.js` 用一行 `export { activate, clean, delete } from './patch/lifecycle.js'` 转发；实现见 `src/patch/lifecycle.js`（clean = 卸载 UI + 还原宿主 fetch；delete = clean + 清 `szxq_`/`cw_`/`modelo_` 前缀 localStorage 与 `my_carder_db`/`card_writer_v2` 两个 IndexedDB） |
+| 7 | `hooks`（activate / clean / delete） | ① 官方：hook 必须是**入口模块的导出函数**；② 源码 `extensions.js:385-440`：按 `manifest.hooks[hookName]` 取函数名，再 `import()` 入口模块取该导出 | 原来没有 hooks，禁用/删除时不清理 DOM 与浏览器存档 | 待改 → 已改 | `manifest.json` 增 `hooks: {activate, clean, delete}`；`index.js` 用一行 `export { activate, clean, delete } from './src/patch/lifecycle.js'` 转发（**相对说明符是相对 index.js 自身 URL 解析的**，写成 `./patch/` 会 404 并让整条模块图加载失败，真机踩过，已加测试断言）；实现见 `src/patch/lifecycle.js`（clean = 卸载 UI + 还原宿主 fetch；delete = clean + 清 `szxq_`/`cw_`/`modelo_` 前缀 localStorage 与 `my_carder_db`/`card_writer_v2` 两个 IndexedDB） |
 
 ## 二、加载方式适配
 
@@ -122,15 +122,75 @@
 
 两个文件已在 `tools/equiv.mjs` 的 `NOT_IN_BASELINE`（与 `main.js`、`compat/tavern-helper.js`、`st.js` 同类：不属于 3.1.66 的任何片段）与 `tools/verify.mjs` 的 `EXTRA_ENTRY` 里登记，生成树本身保持 0 差异。
 
-## 附录 C：整改后的复测（3.2.1）
+## 附录 C：整改后的复测（3.2.1，真机实测记录）
+
+### C.1 门禁（五关，`npm test`）
 
 ```
 $ npm test
-✔ 无回归问题                      （verify：102 个模块，回归 0）
+✔ 无回归问题                      （verify：102 个模块，未绑定名字 17 个均为 329 历史遗留，回归 0）
 ✔ 等价性校验通过：前缀白名单 / 标识符 / 字面量 / 顶层声明 全部对上
-v3.2 插件形态检查通过             （102 个模块 / 52300 行 / 最大单文件 2894 行）
+v3.2 插件形态检查通过             （102 个模块 / 52323 行 / 最大单文件 session-part-11.js 2894 行）
 v329 移植结构检查通过
+tests/compliance-patch.test.mjs   （6/6：补头 / 不覆盖调用方 token / GET 与请求体不碰 /
+                                  token=disabled 跳过 / restoreHostFetch 还原 / cleanup 挂钩）
 == 冒烟结束：全部通过 ==
 ```
 
-真机（1.19.1）：装 3.2.1 → `discover` 识别 → 控制台三条写卡器日志、0 error → 悬浮图标/菜单/样式齐备；目录改名 `cw-renamed-test-321` 后重载 → 仍然加载成功（新基址解析生效），入口 DOM 正常。
+> 说明：`tools/smoke.mjs` 打完「全部通过」后进程不会自己退出（jsdom 残留句柄），
+> 因而整条 `npm test` 的外部 `timeout` 会以 124 收尾。这是**基线 `9e96fd3` 就存在**的老问题
+> （在 `git worktree` 里对 9e96fd3 单独跑过 smoke，同样 hang），与 3.2.1 整改无关。
+
+### C.2 真机（SillyTavern 1.19.1，端口 8000，`dataRoot: ./data-audit`）
+
+安装位置 `data-audit/default-user/extensions/sillytavern-card-writer`（`git pull` 到分支头），刷新页面：
+
+```
+[Auto-updating 3rd-party extension: 我的写卡器 (third-party/sillytavern-card-writer)]
+[写卡器] activate hook 已调用                       ← 官方 hooks 生效，ST 自动 import 入口取导出
+[写卡器] 宿主兼容层就绪
+[写卡器] v329.59 已加载（流式失败自动按非流式重取 + 分片/JSON 兼容 + think 内 ::: 修剪）
+[写卡器] 请求抓包已开启…
+```
+
+- 控制台 error 数：**0**
+- DOM：`#modelo-char-generator-float-icon` / `-float-menu` / `-float-style` 三者齐备，图标矩形 `(x=8, y=833, 64×64)`
+- 父页面注入样式 10451 字符：裸 `body` / `html` / `*` / `:root` / `.mes` 命中 **0**，`!important` 2，`@keyframes` 4（全 `szxq-` 前缀）
+- 截图：`audit/evidence/load-ok-3.2.1.png`
+
+### C.3 改名复测（本轮核心修复的直接证据）
+
+把磁盘目录 `sillytavern-card-writer` 改名为 `cw-renamed-test` 后刷新（`third-party` 只是路由前缀，目录名可随意）：
+
+- 3.2.0（整改前）：`Failed to fetch dynamically imported module …/sillytavern-card-writer/src/compat/tavern-helper.js?ver=3.2.0`，`[写卡器] 启动失败`，**入口 DOM 全无**（module 下 `document.currentScript === null`，落到写死目录名的常量）
+- 3.2.1（整改后）：`[写卡器] activate hook 已调用` + 三条启动日志、error 0、`#modelo-char-generator-float-*` 三者齐备、图标 `(8,833,64×64)`，manifest 以 `third-party/cw-renamed-test` 识别
+- 截图：`audit/evidence/rename-ok-3.2.1.png`；复测后目录已改回原名
+
+### C.4 hooks 行为复测（主世界探针，直接 `import()` 入口调导出）
+
+```
+exports            = ["activate","clean","delete"]        ← 只有这三个，符合 manifest.hooks
+fetchIsNativeBefore= false                                ← net.js 抓包包装在
+iconAfterClean     = false                                ← clean() 卸载了悬浮图标
+fetchIsNativeAfterClean = true                            ← clean() 把 window.fetch 还原成原生
+lockAfterClean     = false                                ← 重入锁 __cardWriterV329Loaded 复位
+delete()：szxq_probe / cw_probe 均被清掉；他应用的 other_app_key 仍为 "keep"（不误伤）
+```
+
+### C.5 CSRF 取头的真实形态（重要，与直觉不同）
+
+主世界探针测得：`typeof window.getRequestHeaders === 'function'` 为 **false** —— 1.19.1 里 `getRequestHeaders`
+是 `public/script.js` 的 **ESM 具名导出**（`public/script.js:647`），没有挂到 `window`。首版补丁按全局取名，
+静默取不到 token，等于没补。已改成三级来源：`window.getRequestHeaders` → `import('/script.js').getRequestHeaders`
+（同源、页面早加载过，不会二次执行）→ `<meta name="csrf-token">` 兜底。
+
+另：本机 `GET /csrf-token` 返回 `{"token":"disabled"}`（`src/server-main.js:192-196`，session 未启用时 csrf-sync
+给的占位值），所以这台机器上补头分支**不会被触发**，宿主自己也不带 token —— 补丁「token 为 disabled 就跳过」
+与宿主行为一致。该分支的正确性由 `tests/compliance-patch.test.mjs` 用假宿主覆盖（真机无法触发）。
+
+### C.6 审查期间发现的两次真实回归（均已修，记在这里防止再犯）
+
+1. `export … from './patch/lifecycle.js'`：相对说明符按 index.js 自身 URL 解析 → 请求 `<扩展根>/patch/…` 404 →
+   模块图加载失败，**脚本一条日志都不打、DOM 也不挂**（3.2.1 首版真机现象）。已改 `./src/patch/…`，
+   并在 `tests/plugin-port.test.mjs` 增加「入口每个 `./…` 说明符必须落到真实文件」的断言。
+2. CSRF 取全局失败（见 C.5）。已在 `tests/compliance-patch.test.mjs` 固化。

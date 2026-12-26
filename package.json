@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node tools/verify.mjs --strict && node tools/equiv.mjs --strict && node tests/plugin-port.test.mjs && node tools/smoke.mjs --strict",
+    "test": "node tools/verify.mjs --strict && node tools/equiv.mjs --strict && node tests/plugin-port.test.mjs && node tests/compliance-patch.test.mjs && node tools/smoke.mjs --strict",
     "verify": "node tools/verify.mjs",
     "equiv": "node tools/equiv.mjs",
     "smoke": "node tools/smoke.mjs",

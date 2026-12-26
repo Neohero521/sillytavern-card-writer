@@ -799,7 +799,7 @@ git clone https://github.com/Neohero521/sillytavern-card-writer.git \
 | 基址解析 | module 脚本里 `document.currentScript` **恒为 null** | 按 `script[src]` 的 URL 形状（`/extensions/third-party/<任意目录>/index.js`）解析，再退到宿主生成的 `id="third-party_<目录>-js"`，最后才用兜底常量 |
 | lifecycle | 注入早于 `APP_READY`；`#extensions_settings` 是静态节点 | 顶层只定义，DOM 注册统一在 `scriptEntryPoint()`（由 `$()` ready 触发）；`pagehide`/`beforeunload` 卸载 |
 | 设置持久化 | 官方推荐 `getContext().extensionSettings[key]` + `saveSettingsDebounced()`；**小数据用 localStorage 是官方正面示例**，大数据建议 localforage | 配置走 localStorage、大存档走 IndexedDB，不进 `extensionSettings`（避免把几百 KB 存档塞进 settings.json 拖慢每次保存）。代价：不随酒馆「设置导出」迁移 |
-| CSRF | `csrf-sync` 校验 POST/PUT/PATCH/DELETE，裸 fetch 缺 `X-CSRF-Token` 直接 403 | `src/patch/compliance.js` 在出口统一补齐宿主 token（只补不改），原生请求头一律不动 |
+| CSRF | `csrf-sync` 校验 POST/PUT/PATCH/DELETE，裸 fetch 缺 `X-CSRF-Token` 直接 403 | `src/patch/compliance.js` 在出口统一补齐宿主 token（只补不改，请求体不动）。token 来源：`window.getRequestHeaders` → `import('/script.js')` 的具名导出（1.19.x 的真实位置，**不是**全局）→ `<meta name=csrf-token>`；宿主返回 `disabled` 时跳过 |
 | 宿主函数 | 官方建议不要替换 `fetch` 等宿主函数 | 「请求抓包」确实包装了 `window.fetch`，因此补丁层接管 pristine fetch，卸载 / 禁用 / 热重载时还原 |
 | 全局污染 | — | 父页面 CSS 全部挂在 `#modelo-char-generator-*` 前缀下，无裸 `body` / `html` / `*` / `.mes` / `:root` 选择器；`@keyframes` 带 `szxq-` 前缀 |
 
