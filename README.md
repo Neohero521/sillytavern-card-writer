@@ -11,7 +11,9 @@
 > - **License:** MIT. **Issues:** <https://github.com/Neohero521/sillytavern-card-writer/issues>
 > - The full README is available in **[English](README.en.md)**; this Chinese README remains the primary documentation. This extension must be installed in a SillyTavern instance protected by access control — see [部署前提与安全边界](#部署前提与安全边界).
 
-> 版本 **3.2.4（模块化插件版）**：把 3.1.66 那个 49524 行的单闭包脚本（`src/v329/cardwriter.js`）整体重写成真正的 SillyTavern 扩展形态——`manifest.json` + 薄入口 `index.js`（只做扩展基址解析、缓存戳、重入保护，然后装宿主兼容层并 `import src/main.js`）+ `src/` 下 103 个 ES 模块（core / harness / ui / worldbook / ai / prompts / edit / mvu / st / templates / styles / render / profile，编辑器另拆 13 个 part）。功能面与 3.1.66 一对一，没有删减也没有新增玩法，改的只是组织方式：模块级纯函数与常量原样 `export`（唯一改动是补 `export` 关键字，import 由工具按作用域解析生成），20 个模块级可变量收进 `S`（`src/core/state.js`），`openEditor` 那个 21180 行 try 块里的 436 个局部量收进每次打开新建的 `E`，块内 312 个 function 声明改为「声明相」`defs(E)`（等价函数提升）、其余语句按原顺序切成 13 个 `run(E)` 依次 await，外层 `try/catch/finally` 原样复刻。等价性由工具链守门：`node tools/verify.mjs` 以 3.1.66 基线做未绑定标识符回环比对（当前 0 回归），`node tools/equiv.mjs` 做 AST 指纹比对（标识符 89316 对 89316、字面量 28313 对 28313、S/E 前缀 0 越界、注释丢失 0 条、try/catch/finally/return/throw 结构计数全等），`node tools/smoke.mjs` 在 jsdom 里装出酒馆页面、装配整棵模块树、注册 `window.__cwV329`、调 `entry()`、打开编辑器并挂上 iframe（7 个步骤断言全部通过）。`npm test` 跑的就是这三关加结构测试。架构说明见 `docs/ARCHITECTURE-3.2.md`。
+> 版本 **3.2.5**：AI 回复里的 ```yaml 变量块不再折叠——此前所有代码围栏（yaml / json / javascript / html / 无语言标记）在气泡里都只显示一条 80 字预览的折叠条，「变量块」要点开才看得到全文。现 ```yaml 直接平铺展开、连折叠条都不出现；其它语言代码块默认展开，仍保留「收起」按钮，手动收起只在本次会话生效，刷新或「历史重渲染 / 切会话回来」都回到展开，不会被记成默认折叠。3.1.44 的「默认展开正文时正文不渲染折叠条」与「默认展开正文」开关行为不变。
+>
+> > 版本 **3.2.4（模块化插件版）**：把 3.1.66 那个 49524 行的单闭包脚本（`src/v329/cardwriter.js`）整体重写成真正的 SillyTavern 扩展形态——`manifest.json` + 薄入口 `index.js`（只做扩展基址解析、缓存戳、重入保护，然后装宿主兼容层并 `import src/main.js`）+ `src/` 下 103 个 ES 模块（core / harness / ui / worldbook / ai / prompts / edit / mvu / st / templates / styles / render / profile，编辑器另拆 13 个 part）。功能面与 3.1.66 一对一，没有删减也没有新增玩法，改的只是组织方式：模块级纯函数与常量原样 `export`（唯一改动是补 `export` 关键字，import 由工具按作用域解析生成），20 个模块级可变量收进 `S`（`src/core/state.js`），`openEditor` 那个 21180 行 try 块里的 436 个局部量收进每次打开新建的 `E`，块内 312 个 function 声明改为「声明相」`defs(E)`（等价函数提升）、其余语句按原顺序切成 13 个 `run(E)` 依次 await，外层 `try/catch/finally` 原样复刻。等价性由工具链守门：`node tools/verify.mjs` 以 3.1.66 基线做未绑定标识符回环比对（当前 0 回归），`node tools/equiv.mjs` 做 AST 指纹比对（标识符 89316 对 89316、字面量 28313 对 28313、S/E 前缀 0 越界、注释丢失 0 条、try/catch/finally/return/throw 结构计数全等），`node tools/smoke.mjs` 在 jsdom 里装出酒馆页面、装配整棵模块树、注册 `window.__cwV329`、调 `entry()`、打开编辑器并挂上 iframe（7 个步骤断言全部通过）。`npm test` 跑的就是这三关加结构测试。架构说明见 `docs/ARCHITECTURE-3.2.md`。
 >
 > **版本真源**：只有 `package.json` 的 `version`。运行时版本位置（`manifest.json`、`index.js` 的版本兜底、`src/core/meta.js` 的 `CW_EXT_VERSION`）由 `npm test` 中的 `tests/plugin-port.test.mjs` 断言与 `package.json` 逐字一致；`README.md`、`docs/ARCHITECTURE-3.2.md` 与 `tools/split.mjs` 的 `BUILD_VERSION` 同样由 `tests/plugin-port.test.mjs` 断言（前两者要求「包含当前版本」，`BUILD_VERSION` 要求逐字相等）；同一条测试还会扫描 `src/**` 里所有 jsDelivr `gh/` 引用，未锁 commit 直接失败（审计 D1/C4）。
 >
@@ -88,6 +90,14 @@
 > 版本 **3.1.32**：写卡器 329.59 原脚本在酒馆扩展里恢复成原版完整 Agent。UI、存档、悬浮图标、生成循环、行级编辑语义全部照原版；只修了“真实写入酒馆”这一层。
 >
 > 3.0.11 修复世界书开关落盘：兼容层在原生 `TavernHelper` 可用时改为优先走原生世界书 API，`[InitVar]初始变量` 等条目按 `disabled` 正确落盘；并恢复“世界书名”显式输入（留空跟随角色卡名），不再被旧卡名粘住。仓库内旧 v2 模块与失效测试已删除。
+
+## v3.2.5：```yaml 变量块不再被折叠
+
+问题：AI 回复里的 ```yaml（MVU 变量块）与其它代码围栏一样，被渲染成一条「yaml」折叠条 + 80 字预览，用户每次都要点开才能看到变量块，20 行以上的块基本等于被藏起来。
+
+根因：`src/render/messages.js` 的分区渲染对所有 `type==="code"` 的分区一律 `_defaultCollapsed = true`（与语言、行数、字节数都无关），折叠状态存在内存对象 `cpSectionStates`（键 `m<msgIdx>-<idx>`），不落 localStorage。
+
+修法：```yaml 走 flat 分支直接平铺渲染（无 header / 无 preview / 无 toggle，手动展开收起对它无效）；其它语言代码块默认展开，用户手动「收起」只作用于本次会话，刷新或重渲染回到展开。
 
 ## v3.1.66：前端正则的 ```html 包裹不再被剥掉
 
@@ -959,14 +969,14 @@ content: |
 ```
 manifest.json          酒馆扩展清单
 index.js               入口：加载模块、单实例保护
-src/v329/cardwriter.js   329.59 原脚本正文（唯一前端与 Agent 内核）
+src/**                模块树：97 个模块 + 编辑器 13 个 part（core / harness / ui / worldbook / ai / prompts / mvu / st / render / styles / templates / profile / edit）
 src/compat/tavern-helper.js  真实宿主代理：TavernHelper / getContext / 世界书 REST 兜底 / 生成兜底
 src/st.js                宿主 REST、事件与生成工具（兼容层依赖）
 ```
 
 ## 存档槽位
 
-每份草稿是一个槽位，存在 IndexedDB（`card_writer_v2` / `sessions`），同页面刷新不会丢：
+每份草稿是一个槽位，存在 IndexedDB（`my_carder_db` / 对象仓库 `state`），同页面刷新不会丢：
 
 - 每次执行、点「新卡」、切槽位都会落盘，槽位名取草稿里的卡名
 - 「存档」下拉按最近修改排序，显示条数与时间，点条目即切过去

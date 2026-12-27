@@ -66,8 +66,13 @@ import { getEntryTemplate } from '../worldbook/infer.js';
       //   cpSectionStates[key]: undefined=默认(折叠), true=用户展开, false=用户收起
       // ★v3.1.23：默认展开正文开关开启时，仅「正文」分区默认展开；代码/操作块/思考仍保持折叠
       const _isBodySec = !sec.type || sec.type === 'content';
+      // ★3.2.5：代码围栏默认展开；yaml 变量块一律不折叠（下面走 flat 分支直接平铺）
+      const _isCodeSec = sec.type === 'code';
+      const _isYamlSec = _isCodeSec && /^ya?ml$/i.test(String(sec.lang || '').trim());
       const _defaultCollapsed = (S._cwDefaultExpandBody && _isBodySec) ? false : true;
-      const isCollapsed = (cpSectionStates[stateKey] === undefined) ? _defaultCollapsed : (cpSectionStates[stateKey] !== true);
+      // ★3.2.5：代码围栏默认展开（yaml 恒展开）；用户手动「收起」仍记在 cpSectionStates 里生效，
+      //   刷新/重渲染后回到默认展开，不会被记忆成默认折叠。
+      const isCollapsed = _isYamlSec ? false : ((cpSectionStates[stateKey] === undefined) ? (_isCodeSec ? false : _defaultCollapsed) : (cpSectionStates[stateKey] !== true));
       let icon, label, cls;
       if (sec.type === 'code' && sec.lang === 'execnotes') {
         icon = '📋';
@@ -161,8 +166,16 @@ import { getEntryTemplate } from '../worldbook/infer.js';
         html += '</div>';
         return;
       }
+      if (_isYamlSec) {
+        // ★3.2.5：yaml 变量块直接平铺渲染——无 header、无 preview、无 toggle，手动折叠对它无效
+        const _yamlHtml = String(sec.content || '').replace(/&/g, '&amp;').replace(/</g, '&lt;');
+        html += '<div class="cp-section cp-section-code cp-section-flat cp-section-yaml">';
+        html += '<div class="cp-section-body">' + _yamlHtml + '</div>';
+        html += '</div>';
+        return;
+      }
       html += '<div class="cp-section ' + cls + '">';
-      html += '<div class="cp-section-header" data-section-key="' + stateKey + '" data-collapsed="' + (isCollapsed ? 'true' : 'false') + '">';
+      html += '<div class="cp-section-header" data-section-key="' + stateKey + '" data-lang="' + escHtml(sec.lang || '') + '" data-collapsed="' + (isCollapsed ? 'true' : 'false') + '">';
       html += '<span class="cp-section-icon">' + icon + '</span>';
       html += '<span class="cp-section-label">' + label + '</span>';
       if (isCollapsed && preview) html += '<span class="cp-section-preview">' + preview + '...</span>';

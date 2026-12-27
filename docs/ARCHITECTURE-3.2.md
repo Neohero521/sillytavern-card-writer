@@ -1,6 +1,6 @@
-# 写卡器 v3.2.4 模块化架构说明
+# 写卡器 v3.2.5 模块化架构说明
 
-本文面向维护者，说明 `sillytavern-card-writer` 3.2.4 在 `feat/modular-plugin` 分支上的模块划分、启动顺序、状态通道、重构工具链与等价性边界。路径相对仓库根目录；模块清单、数量与行数以 `tools/module-manifest.json` 为准，当前记录 **97 个模块**、编辑器 **13 个 part**、S 字段 **20 个**、E 字段 **436 个**。
+本文面向维护者，说明 `sillytavern-card-writer` 3.2.5 在 `main` 分支上的模块划分、启动顺序、状态通道、重构工具链与等价性边界。路径相对仓库根目录；模块清单、数量与行数以 `tools/module-manifest.json` 为准，当前记录 **97 个模块**、编辑器 **13 个 part**、S 字段 **20 个**、E 字段 **436 个**。
 
 ---
 
@@ -8,7 +8,7 @@
 
 ### 1.1 交付形态
 
-3.2.4 是标准的 SillyTavern 第三方扩展：
+3.2.5 是标准的 SillyTavern 第三方扩展（3.2.5 在 3.2.4 基础上只改了代码围栏的折叠行为）：
 
 - `manifest.json`：`js` 指向 `index.js`，`version` 为 `3.2.4`，`loading_order` 为 `120`，`auto_update` 为 `true`，`display_name` 为「我的写卡器」；没有 `settings.html`，不提供独立设置页。
 - `index.js`：薄入口（约 60 行），负责计算扩展基址、缓存戳、重入保护、安装宿主兼容层、动态 `import src/main.js`。

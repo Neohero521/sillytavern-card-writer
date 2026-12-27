@@ -319,6 +319,75 @@ export const POSTGEN = [
     why: `3.2.4 发图后输入区“消失”：图片预览把 #composer 撑出横向溢出（scrollWidth 397 > clientWidth 347）时，浏览器为露出被聚焦的 8px 输入框会给 .chat-panel 留下 scrollLeft（真机实测 135），预览收掉后 composer 仍停在 x=-125；发送后显式把 .chat-panel 的横向滚动归零。`,
     ref: `src/ui/editor/session-part-08.js:738-745（handleSend 清待发图片）；真机 8119 实测 scrollLeft=135`,
   },
+  {
+    file: 'src/render/messages.js',
+    find: `      const _isBodySec = !sec.type || sec.type === 'content';
+      const _defaultCollapsed = `,
+    replace: `      const _isBodySec = !sec.type || sec.type === 'content';
+      // ★3.2.5：代码围栏默认展开；yaml 变量块一律不折叠（下面走 flat 分支直接平铺）
+      const _isCodeSec = sec.type === 'code';
+      const _isYamlSec = _isCodeSec && /^ya?ml$/i.test(String(sec.lang || '').trim());
+      const _defaultCollapsed = `,
+    why: '3.2.5 用户反馈 AI 输出的 yaml 变量块在气泡里被折成一条「yaml」标题栏，只露 80 字预览。'
+      + '根因是 messages.js 对所有 code 分区一律 _defaultCollapsed=true，与语言、行数、字节数都无关；此处先给每个分区算出「是否代码围栏 / 是否 yaml」。',
+    ref: '真机 8133 复现：yaml/json/javascript/html/无标记 5 种围栏全部 collapsed=true（audit3/yaml325/evidence/before.json）',
+  },
+  {
+    file: 'src/render/messages.js',
+    find: `      const isCollapsed = (cpSectionStates[stateKey] === undefined) ? _defaultCollapsed : (cpSectionStates[stateKey] !== true);`,
+    replace: `      // ★3.2.5：代码围栏默认展开（yaml 恒展开）；用户手动「收起」仍记在 cpSectionStates 里生效，
+      //   刷新/重渲染后回到默认展开，不会被记忆成默认折叠。
+      const isCollapsed = _isYamlSec ? false : ((cpSectionStates[stateKey] === undefined) ? (_isCodeSec ? false : _defaultCollapsed) : (cpSectionStates[stateKey] !== true));`,
+    why: '代码围栏（含 yaml/json/js/html/无标记）默认收起，用户要点开才能看内容。'
+      + '改为代码分区默认展开；cpSectionStates 只存用户显式动作（undefined=默认展开），不做任何持久化，因此刷新/重渲染不会缩回去。',
+    ref: '真机 8133 实测：刷新后 cpSectionStates 重建、默认折叠（audit3/yaml325/evidence/before.json）',
+  },
+  {
+    file: 'src/render/messages.js',
+    find: `      html += '<div class="cp-section ' + cls + '">';
+      html += '<div class="cp-section-header" data-section-key="' + stateKey + '" data-collapsed="' + (isCollapsed ? 'true' : 'false') + '">';`,
+    replace: `      if (_isYamlSec) {
+        // ★3.2.5：yaml 变量块直接平铺渲染——无 header、无 preview、无 toggle，手动折叠对它无效
+        const _yamlHtml = String(sec.content || '').replace(/&/g, '&amp;').replace(/</g, '&lt;');
+        html += '<div class="cp-section cp-section-code cp-section-flat cp-section-yaml">';
+        html += '<div class="cp-section-body">' + _yamlHtml + '</div>';
+        html += '</div>';
+        return;
+      }
+      html += '<div class="cp-section ' + cls + '">';
+      html += '<div class="cp-section-header" data-section-key="' + stateKey + '" data-lang="' + escHtml(sec.lang || '') + '" data-collapsed="' + (isCollapsed ? 'true' : 'false') + '">';`,
+    why: '用户要求 yaml 变量块「一律不折叠、直接展开渲染」，而其它语言保留手动开合。'
+      + 'yaml 走 flat 分区（无 header/preview/toggle），顺带给 header 补 data-lang 便于选择器与回归断言定位。',
+    ref: 'audit3/yaml325/repro.py 复现 + docs/FIXES-3.2.5.md',
+  },
+  {
+    file: 'src/ui/prompt-modal.js',
+    find: `  const ENTRIES = [
+    { v: '3.1.66', date: '2026-12-22', items: [`,
+    replace: `  const ENTRIES = [
+    { v: '3.2.5', date: '2026-12-28', items: [
+      'AI 回复里的 \`\`\`yaml 变量块不再折叠：此前所有代码围栏（yaml / json / javascript / html / 无语言标记）在气泡里都只显示一条 80 字预览的折叠条，要点开才看得到 MVU 变量块全文。现 yaml 直接平铺展开、连折叠条都不出；其它语言的代码块默认展开（仍保留「收起」按钮，手动收起只在本次会话生效，刷新或重渲染后回到展开，不会被记成默认折叠）。「默认展开正文」开关与 3.1.44 的「正文不渲染折叠条」行为保持原样。'
+    ]},
+    { v: '3.2.4', date: '2026-12-27', items: [
+      '移动端竖屏发图后输入框打不进字、发送键点不到：根因是 \`#composer\` 的移动 row 布局遇上图片预览条 \`flex:0 0 100%\` 把输入区挤出行外。现 row 布局加 \`flex-wrap\`、预览条按行占位，并把 \`.chat-panel\` 的横向 scrollLeft 归零；真机 22/22 断言通过。'
+    ]},
+    { v: '3.2.3', date: '2026-12-27', items: [
+      '清 3.2.2 残留：世界书改条目级三方合并（冲突显式报 \`WB_ENTRY_CONFLICT\`，不再整份覆盖）、REST 兜底补头像二进制替换与写后角色重载、四个裸 localStorage 键迁到 \`cw_\` 前缀（新键写成功才删旧键、失败回退、读取 \`??\` 兜底）、真实 JSR 4.12.2 共存验证与探测对账、新增 \`README.en.md\` 与 manifest 英文字段。'
+    ]},
+    { v: '3.2.2', date: '2026-12-27', items: [
+      '按独立审计整改六项必修：不再硬依赖 JS-Slash-Runner（无 JSR 时走 \`/api/characters/*\`、\`/api/worldinfo/*\` 与 \`generateRaw\` 的 REST 兜底）、补官方 \`disable\` 生命周期 hook 与禁用后全局/监听器清理、宿主的 \`fetch\` 与 28 个全局做可还原包装、远程运行时 URL 全部锁 commit、工程卫生与合规文档。'
+    ]},
+    { v: '3.2.1', date: '2026-12-26', items: [
+      '扩展可独立启动：安装目录名变化不再影响入口解析、补 CSRF 头获取（改走 import("/script.js") 具名导出）、宿主 \`fetch\` 可还原、补齐官方 lifecycle hooks。'
+    ]},
+    { v: '3.2.0', date: '2026-12-26', items: [
+      '彻底重写为模块化 SillyTavern 扩展：3.1.66 那个 49524 行单闭包脚本拆成 \`manifest.json\` + 薄入口 \`index.js\` + \`src/\` 模块树（97 个模块、编辑器 13 个 part），功能与 3.1.66 一对一，由 \`tools/equiv.mjs\` AST 指纹闸门守等价。'
+    ]},
+    { v: '3.1.66', date: '2026-12-22', items: [`,
+    why: '应用内更新日志（更多操作 → 更新日志）的 ENTRIES 停在 3.1.66，3.2.0–3.2.5 六个版本的变更在插件内完全看不到，只有 docs/FIXES-*.md 有记录。'
+      + '补上 3.2.0/3.2.1/3.2.2/3.2.3/3.2.4/3.2.5 六条，保持「新→旧」排序。',
+    ref: 'src/ui/prompt-modal.js:12-204（ENTRIES 停在 3.1.66）；docs/FIXES-3.2.{2,3,4,5}.md 与 git 14 个提交',
+  },
 ];
 
 /** 把补丁应用到一段文本；assertUnique 为真时要求 find 唯一命中 */

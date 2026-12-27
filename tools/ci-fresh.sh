@@ -18,6 +18,15 @@ rm -rf "$DEST"
 echo "== clone $SRC ($BRANCH) → $DEST =="
 git clone --depth 1 --branch "$BRANCH" "file://$SRC" "$DEST"
 
+# ★3.2.5：3.2.4 合进 main 后，main 的最新树里已没有 3.1.66 基线
+# （src/v329/cardwriter.js），浅 clone 从 git 里取不到它。
+# 本地有缓存就把缓存带进 clone，等价于 baseline.mjs 里「tools/reference/ 本地缓存」那一档。
+if [ -f "$SRC/tools/reference/cardwriter.3.1.66.js" ]; then
+  mkdir -p "$DEST/tools/reference"
+  cp "$SRC/tools/reference/cardwriter.3.1.66.js" "$DEST/tools/reference/"
+  echo "== 基线缓存已带进 clone（tools/reference/cardwriter.3.1.66.js）=="
+fi
+
 cd "$DEST"
 echo "== npm ci =="
 npm ci --no-audit --no-fund

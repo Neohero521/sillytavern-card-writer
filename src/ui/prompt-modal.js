@@ -10,6 +10,24 @@ export function _cwShowChangelogModal() {
   const old = D.getElementById('cwChangelogModal');
   if (old && old.parentNode) old.parentNode.removeChild(old);
   const ENTRIES = [
+    { v: '3.2.5', date: '2026-12-28', items: [
+      'AI 回复里的 ```yaml 变量块不再折叠：此前所有代码围栏（yaml / json / javascript / html / 无语言标记）在气泡里都只显示一条 80 字预览的折叠条，要点开才看得到 MVU 变量块全文。现 yaml 直接平铺展开、连折叠条都不出；其它语言的代码块默认展开（仍保留「收起」按钮，手动收起只在本次会话生效，刷新或重渲染后回到展开，不会被记成默认折叠）。「默认展开正文」开关与 3.1.44 的「正文不渲染折叠条」行为保持原样。'
+    ]},
+    { v: '3.2.4', date: '2026-12-27', items: [
+      '移动端竖屏发图后输入框打不进字、发送键点不到：根因是 `#composer` 的移动 row 布局遇上图片预览条 `flex:0 0 100%` 把输入区挤出行外。现 row 布局加 `flex-wrap`、预览条按行占位，并把 `.chat-panel` 的横向 scrollLeft 归零；真机 22/22 断言通过。'
+    ]},
+    { v: '3.2.3', date: '2026-12-27', items: [
+      '清 3.2.2 残留：世界书改条目级三方合并（冲突显式报 `WB_ENTRY_CONFLICT`，不再整份覆盖）、REST 兜底补头像二进制替换与写后角色重载、四个裸 localStorage 键迁到 `cw_` 前缀（新键写成功才删旧键、失败回退、读取 `??` 兜底）、真实 JSR 4.12.2 共存验证与探测对账、新增 `README.en.md` 与 manifest 英文字段。'
+    ]},
+    { v: '3.2.2', date: '2026-12-27', items: [
+      '按独立审计整改六项必修：不再硬依赖 JS-Slash-Runner（无 JSR 时走 `/api/characters/*`、`/api/worldinfo/*` 与 `generateRaw` 的 REST 兜底）、补官方 `disable` 生命周期 hook 与禁用后全局/监听器清理、宿主的 `fetch` 与 28 个全局做可还原包装、远程运行时 URL 全部锁 commit、工程卫生与合规文档。'
+    ]},
+    { v: '3.2.1', date: '2026-12-26', items: [
+      '扩展可独立启动：安装目录名变化不再影响入口解析、补 CSRF 头获取（改走 import("/script.js") 具名导出）、宿主 `fetch` 可还原、补齐官方 lifecycle hooks。'
+    ]},
+    { v: '3.2.0', date: '2026-12-26', items: [
+      '彻底重写为模块化 SillyTavern 扩展：3.1.66 那个 49524 行单闭包脚本拆成 `manifest.json` + 薄入口 `index.js` + `src/` 模块树（97 个模块、编辑器 13 个 part），功能与 3.1.66 一对一，由 `tools/equiv.mjs` AST 指纹闸门守等价。'
+    ]},
     { v: '3.1.66', date: '2026-12-22', items: [
       '前端正则保存后少了 ```html 包裹的修复：此前「自动剥壳」（默认开启）会把查找式和替换内容的首尾代码围栏一并剥掉，替换内容里的 ```html 界面外壳在保存到卡、写入酒馆时被吃掉，界面渲染成纯文本。现自动剥壳只作用于「查找」，替换内容原样保留；正则管理器里的单条「剥掉查找式外壳」与「一键剥查找外壳」同样只处理查找，替换内容一律不动。',
       '自动剥壳相关说明与按钮文案同步更新（明确「只剥查找式，替换内容里的 ```html 包裹保留」），替换内容需要清理围栏时直接在编辑框里手改即可。'
