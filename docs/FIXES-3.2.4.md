@@ -93,7 +93,7 @@ after (3.2.4): {"input_x":21,"input_w":247,"input_right":268,"send_w":34,"send_x
 ## 7. 门禁
 
 - `npm test` 十关全绿：`verify --strict`（104 模块，回归 0）→ `equiv --strict`（零差异，见 §5 数字）→ `postgen.test.mjs`（3/3）→ `plugin-port`（21）→ `compliance-patch`（11）→ `worldbook-merge`（13）→ `storage-migrate`（12）→ `host-api-avatar`（6）→ `host-api-reconcile`（12）→ `smoke --strict`（全部通过），共 78 个用例 0 失败。
-- 浅 clone 复跑：`SRC=<repo> bash tools/ci-fresh.sh`（全新 `git clone` → `npm ci` → `npm test`）结果见 §9。
+- 浅 clone 复跑：`SRC=<repo> bash tools/ci-fresh.sh`（全新 `git clone` → `npm ci` → `npm test`）**9s，exit 0**，末行 `OK: 全新 clone 上 npm ci && npm test 全绿且进程正常退出`。
 
 ## 8. 这个 bug 在 main（3.1.66）上是否存在
 
