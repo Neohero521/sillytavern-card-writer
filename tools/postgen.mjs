@@ -250,6 +250,75 @@ export const POSTGEN = [
     why: '人设保存写入回退：cw_ 新键 setItem 失败时改写旧键，避免迁移失败/配额异常时用户编辑的人设丢失；旧键也失败则吞错，不影响弹窗关闭等后续 UI。IIFE 传参同样是为保证 postgen 幂等（find 不成为 replace 子串）。',
     ref: '审计 C323；src/ui/editor/session-part-06.js:1172；基线 cardwriter.3.1.66.js:32985',
   },
+  // ★3.2.4 移动端竖屏发图后 composer 不可用（row 布局 + 预览条 + 发送键 has-text + 残留横向滚动）
+  {
+    file: 'src/ui/editor/session-part-03.js',
+    find: `#composer{flex-direction:row;align-items:flex-end;gap:6px;padding:8px 10px;`,
+    replace: `#composer{flex-direction:row;flex-wrap:wrap;align-items:flex-end;gap:6px;row-gap:6px;padding:8px 10px;`,
+    why: `3.2.4 移动竖屏（≤480px）发图后输入框打不进字、发送键点不到：3.1.57 把 #composer 改成 row 单行胶囊，而图片/文件预览条是 flex:0 0 100%——row 不换行时它独占这一行，把 textarea 压成约 8px 细条、把 .composer-bar（⊕ 与 ↑）顶到 composer 右边界之外（真机实测 textarea x=354/w=8、composer-bar x=368..408，视口只有 370）。给 row 开 wrap：预览条独占第一行，textarea 与按钮行落到第二行；没有预览时的单行态不受影响。`,
+    ref: `src/ui/editor/session-part-03.js:691（@media(max-width:480px) 的 #composer row 规则）；:524（预览条 flex:0 0 100%）；真机 8119 实测`,
+  },
+  {
+    file: 'src/ui/editor/session-part-03.js',
+    find: `#composer .chat-input{flex:1 1 auto;min-width:0;min-height:34px;`,
+    replace: `#composer .chat-input{flex:1 1 0;width:auto;min-width:0;min-height:34px;`,
+    why: `3.2.4 同上：row + wrap 之后 textarea 的 flex-basis 必须从 auto（= 自身 width:100%）改成 0，否则它仍按整行宽度占位，会把 .composer-bar 挤到第三行。`,
+    ref: `src/ui/editor/session-part-03.js:694（#composer .chat-input 移动规则）；iframe-css.js:2034（.composer .chat-input{width:100%}）`,
+  },
+  {
+    file: 'src/ui/editor/session-part-03.js',
+    find: `#composer .composer-bar{flex:0 0 auto;margin:0;display:flex;align-items:flex-end}`,
+    replace: `#composer .composer-bar{display:flex;flex:0 0 auto;margin:0;align-items:flex-end}
+    #composer .chat-img-preview,#composer .chat-files{flex:0 0 100%;width:100%;min-width:0;margin:0}`,
+    why: `3.2.4 预览条在移动 row 布局里显式钉成整行（flex-basis/width 100%、min-width:0），配合 wrap 让图片芯片独占第一行，而不是把输入框与按钮挤出行外。（原 .composer-bar 规则同处重排声明顺序，语义不变，仅为了让补丁的 find 不残留在 replace 里。）`,
+    ref: `src/ui/editor/session-part-03.js:524（.composer .chat-img-preview,.composer .chat-files{flex:0 0 100%}）、:698（.composer-bar）`,
+  },
+  {
+    file: 'src/ui/editor/session-part-03.js',
+    find: `#composer.is-expanded{flex-direction:column;align-items:stretch}`,
+    replace: `#composer.is-expanded{flex-direction:column;flex-wrap:nowrap;align-items:stretch}`,
+    why: `3.2.4 #composer 开了 flex-wrap:wrap 后，展开态（column 布局）内容超高时会排出多列；展开态显式锁回 nowrap，3.1.53/3.1.54 的全屏编辑面板布局保持原样。`,
+    ref: `src/ui/editor/session-part-03.js:700（#composer.is-expanded column 规则）`,
+  },
+  {
+    file: 'src/ui/editor/session-part-02.js',
+    find: `try { showToast('📷 图片已准备为视觉输入；发送后会交给当前模型直接读取', 'success', 5000); } catch (_) {}`,
+    replace: `try { showToast('📷 图片已准备为视觉输入；发送后会交给当前模型直接读取', 'success', 5000); } catch (_imgToastErr) {}
+                      // ★3.2.4 只挂图不写字时发送键必须可点：has-text（决定 .btn-send 从 width:0;opacity:0 展开）只由 updateSendBtnPulse 刷新，
+                      //   而选图这条路径此前只改预览条、没有刷新发送键 → 纯图片消息永远没有可点的发送键。
+                      try { if (typeof E.updateSendBtnPulse === 'function') E.updateSendBtnPulse(); } catch (_imgSbErr) {}
+                      try { if (typeof E.updateCharCount === 'function') E.updateCharCount(true); } catch (_imgUcErr) {}
+                      // ★3.2.4 移动端：系统文件选择器关闭后焦点落在 body，键盘不回位；只在焦点确实丢了时还给输入框。
+                      try {
+                        const _imgAe = E.doc.activeElement;
+                        if (typeof E._cwIsMobileComposer === 'function' && E._cwIsMobileComposer() && (!_imgAe || _imgAe === E.doc.body)) {
+                          const _imgCi = E.doc.getElementById('chatInput');
+                          if (_imgCi) _imgCi.focus({ preventScroll: true });
+                        }
+                      } catch (_imgFocErr) {}`,
+    why: `3.2.4 移动端“发送图片之后按不了发送”：选图成功只更新了预览条，没有调用 updateSendBtnPulse，composer 缺 has-text → .btn-send 保持 width:0;opacity:0（空态设计），纯图片消息没有可点的发送键；同时在移动端把被文件选择器带到 body 的焦点还给输入框（只在 activeElement 确实是 body 时，绝不抢别处的焦点）。`,
+    ref: `src/ui/editor/session-part-02.js:928-936（图片 change 处理器）；:519/:563（.btn-send width:0 / has-text 展开）；:1290-1296（updateSendBtnPulse 刷 has-text）`,
+  },
+  {
+    file: 'src/ui/editor/session-part-02.js',
+    find: `if (prev) prev.style.display = 'none';`,
+    replace: `if (prev) { prev.style.display = 'none'; }
+              try { if (typeof E.updateSendBtnPulse === 'function') E.updateSendBtnPulse(); } catch (_rmSbErr) {}`,
+    why: `3.2.4 移除待发图片后发送键状态要跟着收：这里此前只调 updateCharCount（只切 empty 样式），has-text 不回退，空输入时蓝色发送键会一直挂在输入框右侧。`,
+    ref: `src/ui/editor/session-part-02.js:963-967（chatImgRemove 处理器）`,
+  },
+  {
+    file: 'src/ui/editor/session-part-08.js',
+    find: `if (_prev) _prev.style.display = 'none';`,
+    replace: `if (_prev) { _prev.style.display = 'none'; }
+              // ★3.2.4 预览条曾把 composer 撑出横向溢出，浏览器为露出被聚焦的输入框给 .chat-panel 留下 scrollLeft；归零。
+              try {
+                const _cpScroller = E.doc.querySelector('.chat-panel');
+                if (_cpScroller && _cpScroller.scrollLeft) _cpScroller.scrollLeft = 0;
+              } catch (_cpScrollErr) {}`,
+    why: `3.2.4 发图后输入区“消失”：图片预览把 #composer 撑出横向溢出（scrollWidth 397 > clientWidth 347）时，浏览器为露出被聚焦的 8px 输入框会给 .chat-panel 留下 scrollLeft（真机实测 135），预览收掉后 composer 仍停在 x=-125；发送后显式把 .chat-panel 的横向滚动归零。`,
+    ref: `src/ui/editor/session-part-08.js:738-745（handleSend 清待发图片）；真机 8119 实测 scrollLeft=135`,
+  },
 ];
 
 /** 把补丁应用到一段文本；assertUnique 为真时要求 find 唯一命中 */

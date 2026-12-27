@@ -938,7 +938,19 @@ export function defs(E) {
                       if (prev) prev.style.display = 'flex';
                       if (thumb) thumb.src = small;
                       if (nameEl) nameEl.textContent = f.name + '（' + Math.round(small.length / 1024) + ' KB · 视觉输入）';
-                      try { showToast('📷 图片已准备为视觉输入；发送后会交给当前模型直接读取', 'success', 5000); } catch (_) {}
+                      try { showToast('📷 图片已准备为视觉输入；发送后会交给当前模型直接读取', 'success', 5000); } catch (_imgToastErr) {}
+                      // ★3.2.4 只挂图不写字时发送键必须可点：has-text（决定 .btn-send 从 width:0;opacity:0 展开）只由 updateSendBtnPulse 刷新，
+                      //   而选图这条路径此前只改预览条、没有刷新发送键 → 纯图片消息永远没有可点的发送键。
+                      try { if (typeof E.updateSendBtnPulse === 'function') E.updateSendBtnPulse(); } catch (_imgSbErr) {}
+                      try { if (typeof E.updateCharCount === 'function') E.updateCharCount(true); } catch (_imgUcErr) {}
+                      // ★3.2.4 移动端：系统文件选择器关闭后焦点落在 body，键盘不回位；只在焦点确实丢了时还给输入框。
+                      try {
+                        const _imgAe = E.doc.activeElement;
+                        if (typeof E._cwIsMobileComposer === 'function' && E._cwIsMobileComposer() && (!_imgAe || _imgAe === E.doc.body)) {
+                          const _imgCi = E.doc.getElementById('chatInput');
+                          if (_imgCi) _imgCi.focus({ preventScroll: true });
+                        }
+                      } catch (_imgFocErr) {}
                     }).catch(function() {
                       try { showToast('图片处理失败，请换一张', 'error'); } catch (_) {}
                     });
@@ -960,7 +972,8 @@ export function defs(E) {
               if (e) e.stopPropagation();
               E.pendingChatImage = '';
               const prev = E.doc.getElementById('chatImgPreview');
-              if (prev) prev.style.display = 'none';
+              if (prev) { prev.style.display = 'none'; }
+              try { if (typeof E.updateSendBtnPulse === 'function') E.updateSendBtnPulse(); } catch (_rmSbErr) {}
               try { E.updateCharCount(true); } catch (_rmUcErr) {}
             });
           }

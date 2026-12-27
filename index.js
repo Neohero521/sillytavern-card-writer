@@ -19,7 +19,7 @@ export { activate, clean, delete, disable, enable } from './src/patch/lifecycle.
   'use strict';
 
   const TAG = '[写卡器]';
-  const VERSION = window.__cwBuildTag || '3.2.3';
+  const VERSION = window.__cwBuildTag || '3.2.4';
 
   if (window.__cardWriterV329Loaded) {
     console.warn(TAG, '已有实例在运行，跳过重复加载');

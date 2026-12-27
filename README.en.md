@@ -2,7 +2,7 @@
 
 **My Card Writer** is an AI-assisted authoring extension for [SillyTavern](https://docs.sillytavern.app/). Describe the character you want in natural language, and the extension writes the card fields, world-info entries, regex scripts and embedded scripts directly into SillyTavern — in the same places you would edit them by hand. It also generates and maintains the fixed assets of the **MVU (MagVarUpdate)** variable framework.
 
-- **Current version:** v3.2.3 (the authoritative version is `package.json` / `manifest.json`)
+- **Current version:** v3.2.4 (the authoritative version is `package.json` / `manifest.json`)
 - **Repository:** <https://github.com/Neohero521/sillytavern-card-writer>
 - **Issues:** <https://github.com/Neohero521/sillytavern-card-writer/issues>
 - **Chinese documentation:** [README.md](./README.md) (the primary, fully detailed documentation, including the full changelog and deployment notes)

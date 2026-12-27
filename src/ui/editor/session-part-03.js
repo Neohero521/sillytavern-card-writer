@@ -688,18 +688,19 @@ export function defs(E) {
   /* ========== ★3.1.57 移动竖屏主输入栏：初始单行胶囊；点 ⊕ 输入栏抬到更多操作面板上方；操作按钮统一四列平铺 ========== */
   @media (max-width:480px){
     /* 1) 初始单行：文本框与 ⊕/发送同一行（多行时按钮贴右下），不再“文本行 + 按钮行”堆叠成两行 */
-    #composer{flex-direction:row;align-items:flex-end;gap:6px;padding:8px 10px;
+    #composer{flex-direction:row;flex-wrap:wrap;align-items:flex-end;gap:6px;row-gap:6px;padding:8px 10px;
       transition:border-color .15s ease,box-shadow .15s ease}
     /* 非全屏展开态保留 transform 过渡：⊕ 面板开合时 composer 上移/回落都平滑（is-expanded 由 WAAPI 驱动，排除避免冲突） */
     #composer:not(.is-expanded){transition:transform .32s cubic-bezier(.32,.72,0,1),border-color .15s ease,box-shadow .15s ease}
-    #composer .chat-input{flex:1 1 auto;min-width:0;min-height:34px;padding-top:7px;padding-bottom:7px;padding-left:4px;padding-right:4px;line-height:1.45}
+    #composer .chat-input{flex:1 1 0;width:auto;min-width:0;min-height:34px;padding-top:7px;padding-bottom:7px;padding-left:4px;padding-right:4px;line-height:1.45}
     /* ★3.1.61 移动 row 布局：展开钮绝对定位于右侧按钮列上方（x 与 textarea 不重叠），
        不再给 textarea 预留 38px 右内边距；否则多行文本每行右侧空出一条竖白（真机红圈）。 */
     #composer.can-expand .chat-input{padding-right:4px}
-    #composer .composer-bar{flex:0 0 auto;margin:0;display:flex;align-items:flex-end}
+    #composer .composer-bar{display:flex;flex:0 0 auto;margin:0;align-items:flex-end}
+    #composer .chat-img-preview,#composer .chat-files{flex:0 0 100%;width:100%;min-width:0;margin:0}
     #composer .composer-right{gap:6px}
     /* 展开全屏编辑恢复纵向列布局，避免与移动单行横向布局冲突 */
-    #composer.is-expanded{flex-direction:column;align-items:stretch}
+    #composer.is-expanded{flex-direction:column;flex-wrap:nowrap;align-items:stretch}
     #composer.is-expanded .composer-bar{margin-top:6px}
     /* 2) 点 ⊕：composer 与面板同步平滑上移；lift 由 JS 按面板实测高 + 间隙校准，收起时 transform 平滑回落 */
     #composer.is-plus-open{transform:translateY(calc(-1 * var(--cw-composer-lift,340px)));

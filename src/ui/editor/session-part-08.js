@@ -741,7 +741,12 @@ export function defs(E) {
             E.pendingChatImage = '';
             try {
               const _prev = E.doc.getElementById('chatImgPreview');
-              if (_prev) _prev.style.display = 'none';
+              if (_prev) { _prev.style.display = 'none'; }
+              // ★3.2.4 预览条曾把 composer 撑出横向溢出，浏览器为露出被聚焦的输入框给 .chat-panel 留下 scrollLeft；归零。
+              try {
+                const _cpScroller = E.doc.querySelector('.chat-panel');
+                if (_cpScroller && _cpScroller.scrollLeft) _cpScroller.scrollLeft = 0;
+              } catch (_cpScrollErr) {}
             } catch (_cpErr) {}
           }
           // ★v318.4：文件附件已入列，清空待发送列表
