@@ -11,7 +11,7 @@
 > - **License:** MIT. **Issues:** <https://github.com/Neohero521/sillytavern-card-writer/issues>
 > - The full README is available in **[English](README.en.md)**; this Chinese README remains the primary documentation. This extension must be installed in a SillyTavern instance protected by access control — see [部署前提与安全边界](#部署前提与安全边界).
 
-> 版本 **3.2.5**：AI 回复里的 ```yaml 变量块不再折叠——此前所有代码围栏（yaml / json / javascript / html / 无语言标记）在气泡里都只显示一条 80 字预览的折叠条，「变量块」要点开才看得到全文。现 ```yaml 直接平铺展开、连折叠条都不出现；其它语言代码块默认展开，仍保留「收起」按钮，手动收起只在本次会话生效，刷新或「历史重渲染 / 切会话回来」都回到展开，不会被记成默认折叠。3.1.44 的「默认展开正文时正文不渲染折叠条」与「默认展开正文」开关行为不变。
+> 版本 **3.2.6**：只有 AI 回复里的 ```yaml 变量块不再折叠——它直接平铺渲染，连折叠条都不出现、页面上不存在任何能折叠它的节点。```json / ```javascript / ```html / 无语言标记的代码块恢复 3.1.66 的原行为：默认折叠成一条带标签的标题栏（点一下展开、再点收起），折叠态只存内存 `cpSectionStates`、不落 localStorage，所以刷新或重渲染一定回到默认折叠、不会被记忆成「展开」。3.1.44 的「默认展开正文时正文不渲染折叠条」与「默认展开正文」开关行为不变。（3.2.5 曾把非 yaml 代码块也改成默认展开，属过度改动，3.2.6 已撤回。）
 >
 > > 版本 **3.2.4（模块化插件版）**：把 3.1.66 那个 49524 行的单闭包脚本（`src/v329/cardwriter.js`）整体重写成真正的 SillyTavern 扩展形态——`manifest.json` + 薄入口 `index.js`（只做扩展基址解析、缓存戳、重入保护，然后装宿主兼容层并 `import src/main.js`）+ `src/` 下 103 个 ES 模块（core / harness / ui / worldbook / ai / prompts / edit / mvu / st / templates / styles / render / profile，编辑器另拆 13 个 part）。功能面与 3.1.66 一对一，没有删减也没有新增玩法，改的只是组织方式：模块级纯函数与常量原样 `export`（唯一改动是补 `export` 关键字，import 由工具按作用域解析生成），20 个模块级可变量收进 `S`（`src/core/state.js`），`openEditor` 那个 21180 行 try 块里的 436 个局部量收进每次打开新建的 `E`，块内 312 个 function 声明改为「声明相」`defs(E)`（等价函数提升）、其余语句按原顺序切成 13 个 `run(E)` 依次 await，外层 `try/catch/finally` 原样复刻。等价性由工具链守门：`node tools/verify.mjs` 以 3.1.66 基线做未绑定标识符回环比对（当前 0 回归），`node tools/equiv.mjs` 做 AST 指纹比对（标识符 89316 对 89316、字面量 28313 对 28313、S/E 前缀 0 越界、注释丢失 0 条、try/catch/finally/return/throw 结构计数全等），`node tools/smoke.mjs` 在 jsdom 里装出酒馆页面、装配整棵模块树、注册 `window.__cwV329`、调 `entry()`、打开编辑器并挂上 iframe（7 个步骤断言全部通过）。`npm test` 跑的就是这三关加结构测试。架构说明见 `docs/ARCHITECTURE-3.2.md`。
 >
@@ -91,13 +91,21 @@
 >
 > 3.0.11 修复世界书开关落盘：兼容层在原生 `TavernHelper` 可用时改为优先走原生世界书 API，`[InitVar]初始变量` 等条目按 `disabled` 正确落盘；并恢复“世界书名”显式输入（留空跟随角色卡名），不再被旧卡名粘住。仓库内旧 v2 模块与失效测试已删除。
 
-## v3.2.5：```yaml 变量块不再被折叠
+## v3.2.6：只有 ```yaml 不参与折叠，其它代码块保持默认折叠
 
 问题：AI 回复里的 ```yaml（MVU 变量块）与其它代码围栏一样，被渲染成一条「yaml」折叠条 + 80 字预览，用户每次都要点开才能看到变量块，20 行以上的块基本等于被藏起来。
 
 根因：`src/render/messages.js` 的分区渲染对所有 `type==="code"` 的分区一律 `_defaultCollapsed = true`（与语言、行数、字节数都无关），折叠状态存在内存对象 `cpSectionStates`（键 `m<msgIdx>-<idx>`），不落 localStorage。
 
-修法：```yaml 走 flat 分支直接平铺渲染（无 header / 无 preview / 无 toggle，手动展开收起对它无效）；其它语言代码块默认展开，用户手动「收起」只作用于本次会话，刷新或重渲染回到展开。
+修法：```yaml 走 flat 分支直接平铺渲染（无 header / 无 preview / 无 toggle，本来就没有「折叠/展开」这回事）；**其它代码围栏一行不改**，仍按 3.1.66 的 `_defaultCollapsed = true` 折叠，用户可以点开、再点收起，状态只记在内存里。
+
+| 围栏 | 折叠条（header） | 默认 collapsed | 能否手动折叠 |
+|---|---|---|---|
+| ```yaml / ```yml | 无 | —（不存在折叠态） | 否 |
+| ```json / ```javascript / ```html | 有 | `true` | 能（点开/收起） |
+| 无语言标记（标签「代码」） | 有 | `true` | 能（点开/收起） |
+
+3.2.5 的教训：当时顺手把非 yaml 代码块也改成默认展开，属于理解偏差（用户只要 yaml 不被折叠），3.2.6 已把那段还原。
 
 ## v3.1.66：前端正则的 ```html 包裹不再被剥掉
 

@@ -66,13 +66,13 @@ import { getEntryTemplate } from '../worldbook/infer.js';
       //   cpSectionStates[key]: undefined=默认(折叠), true=用户展开, false=用户收起
       // ★v3.1.23：默认展开正文开关开启时，仅「正文」分区默认展开；代码/操作块/思考仍保持折叠
       const _isBodySec = !sec.type || sec.type === 'content';
-      // ★3.2.5：代码围栏默认展开；yaml 变量块一律不折叠（下面走 flat 分支直接平铺）
+      // ★3.2.5：标出「是否代码围栏 / 是否 yaml」；yaml 走下面 flat 分支直接平铺，不参与折叠
       const _isCodeSec = sec.type === 'code';
       const _isYamlSec = _isCodeSec && /^ya?ml$/i.test(String(sec.lang || '').trim());
       const _defaultCollapsed = (S._cwDefaultExpandBody && _isBodySec) ? false : true;
-      // ★3.2.5：代码围栏默认展开（yaml 恒展开）；用户手动「收起」仍记在 cpSectionStates 里生效，
-      //   刷新/重渲染后回到默认展开，不会被记忆成默认折叠。
-      const isCollapsed = _isYamlSec ? false : ((cpSectionStates[stateKey] === undefined) ? (_isCodeSec ? false : _defaultCollapsed) : (cpSectionStates[stateKey] !== true));
+      // ★3.2.5/3.2.6：只有 yaml 恒展开——它走下面的 flat 分支，不参与折叠/展开这回事；
+      //   其它代码围栏（json/js/html/无标记）保持 3.1.66 原行为：默认折叠、点一下可展开、再点可收起。
+      const isCollapsed = _isYamlSec ? false : ((cpSectionStates[stateKey] === undefined) ? _defaultCollapsed : (cpSectionStates[stateKey] !== true));
       let icon, label, cls;
       if (sec.type === 'code' && sec.lang === 'execnotes') {
         icon = '📋';

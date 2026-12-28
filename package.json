@@ -1,6 +1,6 @@
 {
   "name": "sillytavern-card-writer",
-  "version": "3.2.5",
+  "version": "3.2.6",
   "description": "SillyTavern 扩展：AI 写卡 Agent——一句需求写出角色卡字段、世界书条目、正则与内嵌脚本",
   "license": "MIT",
   "repository": {

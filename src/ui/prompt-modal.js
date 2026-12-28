@@ -10,8 +10,11 @@ export function _cwShowChangelogModal() {
   const old = D.getElementById('cwChangelogModal');
   if (old && old.parentNode) old.parentNode.removeChild(old);
   const ENTRIES = [
+    { v: '3.2.6', date: '2026-12-28', items: [
+      '修正 3.2.5 的过度改动：3.2.5 把非 yaml 的代码块也改成了默认展开，与本意不符。现只有 yaml 变量块恒平铺（不渲染折叠条，不存在折叠/展开），json / javascript / html 与无语言标记的代码块恢复 3.1.66 原行为——默认折叠成一条带标签的标题栏，点一下展开、再点收起。'
+    ]},
     { v: '3.2.5', date: '2026-12-28', items: [
-      'AI 回复里的 ```yaml 变量块不再折叠：此前所有代码围栏（yaml / json / javascript / html / 无语言标记）在气泡里都只显示一条 80 字预览的折叠条，要点开才看得到 MVU 变量块全文。现 yaml 直接平铺展开、连折叠条都不出；其它语言的代码块默认展开（仍保留「收起」按钮，手动收起只在本次会话生效，刷新或重渲染后回到展开，不会被记成默认折叠）。「默认展开正文」开关与 3.1.44 的「正文不渲染折叠条」行为保持原样。'
+      'AI 回复里的 ```yaml 变量块不再折叠：此前所有代码围栏在气泡里都只显示一条 80 字预览的折叠条，要点开才看得到 MVU 变量块全文。现 yaml 直接平铺展开、连折叠条都不出（yaml 不参与折叠/展开这回事）。「默认展开正文」开关与 3.1.44 的「正文不渲染折叠条」行为保持原样。'
     ]},
     { v: '3.2.4', date: '2026-12-27', items: [
       '移动端竖屏发图后输入框打不进字、发送键点不到：根因是 `#composer` 的移动 row 布局遇上图片预览条 `flex:0 0 100%` 把输入区挤出行外。现 row 布局加 `flex-wrap`、预览条按行占位，并把 `.chat-panel` 的横向 scrollLeft 归零；真机 22/22 断言通过。'
