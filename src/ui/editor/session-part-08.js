@@ -626,9 +626,16 @@ export function defs(E) {
           } else {
             note = '二进制格式，未能提取文本';
           }
-          if (text && text.length > E.FILE_MAX_CHARS) {
-            text = text.slice(0, E.FILE_MAX_CHARS) + '\n…（内容过长已截断，原文件 ' + E._fmtFileSize(file.size) + '）';
-            note = note || '内容已截断';
+          // ★3.2.7：删除截断——素材按原文完整载入（30 万字也一样），只如实回报载入量
+          if (text) {
+            let _chapN = 0;
+            try { _chapN = (text.match(/^第[0-9零一二三四五六七八九十百千两]+[章节回卷幕][^\n]{0,40}$/gm) || []).length; } catch (_mcN) {}
+            const _fmtN = function(n) {
+              let t = String(n), out = '';
+              while (t.length > 3) { out = ',' + t.slice(-3) + out; t = t.slice(0, -3); }
+              return t + out;
+            };
+            note = (note ? note + ' · ' : '') + '已载入全文 ' + _fmtN(text.length) + ' 字' + (_chapN ? '（约 ' + _chapN + ' 章/节）' : '');
           }
           return { name: name, size: file.size, kind: text ? 'text' : 'binary', text: text, note: note };
         };

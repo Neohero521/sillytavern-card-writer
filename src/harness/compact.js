@@ -71,7 +71,8 @@ export function _hShouldCompact(messages, extraTokens) {
   }
 
 export function _hBuildCompactionPrompt(oldMessages) {
-    const conv = oldMessages.map(m => (m.role === 'user' ? '用户' : (m.role === 'system' ? '系统' : '助手')) + '：' + String(m.content || '').slice(0, 2000)).join('\n\n');
+    // ★3.2.7：旧消息不再按 2000 字/条裁剪——压缩输入是原文
+    const conv = oldMessages.map(m => (m.role === 'user' ? '用户' : (m.role === 'system' ? '系统' : '助手')) + '：' + String(m.content || '')).join('\n\n');
     return '你是对话压缩引擎。请把以上对话压缩成结构化检查点，让另一个模型能无缝继续。严格按以下 Markdown 结构输出，每节用简短要点，空节写"(none)"：\n\n## 主要请求与意图\n## 关键技术概念\n## 文件与代码\n## 错误与修复\n## 待办工作\n## 当前进展\n## 下一步\n## 关键上下文\n\n---\n\n' + conv;
   }
 

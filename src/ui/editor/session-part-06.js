@@ -1420,9 +1420,9 @@ export function defs(E) {
             const transcript = summarizeMsgs.map(function(m, i) {
               const role = m && m.role === 'user' ? '用户' : (m && m.role === 'system' ? (m._cwSyntheticPromptMarker ? '旧压缩检查点' : '系统') : '助手');
               let body = _stripInlineImagePayload(m && m.content || '', '[图片]');
-              body = body.replace(/```[\s\S]*?```/g, function(block) { return '\n[代码/资产块约 ' + block.length + ' 字符]\n'; });
-              return '#' + (i + 1) + ' ' + role + '：\n' + body.slice(0, 5000);
-            }).join('\n\n').slice(0, 60000);
+              // ★3.2.7：压缩前的转录不再替换代码块、也不再按 5000 字/条、60000 字/轮裁剪
+              return '#' + (i + 1) + ' ' + role + '：\n' + body;
+            }).join('\n\n');
             const summaryPrompt =
               '你是对话上下文压缩器。下面是从当前写卡器会话中抽出的旧上下文。\n' +
               '请生成一份供另一个模型无缝继续工作的结构化检查点。只输出摘要正文，不要输出操作块或工具调用。\n\n' +
@@ -1442,8 +1442,7 @@ export function defs(E) {
               .replace(/<analysis>[\s\S]*?<\/analysis>/gi, '')
               .replace(/^```(?:markdown|md)?\s*/i, '')
               .replace(/\s*```$/i, '')
-              .trim()
-              .slice(0, 8000);
+              .trim();
             if (!summary) throw new Error('AI 返回的压缩摘要为空');
             const marker = {
               role: 'system',

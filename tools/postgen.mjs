@@ -365,6 +365,9 @@ export const POSTGEN = [
     find: `  const ENTRIES = [
     { v: '3.1.66', date: '2026-12-22', items: [`,
     replace: `  const ENTRIES = [
+    { v: '3.2.7', date: '2026-12-29', items: [
+      '全仓不截断：30 万字的附件正文、整本粘贴的文本、聊天历史与前文、世界书条目、人物设定与示例对话、记忆与摘要，以及任何拼进提示词的字段，一律原样全文送入模型；界面上的省略只留在显示层、可以展开、且不会写回存档或提示词。原来那些「内容过长已截断 / 仅预览前 20000 字」的提示，改成如实回报载入字数（「已载入全文 N 字」）；模型上下文真的不够时直接报错说明原因，不再偷偷裁剪。'
+    ]},
     { v: '3.2.6', date: '2026-12-28', items: [
       '修正 3.2.5 的过度改动：3.2.5 把非 yaml 的代码块也改成了默认展开，与本意不符。现只有 yaml 变量块恒平铺（不渲染折叠条，不存在折叠/展开），json / javascript / html 与无语言标记的代码块恢复 3.1.66 原行为——默认折叠成一条带标签的标题栏，点一下展开、再点收起。'
     ]},
@@ -391,6 +394,170 @@ export const POSTGEN = [
       + '补上 3.2.0/3.2.1/3.2.2/3.2.3/3.2.4/3.2.5 六条，保持「新→旧」排序。',
     ref: 'src/ui/prompt-modal.js:12-204（ENTRIES 停在 3.1.66）；docs/FIXES-3.2.{2,3,4,5}.md 与 git 14 个提交',
   },
+  {
+    file: 'src/prompts/build.js',
+    find: `    const _layeredHist = _hn > 20;`,
+    replace: `    // ★3.2.7：历史分层折叠整条停用——>20 条也按「近区」全文路径装配，历史一个字都不丢
+    const _layeredHist = false;`,
+    why: '3.2.7：历史超过 20 条时启用三层折叠（中区 user 首 60 字、assistant 只留摘要行；远区无摘要整条丢弃），等于裁掉前文。关闭分层，全部走近区全文路径。',
+    ref: 'audit3/yaml327/scan-B.md 附录 A1',
+  },
+  {
+    file: 'src/prompts/build.js',
+    find: `            .replace(/\`\`\`(?!execnotes\\b)(\\w*)\\s*([\\s\\S]*?)\`\`\`/g, function(_, lang, code) {
+              return '（已保存的' + (lang ? lang.toUpperCase() : '代码') + '块，约' + String(code||'').split('\\n').length + '行）';
+            })`,
+    replace: `            // ★3.2.7：代码围栏不再折叠成「已保存的X块，约N行」——围栏连内容原文进入提示词`,
+    why: '3.2.7：近区完整清洗把每个代码围栏替换成「已保存的 X 块，约 N 行」，历史里的代码/资产内容被吃掉；整条 replace 删除。',
+    ref: 'audit3/yaml327/scan-B.md A1',
+  },
+  {
+    file: 'src/prompts/build.js',
+    find: `        const _prevUsers = tabMessages.slice(0, -1).filter(function(m) { return m && m.role === 'user'; }).slice(-2)
+          .map(function(m) { return String(m.content || '').replace(/\\s+/g, ' ').slice(0, 120); });`,
+    replace: `        // ★3.2.7：上一轮需求不再截 120 字
+        const _prevUsers = tabMessages.slice(0, -1).filter(function(m) { return m && m.role === 'user'; }).slice(-2)
+          .map(function(m) { return String(m.content || ''); });`,
+    why: '3.2.7：历史关闭时「最小上下文摘要」把上一轮用户需求压到 120 字，属提示词内容裁剪。',
+    ref: 'docs/FIXES-3.2.7.md',
+  },
+  {
+    file: 'src/prompts/build.js',
+    find: `          if (_ei >= 0) _d += _c.slice(_ei, _ei + 1200) + '\\n';
+          if (!_d) _d += _c.slice(0, 800);
+        }
+        if (_d.trim()) fullPrompt += '\\n【上下文摘要（历史已关闭，仅保留上一轮结果）】\\n' + _d.slice(0, 1800) + '\\n';`,
+    replace: `          if (_ei >= 0) _d += _c.slice(_ei) + '\\n';
+          if (!_d) _d += _c;
+        }
+        if (_d.trim()) fullPrompt += '\\n【上下文摘要（历史已关闭，仅保留上一轮结果）】\\n' + _d + '\\n';`,
+    why: '3.2.7：上一轮回复 1200/800 字、整体 1800 字三处裁剪删除，上一轮结果全文进提示词。',
+    ref: 'docs/FIXES-3.2.7.md',
+  },
+  {
+    file: 'src/ui/editor/session-part-06.js',
+    find: `              body = body.replace(/\`\`\`[\\s\\S]*?\`\`\`/g, function(block) { return '\\n[代码/资产块约 ' + block.length + ' 字符]\\n'; });
+              return '#' + (i + 1) + ' ' + role + '：\\n' + body.slice(0, 5000);
+            }).join('\\n\\n').slice(0, 60000);`,
+    replace: `              // ★3.2.7：压缩前的转录不再替换代码块、也不再按 5000 字/条、60000 字/轮裁剪
+              return '#' + (i + 1) + ' ' + role + '：\\n' + body;
+            }).join('\\n\\n');`,
+    why: '3.2.7：对话压缩把旧消息按 5000 字/条裁、代码块换成「约 N 字符」、整轮再裁到 60000 字，压缩结果永久丢细节。三处裁剪全部删除。',
+    ref: 'audit3/yaml327/scan-B.md M 组',
+  },
+  {
+    file: 'src/ui/editor/session-part-06.js',
+    find: `              .replace(/\\s*\`\`\`$/i, '')
+              .trim()
+              .slice(0, 8000);`,
+    replace: `              .replace(/\\s*\`\`\`$/i, '')
+              .trim();`,
+    why: '3.2.7：压缩摘要输出再裁 8000 字，检查点被截断后回灌主请求，删除该裁剪。',
+    ref: 'docs/FIXES-3.2.7.md',
+  },
+  {
+    file: 'src/ai/bridge.js',
+    find: `        if (used >= CW_PLUGIN_INJECT_MAX_CHARS) return;
+        let body = r.s;
+        const room = CW_PLUGIN_INJECT_MAX_CHARS - used;
+        if (body.length > room) body = body.slice(0, room) + '\\n…（以下因长度上限被截断）';`,
+    replace: `        // ★3.2.7：删掉 24000 字注入上限与「以下因长度上限被截断」——插件上下文原样并入本轮提示词
+        let body = r.s;`,
+    why: '3.2.7：其它插件 setExtensionPrompt 的内容超 24000 字会被 slice 并追加「以下因长度上限被截断」，这是拼进请求体的内容裁剪。',
+    ref: 'audit3/yaml327/scan-A.md',
+  },
+  {
+    file: 'src/ui/editor/session-part-08.js',
+    baselineOnly: true,
+    find: `        if (text && text.length > FILE_MAX_CHARS) {
+          text = text.slice(0, FILE_MAX_CHARS) + '\\n…（内容过长已截断，原文件 ' + _fmtFileSize(file.size) + '）';
+          note = note || '内容已截断';
+        }`,
+    replace: `        // ★3.2.7：删除截断——素材按原文完整载入（30 万字也一样），只如实回报载入量
+        if (text) {
+          let _chapN = 0;
+          try { _chapN = (text.match(/^第[0-9零一二三四五六七八九十百千两]+[章节回卷幕][^\\n]{0,40}$/gm) || []).length; } catch (_mcN) {}
+          const _fmtN = function(n) {
+            let t = String(n), out = '';
+            while (t.length > 3) { out = ',' + t.slice(-3) + out; t = t.slice(0, -3); }
+            return t + out;
+          };
+          note = (note ? note + ' · ' : '') + '已载入全文 ' + _fmtN(text.length) + ' 字' + (_chapN ? '（约 ' + _chapN + ' 章/节）' : '');
+        }`,
+    why: '3.2.7（基线侧等价补丁）：单文件 30000 字截断删除，如实回报载入量。',
+    ref: 'audit3/yaml327/evidence/before.json',
+  },
+  {
+    file: 'src/ui/editor/session-part-02.js',
+    baselineOnly: true,
+    find: `            if (_total > FILE_MAX_TOTAL_CHARS) {
+              showToast('附件文本总量超过 ' + (FILE_MAX_TOTAL_CHARS / 1000) + 'k 字上限，未加入：' + f.name, 'warning', 5000);
+              continue;
+            }`,
+    replace: `            // ★3.2.7：60k 字「附件总量」硬上限改为提示——不再把整本小说挡在门外，也不再裁剪
+            if (_total > FILE_MAX_TOTAL_CHARS) {
+              try { showToast('已加入超长素材：本条消息附件合计 ' + Math.round(_total / 1000) + 'k 字，全文载入（未截断）', 'info', 5000); } catch (_mTotToast) {}
+            }`,
+    why: '3.2.7（基线侧等价补丁）：附件合计 60000 字不再拒绝。',
+    ref: 'docs/FIXES-3.2.7.md',
+  },
+  {
+    file: 'src/ui/editor/session-part-02.js',
+    baselineOnly: true,
+    find: `          const _body = _full.slice(0, 20000);`,
+    replace: `          // ★3.2.7：预览不再砍到 2 万字——附件预览框里看到的就是 AI 读到的全文
+          const _body = _full;`,
+    why: '3.2.7（基线侧等价补丁）：附件预览展示全文。',
+    ref: 'docs/FIXES-3.2.7.md',
+  },
+  {
+    file: 'src/ui/editor/session-part-02.js',
+    baselineOnly: true,
+    find: `              '<div class="av-foot">共 ' + _full.length + ' 字' + (_full.length > 20000 ? ' · 仅预览前 20000 字' : '') + '</div>' +`,
+    replace: `              '<div class="av-foot">已载入全文 ' + _full.length + ' 字（与原文逐字一致，未截断）</div>' +`,
+    why: '3.2.7（基线侧等价补丁）：预览 footer 如实回报字数。',
+    ref: 'docs/FIXES-3.2.7.md',
+  },
+  {
+    file: 'src/ui/editor/session-part-06.js',
+    baselineOnly: true,
+    find: `            body = body.replace(/\`\`\`[\\s\\S]*?\`\`\`/g, function(block) { return '\\n[代码/资产块约 ' + block.length + ' 字符]\\n'; });
+            return '#' + (i + 1) + ' ' + role + '：\\n' + body.slice(0, 5000);
+          }).join('\\n\\n').slice(0, 60000);`,
+    replace: `            // ★3.2.7：压缩前的转录不再替换代码块、也不再按 5000 字/条、60000 字/轮裁剪
+            return '#' + (i + 1) + ' ' + role + '：\\n' + body;
+          }).join('\\n\\n');`,
+    why: '3.2.7（基线侧等价补丁）：对话压缩转录不再替换代码块、不按 5000/60000 裁剪。',
+    ref: 'audit3/yaml327/scan-B.md M 组',
+  },
+  {
+    file: 'src/ui/editor/session-part-06.js',
+    baselineOnly: true,
+    find: `            .replace(/\\s*\`\`\`$/i, '')
+            .trim()
+            .slice(0, 8000);`,
+    replace: `            .replace(/\\s*\`\`\`$/i, '')
+            .trim();`,
+    why: '3.2.7（基线侧等价补丁）：压缩摘要输出不再裁 8000 字。',
+    ref: 'docs/FIXES-3.2.7.md',
+  },
+  {
+    file: 'src/harness/compact.js',
+    find: `    const conv = oldMessages.map(m => (m.role === 'user' ? '用户' : (m.role === 'system' ? '系统' : '助手')) + '：' + String(m.content || '').slice(0, 2000)).join('\\n\\n');`,
+    replace: `    // ★3.2.7：旧消息不再按 2000 字/条裁剪——压缩输入是原文
+    const conv = oldMessages.map(m => (m.role === 'user' ? '用户' : (m.role === 'system' ? '系统' : '助手')) + '：' + String(m.content || '')).join('\\n\\n');`,
+    why: '3.2.7：对话压缩的输入把每条旧消息裁到 2000 字，压缩结果因此丢细节；改为原文。',
+    ref: 'audit3/yaml327/scan-A.md',
+  },
+  {
+    file: 'src/harness/compact.js',
+    baselineOnly: true,
+    find: `    const conv = oldMessages.map(m => (m.role === 'user' ? '用户' : (m.role === 'system' ? '系统' : '助手')) + '：' + String(m.content || '').slice(0, 2000)).join('\\n\\n');`,
+    replace: `    // ★3.2.7：旧消息不再按 2000 字/条裁剪——压缩输入是原文
+    const conv = oldMessages.map(m => (m.role === 'user' ? '用户' : (m.role === 'system' ? '系统' : '助手')) + '：' + String(m.content || '')).join('\\n\\n');`,
+    why: '3.2.7（基线侧等价补丁）：压缩输入不再按 2000 字/条裁剪。',
+    ref: 'audit3/yaml327/scan-A.md',
+  },
 ];
 
 /** 把补丁应用到一段文本；assertUnique 为真时要求 find 唯一命中 */
@@ -399,6 +566,7 @@ export function applyToText(file, text, { assertUnique = true } = {}) {
   const applied = [];
   for (const p of POSTGEN) {
     if (p.file !== file) continue;
+    if (p.baselineOnly) continue;   // 只作用于 3.1.66 单文件基线（split 改写过前缀/缩进，模块侧另有等价补丁）
     if (!out.includes(p.find)) {
       if (out.includes(p.replace)) continue; // 已应用（幂等）
       throw new Error(`[postgen] ${file}: find 片段未命中，补丁已漂移：${p.why.slice(0, 40)}…`);

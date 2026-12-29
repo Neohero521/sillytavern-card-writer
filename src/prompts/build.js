@@ -962,8 +962,9 @@ export function buildPrompt(cardData, cardGenerated, messages, agentDirective) {
     if (!_sgOn('history') && _ctxStartIdx < 0 && !agentDirective) {
       try {
         const _prevAi = tabMessages.slice(0, -1).reverse().filter(function(m) { return m && m.role === 'assistant'; })[0];
+        // ★3.2.7：上一轮需求不再截 120 字
         const _prevUsers = tabMessages.slice(0, -1).filter(function(m) { return m && m.role === 'user'; }).slice(-2)
-          .map(function(m) { return String(m.content || '').replace(/\s+/g, ' ').slice(0, 120); });
+          .map(function(m) { return String(m.content || ''); });
         let _d = '';
         if (_prevUsers.length) _d += '上一轮用户需求：' + _prevUsers.join(' / ') + '\n';
         if (_prevAi) {
@@ -971,10 +972,10 @@ export function buildPrompt(cardData, cardGenerated, messages, agentDirective) {
           const _sum = (_c.match(/^✅\s*本轮完成.*$/m) || [''])[0];
           const _ei = _c.indexOf('【执行结果】');
           if (_sum) _d += _sum + '\n';
-          if (_ei >= 0) _d += _c.slice(_ei, _ei + 1200) + '\n';
-          if (!_d) _d += _c.slice(0, 800);
+          if (_ei >= 0) _d += _c.slice(_ei) + '\n';
+          if (!_d) _d += _c;
         }
-        if (_d.trim()) fullPrompt += '\n【上下文摘要（历史已关闭，仅保留上一轮结果）】\n' + _d.slice(0, 1800) + '\n';
+        if (_d.trim()) fullPrompt += '\n【上下文摘要（历史已关闭，仅保留上一轮结果）】\n' + _d + '\n';
       } catch (_digestErr) {}
     }
 
@@ -984,7 +985,8 @@ export function buildPrompt(cardData, cardGenerated, messages, agentDirective) {
     //   中区（往前8条）：assistant→完成摘要+失败明细（状态机）；user→首60字（纯寒暄丢弃）
     //   远区（更早）：只保留含行动词的用户消息（首60字）+ 助手完成摘要行——其余丢弃
     const _hn = tabMessages.length;
-    const _layeredHist = _hn > 20;
+    // ★3.2.7：历史分层折叠整条停用——>20 条也按「近区」全文路径装配，历史一个字都不丢
+    const _layeredHist = false;
     const _fullFrom = _hn - 6;
     const _midFrom = _hn - 14;
     const _actVerbRe = /写|加|改|删|生成|修复|做|重写|继续|设置|配置|创建|补充|调整|设计|新增|批量|检查|继续执行/;
@@ -1052,9 +1054,7 @@ export function buildPrompt(cardData, cardGenerated, messages, agentDirective) {
             .replace(/:::\s*(?:upsert|update|delete|set|rename)\s+[^\n\r]*[\s\S]*?(?=\n\s*:::|\n\n|$)/gi, '')
             .replace(/:::\s*(?:upsert|update|delete|set|rename)\s+[^\n\r]*/gi, '')
             .replace(/^\s*:::\s*$/gim, '')
-            .replace(/```(?!execnotes\b)(\w*)\s*([\s\S]*?)```/g, function(_, lang, code) {
-              return '（已保存的' + (lang ? lang.toUpperCase() : '代码') + '块，约' + String(code||'').split('\n').length + '行）';
-            })
+            // ★3.2.7：代码围栏不再折叠成「已保存的X块，约N行」——围栏连内容原文进入提示词
             .replace(/<details[\s\S]*?<\/details>/gi, '')
             .replace(/<statusblock>[\s\S]*?<\/statusblock>/gi, '')
             .replace(/\n{3,}/g, '\n\n')

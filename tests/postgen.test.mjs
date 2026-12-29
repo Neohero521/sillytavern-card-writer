@@ -25,6 +25,7 @@ test('补丁表非空且每条都有 why/ref', () => {
 
 test('每条补丁在生成树里已生效（find 消失、replace 存在）', async () => {
     for (const p of POSTGEN) {
+        if (p.baselineOnly) continue; // 只作用于 3.1.66 单文件基线（split 改写过前缀/缩进）
         const code = await readFile(p.file, 'utf8');
         assert.ok(code.includes(p.replace),
             `${p.file}: 补丁未生效（replace 不存在），请先跑 node tools/split.mjs 或手工应用：${p.why.slice(0, 60)}`);
@@ -42,6 +43,7 @@ test('补丁没有互相覆盖同一片段', async () => {
     for (const [file, list] of byFile) {
         const code = await readFile(file, 'utf8');
         for (const p of list) {
+            if (p.baselineOnly) continue; // 基线侧等价补丁不在模块内
             const hits = code.split(p.replace).length - 1;
             assert.ok(hits >= 1, `${file}: replace 命中 ${hits} 次`);
         }

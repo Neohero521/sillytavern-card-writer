@@ -10,6 +10,9 @@ export function _cwShowChangelogModal() {
   const old = D.getElementById('cwChangelogModal');
   if (old && old.parentNode) old.parentNode.removeChild(old);
   const ENTRIES = [
+    { v: '3.2.7', date: '2026-12-29', items: [
+      '全仓不截断：30 万字的附件正文、整本粘贴的文本、聊天历史与前文、世界书条目、人物设定与示例对话、记忆与摘要，以及任何拼进提示词的字段，一律原样全文送入模型；界面上的省略只留在显示层、可以展开、且不会写回存档或提示词。原来那些「内容过长已截断 / 仅预览前 20000 字」的提示，改成如实回报载入字数（「已载入全文 N 字」）；模型上下文真的不够时直接报错说明原因，不再偷偷裁剪。'
+    ]},
     { v: '3.2.6', date: '2026-12-28', items: [
       '修正 3.2.5 的过度改动：3.2.5 把非 yaml 的代码块也改成了默认展开，与本意不符。现只有 yaml 变量块恒平铺（不渲染折叠条，不存在折叠/展开），json / javascript / html 与无语言标记的代码块恢复 3.1.66 原行为——默认折叠成一条带标签的标题栏，点一下展开、再点收起。'
     ]},

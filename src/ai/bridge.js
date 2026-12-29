@@ -68,10 +68,8 @@ export function _cwPluginInjections() {
       const parts = [];
       let used = 0;
       rows.forEach(function(r) {
-        if (used >= CW_PLUGIN_INJECT_MAX_CHARS) return;
+        // ★3.2.7：删掉 24000 字注入上限与「以下因长度上限被截断」——插件上下文原样并入本轮提示词
         let body = r.s;
-        const room = CW_PLUGIN_INJECT_MAX_CHARS - used;
-        if (body.length > room) body = body.slice(0, room) + '\n…（以下因长度上限被截断）';
         used += body.length;
         parts.push(body);
         out.sources.push({ key: r.key, chars: r.s.length, position: r.pos, depth: r.dep, near: r.score <= 2 });

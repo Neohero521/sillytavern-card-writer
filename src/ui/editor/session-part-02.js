@@ -1255,7 +1255,8 @@ export function defs(E) {
             const old = E.doc.getElementById('attachViewer');
             if (old && old.parentNode) old.parentNode.removeChild(old);
             const _full = String(text || '');
-            const _body = _full.slice(0, 20000);
+            // ★3.2.7：预览不再砍到 2 万字——附件预览框里看到的就是 AI 读到的全文
+            const _body = _full;
             const wrap = E.doc.createElement('div');
             wrap.id = 'attachViewer';
             wrap.className = 'attach-viewer';
@@ -1266,7 +1267,7 @@ export function defs(E) {
                   '<button class="av-close" type="button" title="关闭">' + svgIcon('close', 14) + '</button></div>' +
                 (note ? '<div class="av-note">' + escHtml(note) + '</div>' : '') +
                 '<pre class="av-body">' + escHtml(_body || '（空）') + '</pre>' +
-                '<div class="av-foot">共 ' + _full.length + ' 字' + (_full.length > 20000 ? ' · 仅预览前 20000 字' : '') + '</div>' +
+                '<div class="av-foot">已载入全文 ' + _full.length + ' 字（与原文逐字一致，未截断）</div>' +
               '</div>';
             E.doc.body.appendChild(wrap);
             let _avKey = null;
@@ -1426,10 +1427,10 @@ export function defs(E) {
             }
             try {
               const item = await E._extractAttachment(f);
+              // ★3.2.7：60k 字「附件总量」硬上限改为提示——不再把整本小说挡在门外，也不再裁剪
               const _total = E.pendingChatFiles.reduce(function(s, x) { return s + (x.text ? x.text.length : 0); }, 0) + (item.text ? item.text.length : 0);
               if (_total > E.FILE_MAX_TOTAL_CHARS) {
-                showToast('附件文本总量超过 ' + (E.FILE_MAX_TOTAL_CHARS / 1000) + 'k 字上限，未加入：' + f.name, 'warning', 5000);
-                continue;
+                try { showToast('已加入超长素材：本条消息附件合计 ' + Math.round(_total / 1000) + 'k 字，全文载入（未截断）', 'info', 5000); } catch (_mTotToast) {}
               }
               E.pendingChatFiles.push(item);
               _added++;
