@@ -2,7 +2,7 @@
 
 本版只做一件事：**把「会进入模型请求体」的裁剪全部删掉**。不加分块、不加摘要层、不加素材库，也不改变任何既有玩法——只删裁剪、把「已截断/已省略」的提示换成如实字数回报。
 
-唯一事实来源：`tools/postgen.mjs` 里 `why` 含 `3.2.7` 的补丁（14 条，其中 7 条是 `baselineOnly` 的基线侧等价补丁，因为 `tools/split.mjs` 改写过 `FILE_MAX_CHARS → E.FILE_MAX_CHARS` 这种前缀与缩进，两棵树必须各有一条同形补丁才能让 `tools/equiv.mjs` 保持 0 差异）。
+唯一事实来源：`tools/postgen.mjs` 里 `why` 含 `3.2.7` 的补丁（15 条，其中 7 条是 `baselineOnly` 的基线侧等价补丁，因为 `tools/split.mjs` 改写过 `FILE_MAX_CHARS → E.FILE_MAX_CHARS` 这种前缀与缩进，两棵树必须各有一条同形补丁才能让 `tools/equiv.mjs` 保持 0 差异）。
 
 ## 一、截断清单（修复后位置 / 原行为 / 处理结果）
 
