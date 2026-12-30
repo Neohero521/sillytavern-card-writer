@@ -113,9 +113,20 @@ export function safeObj(v) {
       } else {
         const norm = _stripOuterBrackets(cmt).trim().toLowerCase();
         if (norm && seenComments[norm]) {
-          issues.push({ level: 'warn', code: 'ENTRY_DUPLICATE', msg: '条目「' + cmt + '」与之前的条目重复', comment: cmt });
+          // ★3.2.8：同名重复只报告、不改结构——并点名「疑似重复」的全部具体条目，
+          //   由人指定唯一保留者后再删（旧行为下 AI 会把同名两条一起删掉，一条不留）。
+          const _prevRec = seenComments[norm];
+          const _sameBody = _prevRec && String(_prevRec.content || '').trim() === String(e.content || '').trim();
+          issues.push({
+            level: 'warn',
+            code: _sameBody ? 'ENTRY_DUPLICATE_SUSPECT' : 'ENTRY_DUPLICATE',
+            msg: '条目「' + cmt + '」（#' + i + (typeof e.uid === 'number' ? ' uid=' + e.uid : '') + '）与 #' + (_prevRec ? _prevRec.idx : '?') +
+              (typeof _prevRec.content === 'string' && _prevRec.content.trim() === String(e.content || '').trim() ? ' 内容完全相同' : ' 同名但内容不同') +
+              '——疑似重复，未自动删除；请在预览里确认唯一保留者',
+            comment: cmt
+          });
         }
-        seenComments[norm] = true;
+        seenComments[norm] = { idx: i, content: String(e.content || '') };
       }
       const isConst = !!e.constant;
       const isMvuSys = isMVUEntry(cmt);

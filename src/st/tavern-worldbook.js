@@ -549,12 +549,31 @@ import { _posToDepth, _posToNum } from '../worldbook/normalize.js';
     return '/' + n.split('/').filter(Boolean).join('/');
   }
 
-export function _wiEntryMatch(worldbookName, targetName, oldEntry) {
+  export function _wiEntryMatch(worldbookName, targetName, oldEntry) {
+    // ★3.2.8：条目名归一——NFKC（全角→半角）+ 去空白 + 小写；再剥装饰与尾部（…）说明。
+    //   用户实况：把条目从「触发」改成「常驻」后写盘多出一条「除常驻/触发外完全一样」的条目，
+    //   根因是写盘只按原样路径名匹配，名字多一个空格/全角括号就判新条目 → 未命中就追加。
+    //   这里定义成函数内局部函数（不新增模块级/顶层声明），供本函数与 _tavernWriteWorldbook 各用一份。
+    const _wiNormName = function(n) {
+      let t = String(n == null ? '' : n);
+      try { t = t.normalize('NFKC'); } catch (_eNF) { /* 老引擎没有 normalize */ }
+      return t.replace(/[\s\u3000]+/g, '').toLowerCase();
+    };
+    const _wiCoreName = function(n) {
+      let t = _wiNormName(n);
+      t = t.replace(/^[<\[【⟦『「〈《\(\[{]+|[>\]】⟧』」〉》\)\]}]+$/g, '');
+      t = t.replace(/[（(][^（()）]{0,12}[)）]$/g, '');
+      return t;
+    };
     const target = _normWiPath('/Worldbooks/' + worldbookName + '/' + (targetName || ''));
     if (!target) return false;
     const byComment = _normWiPath('/Worldbooks/' + worldbookName + '/' + ((oldEntry && oldEntry.comment) || ''));
     const byName = _normWiPath('/Worldbooks/' + worldbookName + '/' + ((oldEntry && oldEntry.name) || ''));
-    return byComment === target || byName === target;
+    if (byComment === target || byName === target) return true;
+    // ★3.2.8：原样路径没对上时，再用归一名称精确比对（空格/全半角/大小写差异不再算「新条目」）
+    const nt = _wiNormName(targetName);
+    if (!nt) return false;
+    return _wiNormName(oldEntry && (oldEntry.name || oldEntry.comment)) === nt;
   }
 
 export async function _tavernWriteWorldbook(worldbookName, entries) {
@@ -570,6 +589,19 @@ export async function _tavernWriteWorldbook(worldbookName, entries) {
     //   不需要。此处只做浅拷贝，正文保持原样（AI/作者自己写进内容的标签原样保留）。
     //   MVU 系统条目本来就不包裹，行为不变。assignAndWrapTagIds 保留给其它路径复用。
     const wrappedEntries = (entries || []).slice();
+    // ★3.2.8：写盘侧同名判定用的归一/去装饰函数（与 _wiEntryMatch 内同名同实现，但作用域独立，
+    //   不新增模块级声明，基线侧等价补丁保持 0 差异）。
+    const _wiNormName = function(n) {
+      let t = String(n == null ? '' : n);
+      try { t = t.normalize('NFKC'); } catch (_eNF2) { /* 老引擎没有 normalize */ }
+      return t.replace(/[\s\u3000]+/g, '').toLowerCase();
+    };
+    const _wiCoreName = function(n) {
+      let t = _wiNormName(n);
+      t = t.replace(/^[<\[【⟦『「〈《\(\[{]+|[>\]】⟧』」〉》\)\]}]+$/g, '');
+      t = t.replace(/[（(][^（()）]{0,12}[)）]$/g, '');
+      return t;
+    };
 
     // ===== 修复Bug2：转换为酒馆助手 WorldbookEntry 新格式（name 替代 comment） =====
     let converted = wrappedEntries.map(function(e, i) {
@@ -609,16 +641,60 @@ export async function _tavernWriteWorldbook(worldbookName, entries) {
 
     // ===== 去重写入：按 name/comment 路径匹配，命中则覆盖，未命中才追加 =====
     // （参考 javascript-format 的 ba + updateWorldbookWith 实现，避免条目叠加）
+    // ★3.2.8：写盘前快照（写后回读对账、不一致回滚的唯一依据）
+    let _wbBeforeList = null;
+    try { if (getWorldbook) { const _wb0 = await getWorldbook(worldbookName); if (Array.isArray(_wb0)) _wbBeforeList = _wb0.slice(); } } catch (_eWbSnap) {}
+    let _appended = 0;
+    const _dupSuspects = [];
     if (updateWorldbookWith) {
       await updateWorldbookWith(worldbookName, function(oldEntries) {
         const list = (oldEntries || []).slice();
+        // ★3.2.8：本批已追加的「核心名 → 正文」。必须放在循环外——放在循环里每轮被重置，
+        //   「同批同名不同内容」的守卫就成了死代码（真机实测：后一条仍覆盖前一条、常驻标志被吞）。
+        const _batchAdded = {};
         for (let i = 0; i < converted.length; i++) {
           const newEntry = converted[i];
           let idx = -1;
-          for (let j = 0; j < list.length; j++) {
-            if (_wiEntryMatch(worldbookName, newEntry.name, list[j])) {
-              idx = j;
-              break;
+          let _byId = false;               // ★3.2.8：本次命中是 uid/内部 id 定位（同一身份）还是仅同名回退
+          // ★3.2.8 定位顺序：uid → 内部 id → 名称（原样路径 → NFKC/去空白归一）精确匹配。
+          //   命中即原地改属性（constant/position/depth…），条目数不变；都不命中才走新建。
+          const _nu = (newEntry && newEntry.uid !== undefined && newEntry.uid !== null && newEntry.uid !== '') ? String(newEntry.uid) : '';
+          if (_nu) {
+            for (let j = 0; j < list.length; j++) {
+              if (list[j] && list[j].uid !== undefined && list[j].uid !== null && String(list[j].uid) === _nu) { idx = j; _byId = true; break; }
+            }
+          }
+          if (idx < 0) {
+            const _ni = (newEntry && newEntry.id !== undefined && newEntry.id !== null && newEntry.id !== '') ? String(newEntry.id) : '';
+            if (_ni) {
+              for (let j = 0; j < list.length; j++) {
+                if (list[j] && list[j].id !== undefined && list[j].id !== null && String(list[j].id) === _ni) { idx = j; _byId = true; break; }
+              }
+            }
+          }
+          if (idx < 0) {
+            for (let j = 0; j < list.length; j++) {
+              if (_wiEntryMatch(worldbookName, newEntry.name, list[j])) {
+                idx = j;
+                break;
+              }
+            }
+          }
+          if (idx >= 0 && !_byId) {
+            // ★3.2.8：只靠同名回退命中，而这条目标正是「本批刚追加上去的另一条」且正文不同 →
+            //   是「同名不同源」的两条新条目。原实现会用 Object.assign 让后一条覆盖前一条（用户实况：
+            //   卡内两条同名、常驻标志被吞、写盘对账 planned2→after1）。这里改为不覆盖、只记疑似重复。
+            const _ncHit = _wiCoreName(newEntry.name);
+            const _hitContent = String((list[idx] && list[idx].content) || '');
+            if (_ncHit && Object.prototype.hasOwnProperty.call(_batchAdded, _ncHit) &&
+                _batchAdded[_ncHit] !== String(newEntry.content || '')) {
+              _dupSuspects.push({
+                incoming: String(newEntry.name || ''),
+                existing: String((list[idx] && (list[idx].name || list[idx].comment)) || ''),
+                existingUid: (list[idx] && list[idx].uid !== undefined) ? list[idx].uid : null,
+                reason: '同批同名不同内容（疑似同名不同源，未覆盖、未追加）'
+              });
+              continue;
             }
           }
           if (idx >= 0) {
@@ -643,8 +719,30 @@ export async function _tavernWriteWorldbook(worldbookName, entries) {
             delete _merged._depthExplicit;
             list[idx] = _merged;
           } else {
-            // 未命中：追加新条目
+            // ★3.2.8：新建前先查「同名（去装饰）」。存在同名却定位不到 uid/id/精确名 → 疑似同名不同源，
+            //   不自动追加，交给人处理（否则就是用户看到的「多出一条一模一样的条目」）。
+            let _sameCore = -1;
+            const _ncNew = _wiCoreName(newEntry.name);
+            if (_ncNew) {
+              for (let j = 0; j < list.length; j++) {
+                if (_wiCoreName(list[j] && (list[j].name || list[j].comment)) === _ncNew) { _sameCore = j; break; }
+              }
+            }
+            if (_sameCore >= 0) {
+              _dupSuspects.push({
+                incoming: String(newEntry.name || ''),
+                existing: String((list[_sameCore] && (list[_sameCore].name || list[_sameCore].comment)) || ''),
+                existingUid: (list[_sameCore] && list[_sameCore].uid !== undefined) ? list[_sameCore].uid : null
+              });
+              continue;
+            }
+            // 未命中且无同名：追加新条目
             list.push(newEntry);
+            _appended++;
+            {
+              const _ncAdd = _wiCoreName(newEntry.name);
+              if (_ncAdd) _batchAdded[_ncAdd] = String(newEntry.content || '');
+            }
           }
         }
         // ===== 回调返回前再统一 sanitize：oldEntries 可能含 position=字符串/空字符串 的旧条目，避免酒馆写 .depth 时炸 =====
@@ -652,6 +750,47 @@ export async function _tavernWriteWorldbook(worldbookName, entries) {
       }, {
         render: 'immediate'
       });
+
+      // ★3.2.8：写后回读对账——状态切换必须 n→n，追加必须 n→n+新增；不一致就回滚并点名异常条目。
+      let _wbAfterList = null;
+      try { if (getWorldbook) { const _wb1 = await getWorldbook(worldbookName); if (Array.isArray(_wb1)) _wbAfterList = _wb1; } } catch (_eWbAfter) {}
+      const _writeReport = {
+        worldbook: worldbookName,
+        planned: (entries || []).length,
+        appended: _appended,
+        skippedSameName: _dupSuspects,
+        before: _wbBeforeList ? _wbBeforeList.length : null,
+        after: _wbAfterList ? _wbAfterList.length : null,
+        ok: true
+      };
+      if (_wbAfterList && _wbBeforeList) {
+        const _expN = _wbBeforeList.length + _appended;
+        if (_wbAfterList.length !== _expN) {
+          _writeReport.ok = false;
+          _writeReport.expected = _expN;
+          try {
+            await updateWorldbookWith(worldbookName, function() { return _sanitizeWorldbookEntriesForWrite(_wbBeforeList.slice()); }, { render: 'immediate' });
+            _writeReport.rolledBack = true;
+          } catch (_eRb) { _writeReport.rolledBack = false; }
+        }
+        // 同名多重（疑似重复）点名：即使总数对得上，也把「同名 2 份」暴露出来
+        const _nameCount = {};
+        for (let _k2 = 0; _k2 < _wbAfterList.length; _k2++) {
+          const _nk2 = _wiCoreName(_wbAfterList[_k2] && (_wbAfterList[_k2].name || _wbAfterList[_k2].comment));
+          if (!_nk2) continue;
+          _nameCount[_nk2] = (_nameCount[_nk2] || 0) + 1;
+        }
+        if (_dupSuspects.length) _writeReport.ok = false;   // ★3.2.8：疑似同名不同源一律标不 ok
+        const _dups = Object.keys(_nameCount).filter(function(k3) { return _nameCount[k3] > 1; });
+        if (_dups.length) {
+          _writeReport.ok = false;
+          _writeReport.duplicateNames = _dups.map(function(k4) { return k4 + ' ×' + _nameCount[k4]; });
+        }
+      }
+      try { if (typeof window !== 'undefined') window.__cwLastWorldbookWrite = _writeReport; } catch (_eRep) {}
+      if (!_writeReport.ok || _dupSuspects.length) {
+        console.warn('[写卡器·世界书写盘对账]', _writeReport);
+      }
     } else if (createWorldbookEntries) {
       // 回退兜底：无 updateWorldbookWith 时走追加（旧版本可能叠加）
       await createWorldbookEntries(worldbookName, converted, {

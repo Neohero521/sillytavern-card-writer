@@ -365,6 +365,9 @@ export const POSTGEN = [
     find: `  const ENTRIES = [
     { v: '3.1.66', date: '2026-12-22', items: [`,
     replace: `  const ENTRIES = [
+    { v: '3.2.8', date: '2026-12-30', items: [
+      '修掉数据丢失级问题：把世界书条目从「触发」改成「常驻」，以前会多出一条除常驻/触发外完全一样的重复条目，接着让 AI 自检时两条被一起删光。现在状态切换一律原地改（uid → 内部 id → 归一名称逐级定位），条目数不变；定位不到时若已有同名条目，直接报「疑似同名不同源」交给人确认，不自动新建；同名多条时删除操作拒绝执行（文本块与 JSON 两条入口都拦），必须点名 uid / 保留者；每次写盘后回读世界书核对条目总数（状态切换必须 n→n），不一致立刻回滚并点名异常条目；自检只出报告不改结构。'
+    ]},
     { v: '3.2.7', date: '2026-12-29', items: [
       '全仓不截断：30 万字的附件正文、整本粘贴的文本、聊天历史与前文、世界书条目、人物设定与示例对话、记忆与摘要，以及任何拼进提示词的字段，一律原样全文送入模型；界面上的省略只留在显示层、可以展开、且不会写回存档或提示词。原来那些「内容过长已截断 / 仅预览前 20000 字」的提示，改成如实回报载入字数（「已载入全文 N 字」）；模型上下文真的不够时直接报错说明原因，不再偷偷裁剪。'
     ]},
@@ -557,6 +560,1224 @@ export const POSTGEN = [
     const conv = oldMessages.map(m => (m.role === 'user' ? '用户' : (m.role === 'system' ? '系统' : '助手')) + '：' + String(m.content || '')).join('\\n\\n');`,
     why: '3.2.7（基线侧等价补丁）：压缩输入不再按 2000 字/条裁剪。',
     ref: 'audit3/yaml327/scan-A.md',
+  },
+  {
+    file: 'src/ui/editor/session-part-08.js',
+    find: `              'comment', 'name'
+            ];`,
+    replace: `              'comment', 'name', 'uid', 'keep_index'
+            ];`,
+    why: '3.2.8：常驻/触发切换原地改（uid→内部id→归一名称）、同名不自动新建、同名多条不双删（文本块与 JSON 入口）、写后回读对账回滚。',
+    ref: 'audit3/yaml328/repro-before.md 与 repro-after.md；README v3.2.8',
+  },
+  {
+    file: 'src/ui/editor/session-part-08.js',
+    baselineOnly: true,
+    find: `            'comment', 'name'
+          ];`,
+    replace: `            'comment', 'name', 'uid', 'keep_index'
+          ];`,
+    why: '3.2.8：常驻/触发切换原地改（uid→内部id→归一名称）、同名不自动新建、同名多条不双删（文本块与 JSON 入口）、写后回读对账回滚。',
+    ref: 'audit3/yaml328/repro-before.md 与 repro-after.md；README v3.2.8',
+  },
+  {
+    file: 'src/ui/editor/session-part-08.js',
+    find: `                content: bodyLines.join('\\n').trim()
+              };
+            };
+            if (action === 'upsert' || action === 'update') {`,
+    replace: `                content: bodyLines.join('\\n').trim()
+              };
+            };
+            if (action === 'delete') {
+              // ★3.2.8：delete 块也解析元信息，让「同名多条 → 点名唯一保留者」的逃生口可达：
+              //   \`::: delete 名称\` 之后写 \`uid=3\` 或 \`keep_index=1\`，空行再写（可选）说明。
+              //   以前 delete 只构造 {action,key,content}，part-09 的 uid/keep_index 保留分支永远走不到。
+              const rd = _stripMeta(rawBody);
+              const _delOp = { action: 'delete', key: key, content: content };
+              if (rd && rd.meta) {
+                if (rd.meta.uid !== undefined) _delOp.uid = rd.meta.uid;
+                if (rd.meta.keep_index !== undefined) _delOp.keep_index = rd.meta.keep_index;
+              }
+              ops.push(_delOp);
+              continue;
+            }
+            if (action === 'upsert' || action === 'update') {`,
+    why: '3.2.8：常驻/触发切换原地改（uid→内部id→归一名称）、同名不自动新建、同名多条不双删（文本块与 JSON 入口）、写后回读对账回滚。',
+    ref: 'audit3/yaml328/repro-before.md 与 repro-after.md；README v3.2.8',
+  },
+  {
+    file: 'src/ui/editor/session-part-08.js',
+    baselineOnly: true,
+    find: `              content: bodyLines.join('\\n').trim()
+            };
+          };
+          if (action === 'upsert' || action === 'update') {`,
+    replace: `              content: bodyLines.join('\\n').trim()
+            };
+          };
+          if (action === 'delete') {
+            // ★3.2.8：delete 块也解析元信息，让「同名多条 → 点名唯一保留者」的逃生口可达：
+            //   \`::: delete 名称\` 之后写 \`uid=3\` 或 \`keep_index=1\`，空行再写（可选）说明。
+            //   以前 delete 只构造 {action,key,content}，part-09 的 uid/keep_index 保留分支永远走不到。
+            const rd = _stripMeta(rawBody);
+            const _delOp = { action: 'delete', key: key, content: content };
+            if (rd && rd.meta) {
+              if (rd.meta.uid !== undefined) _delOp.uid = rd.meta.uid;
+              if (rd.meta.keep_index !== undefined) _delOp.keep_index = rd.meta.keep_index;
+            }
+            ops.push(_delOp);
+            continue;
+          }
+          if (action === 'upsert' || action === 'update') {`,
+    why: '3.2.8：常驻/触发切换原地改（uid→内部id→归一名称）、同名不自动新建、同名多条不双删（文本块与 JSON 入口）、写后回读对账回滚。',
+    ref: 'audit3/yaml328/repro-before.md 与 repro-after.md；README v3.2.8',
+  },
+  {
+    file: 'src/ui/editor/session-part-09.js',
+    find: `              if (_fuzzyCands.length === 1) foundIdx = _fuzzyCands[0];
+            }
+          }
+
+          if (foundIdx >= 0) {`,
+    replace: `              if (_fuzzyCands.length === 1) foundIdx = _fuzzyCands[0];
+            }
+          }
+
+          // ★3.2.8：精确名未命中时的「同一身份」回退——NFKC（全角→半角）+ 去空白 + 去装饰 后相同，即视为同一条。
+          //   用户实况：把条目从「触发」改成「常驻」后，卡里多出一条除常驻/触发外完全一样的条目——
+          //   写盘/落库只认「原样注释名」，AI 回写的名字多一点空格或全角括号就对不上，upsert 于是走「新建」。
+          //   规则：①归一名称精确命中且唯一 → 原地改；②命中多条 → 拒绝并点名；③一条都没有但存在同核心名 →
+          //   报「疑似同名不同源」，不自动新建（交给人）。
+          let _nameDupCands = [];
+          if (foundIdx < 0) {
+            const _nrm = function(c) {
+              let t = String(c == null ? '' : c);
+              try { t = t.normalize('NFKC'); } catch (_eNrm) {}
+              t = t.replace(/[\\s\\u3000]+/g, '').toLowerCase();
+              return t.replace(/^[<\\[【⟦『「〈《\\(\\[{]+|[>\\]】⟧』」〉》\\)\\]}]+$/g, '');
+            };
+            const _nk2 = _nrm(cleanComment);
+            if (_nk2) {
+              for (let fi3 = 0; fi3 < cd.character_book.entries.length; fi3++) {
+                if (_nrm(cd.character_book.entries[fi3] && cd.character_book.entries[fi3].comment) === _nk2) _nameDupCands.push(fi3);
+              }
+            }
+            if (_nameDupCands.length === 1) {
+              foundIdx = _nameDupCands[0];
+              changeLog._fuzzyHits = changeLog._fuzzyHits || [];
+              changeLog._fuzzyHits.push('⟦' + op.key + '⟧ 精确名未命中，按归一名称（全半角/空格/装饰）原地更新『' + cd.character_book.entries[foundIdx].comment + '』，未新建条目');
+            }
+          }
+          if (foundIdx >= 0) {`,
+    why: '3.2.8：常驻/触发切换原地改（uid→内部id→归一名称）、同名不自动新建、同名多条不双删（文本块与 JSON 入口）、写后回读对账回滚。',
+    ref: 'audit3/yaml328/repro-before.md 与 repro-after.md；README v3.2.8',
+  },
+  {
+    file: 'src/ui/editor/session-part-09.js',
+    baselineOnly: true,
+    find: `            if (_fuzzyCands.length === 1) foundIdx = _fuzzyCands[0];
+          }
+        }
+
+        if (foundIdx >= 0) {`,
+    replace: `            if (_fuzzyCands.length === 1) foundIdx = _fuzzyCands[0];
+          }
+        }
+
+        // ★3.2.8：精确名未命中时的「同一身份」回退——NFKC（全角→半角）+ 去空白 + 去装饰 后相同，即视为同一条。
+        //   用户实况：把条目从「触发」改成「常驻」后，卡里多出一条除常驻/触发外完全一样的条目——
+        //   写盘/落库只认「原样注释名」，AI 回写的名字多一点空格或全角括号就对不上，upsert 于是走「新建」。
+        //   规则：①归一名称精确命中且唯一 → 原地改；②命中多条 → 拒绝并点名；③一条都没有但存在同核心名 →
+        //   报「疑似同名不同源」，不自动新建（交给人）。
+        let _nameDupCands = [];
+        if (foundIdx < 0) {
+          const _nrm = function(c) {
+            let t = String(c == null ? '' : c);
+            try { t = t.normalize('NFKC'); } catch (_eNrm) {}
+            t = t.replace(/[\\s\\u3000]+/g, '').toLowerCase();
+            return t.replace(/^[<\\[【⟦『「〈《\\(\\[{]+|[>\\]】⟧』」〉》\\)\\]}]+$/g, '');
+          };
+          const _nk2 = _nrm(cleanComment);
+          if (_nk2) {
+            for (let fi3 = 0; fi3 < cd.character_book.entries.length; fi3++) {
+              if (_nrm(cd.character_book.entries[fi3] && cd.character_book.entries[fi3].comment) === _nk2) _nameDupCands.push(fi3);
+            }
+          }
+          if (_nameDupCands.length === 1) {
+            foundIdx = _nameDupCands[0];
+            changeLog._fuzzyHits = changeLog._fuzzyHits || [];
+            changeLog._fuzzyHits.push('⟦' + op.key + '⟧ 精确名未命中，按归一名称（全半角/空格/装饰）原地更新『' + cd.character_book.entries[foundIdx].comment + '』，未新建条目');
+          }
+        }
+        if (foundIdx >= 0) {`,
+    why: '3.2.8：常驻/触发切换原地改（uid→内部id→归一名称）、同名不自动新建、同名多条不双删（文本块与 JSON 入口）、写后回读对账回滚。',
+    ref: 'audit3/yaml328/repro-before.md 与 repro-after.md；README v3.2.8',
+  },
+  {
+    file: 'src/ui/editor/session-part-09.js',
+    find: `                changeLog._opErrors.push('🔒【update 未命中】「' + op.key + '」——不存在该条目（可用 \`_action: read\` 查看现有条目名后重发）');
+              }
+            } else {
+              const newEntry = Object.assign({`,
+    replace: `                changeLog._opErrors.push('🔒【update 未命中】「' + op.key + '」——不存在该条目（可用 \`_action: read\` 查看现有条目名后重发）');
+              }
+            } else {
+              // ★3.2.8：新建前先查「同名（归一/去装饰）」——命中多条的已在上面拒绝；这里再兜一层：
+              //   任何同名条目存在（哪怕名字被改了装饰），都不自动新建，报「疑似同名不同源」交给人。
+              if (_nameDupCands.length > 1) {
+                changeLog._opErrors = changeLog._opErrors || [];
+                changeLog._opErrors.push('🛑【拒绝新建·疑似重复】「' + (op.key || '') + '」归一后命中 ' + _nameDupCands.length + ' 条条目（' +
+                  _nameDupCands.map(function(x2) { return '#' + x2 + '「' + String(cd.character_book.entries[x2].comment || '') + '」'; }).join('、') +
+                  '）——未新建、未删除任何条目；请先在预览里人工确认哪一条是唯一保留者。');
+                return false;
+              }
+              // ② 同核心名（再剥尾部「（…/…）」说明）存在 → 疑似同名不同源，仍不自动加
+              let _coreCands = [];
+              {
+                const _coreOf = function(c) {
+                  let t = String(c == null ? '' : c);
+                  try { t = t.normalize('NFKC'); } catch (_eC2) {}
+                  t = t.replace(/[\\s\\u3000]+/g, '').toLowerCase();
+                  t = t.replace(/^[<\\[【⟦『「〈《\\(\\[{]+|[>\\]】⟧』」〉》\\)\\]}]+$/g, '');
+                  t = t.replace(/[（(][^（()）]{0,16}[)）]$/g, '');
+                  return t;
+                };
+                const _cc = _coreOf(cleanComment);
+                if (_cc && _cc.length >= 2) {
+                  for (let fi4 = 0; fi4 < cd.character_book.entries.length; fi4++) {
+                    if (_coreOf(cd.character_book.entries[fi4] && cd.character_book.entries[fi4].comment) === _cc) _coreCands.push(fi4);
+                  }
+                }
+              }
+              if (_coreCands.length > 0) {
+                changeLog._opErrors = changeLog._opErrors || [];
+                changeLog._opErrors.push('🛑【拒绝新建·疑似同名不同源】「' + (op.key || '') + '」与已有条目 ' +
+                  _coreCands.map(function(x3) { return '#' + x3 + '「' + String(cd.character_book.entries[x3].comment || '') + '」'; }).join('、') +
+                  ' 同名（只差装饰/说明后缀）——未新建。若确实要新增同名的另一条，请先改名区分；若要改这条，请用 \`_action: update\` 并写出与现有条目完全一致的名称。');
+                return false;
+              }
+              const newEntry = Object.assign({`,
+    why: '3.2.8：常驻/触发切换原地改（uid→内部id→归一名称）、同名不自动新建、同名多条不双删（文本块与 JSON 入口）、写后回读对账回滚。',
+    ref: 'audit3/yaml328/repro-before.md 与 repro-after.md；README v3.2.8',
+  },
+  {
+    file: 'src/ui/editor/session-part-09.js',
+    baselineOnly: true,
+    find: `              changeLog._opErrors.push('🔒【update 未命中】「' + op.key + '」——不存在该条目（可用 \`_action: read\` 查看现有条目名后重发）');
+            }
+          } else {
+            const newEntry = Object.assign({`,
+    replace: `              changeLog._opErrors.push('🔒【update 未命中】「' + op.key + '」——不存在该条目（可用 \`_action: read\` 查看现有条目名后重发）');
+            }
+          } else {
+            // ★3.2.8：新建前先查「同名（归一/去装饰）」——命中多条的已在上面拒绝；这里再兜一层：
+            //   任何同名条目存在（哪怕名字被改了装饰），都不自动新建，报「疑似同名不同源」交给人。
+            if (_nameDupCands.length > 1) {
+              changeLog._opErrors = changeLog._opErrors || [];
+              changeLog._opErrors.push('🛑【拒绝新建·疑似重复】「' + (op.key || '') + '」归一后命中 ' + _nameDupCands.length + ' 条条目（' +
+                _nameDupCands.map(function(x2) { return '#' + x2 + '「' + String(cd.character_book.entries[x2].comment || '') + '」'; }).join('、') +
+                '）——未新建、未删除任何条目；请先在预览里人工确认哪一条是唯一保留者。');
+              return false;
+            }
+            // ② 同核心名（再剥尾部「（…/…）」说明）存在 → 疑似同名不同源，仍不自动加
+            let _coreCands = [];
+            {
+              const _coreOf = function(c) {
+                let t = String(c == null ? '' : c);
+                try { t = t.normalize('NFKC'); } catch (_eC2) {}
+                t = t.replace(/[\\s\\u3000]+/g, '').toLowerCase();
+                t = t.replace(/^[<\\[【⟦『「〈《\\(\\[{]+|[>\\]】⟧』」〉》\\)\\]}]+$/g, '');
+                t = t.replace(/[（(][^（()）]{0,16}[)）]$/g, '');
+                return t;
+              };
+              const _cc = _coreOf(cleanComment);
+              if (_cc && _cc.length >= 2) {
+                for (let fi4 = 0; fi4 < cd.character_book.entries.length; fi4++) {
+                  if (_coreOf(cd.character_book.entries[fi4] && cd.character_book.entries[fi4].comment) === _cc) _coreCands.push(fi4);
+                }
+              }
+            }
+            if (_coreCands.length > 0) {
+              changeLog._opErrors = changeLog._opErrors || [];
+              changeLog._opErrors.push('🛑【拒绝新建·疑似同名不同源】「' + (op.key || '') + '」与已有条目 ' +
+                _coreCands.map(function(x3) { return '#' + x3 + '「' + String(cd.character_book.entries[x3].comment || '') + '」'; }).join('、') +
+                ' 同名（只差装饰/说明后缀）——未新建。若确实要新增同名的另一条，请先改名区分；若要改这条，请用 \`_action: update\` 并写出与现有条目完全一致的名称。');
+              return false;
+            }
+            const newEntry = Object.assign({`,
+    why: '3.2.8：常驻/触发切换原地改（uid→内部id→归一名称）、同名不自动新建、同名多条不双删（文本块与 JSON 入口）、写后回读对账回滚。',
+    ref: 'audit3/yaml328/repro-before.md 与 repro-after.md；README v3.2.8',
+  },
+  {
+    file: 'src/ui/editor/session-part-09.js',
+    find: `          let removeCount = 0;
+          const _deletedComments = []; // ★v200 实际被删条目的卡内 comment（登记 absent 观察用）
+          const strippedDk = dk.replace(/^[<\\[【⟦『「〈《\\(\\[{]+|[>\\]】⟧』」〉》\\)\\]}]+$/g, '').trim();
+          cd.character_book.entries = cd.character_book.entries.filter(function(e) {`,
+    replace: `          let removeCount = 0;
+          const _deletedComments = []; // ★v200 实际被删条目的卡内 comment（登记 absent 观察用）
+          const strippedDk = dk.replace(/^[<\\[【⟦『「〈《\\(\\[{]+|[>\\]】⟧』」〉》\\)\\]}]+$/g, '').trim();
+          // ★3.2.8：命中多条（同名重复）不再「一起删」——那是数据丢失级的双删。
+          //   规则：命中 1 条 → 直接删；命中 >1 条 → 必须先点名唯一保留者（op.uid / op.keep_index）
+          //   才删其余；没点名就只出报告、绝不改结构（自检默认只报告）。
+          {
+            const _dm = [];
+            for (let _dmi = 0; _dmi < cd.character_book.entries.length; _dmi++) {
+              const _dme = cd.character_book.entries[_dmi];
+              if (!_dme || typeof _dme !== 'object') continue;
+              const _dek = E._opNormKey(_dme.comment || '');
+              const _dst = _dek.replace(/^[<\\[【⟦『「〈《\\(\\[{]+|[>\\]】⟧』」〉》\\)\\]}]+$/g, '').trim();
+              if ((_dek === dk) || (strippedDk && _dst && _dst === strippedDk)) _dm.push(_dmi);
+            }
+            if (_dm.length > 1) {
+              const _desc = _dm.map(function(_i3) {
+                const _e3 = cd.character_book.entries[_i3];
+                return '#' + _i3 + '「' + String(_e3.comment || '') + '」' + (typeof _e3.uid === 'number' ? ' uid=' + _e3.uid : ' uid=-');
+              }).join('、');
+              const _keepUid = (op.uid !== undefined && op.uid !== null && op.uid !== '') ? String(op.uid) : '';
+              const _keepIdx = (op.keep_index !== undefined && op.keep_index !== null && op.keep_index !== '') ? parseInt(op.keep_index) : -1;
+              let _keepAt = -1;
+              if (_keepUid) {
+                for (let _k = 0; _k < _dm.length; _k++) {
+                  if (String(cd.character_book.entries[_dm[_k]].uid) === _keepUid) { _keepAt = _dm[_k]; break; }
+                }
+              } else if (_keepIdx >= 0 && _dm.indexOf(_keepIdx) >= 0) {
+                _keepAt = _keepIdx;
+              }
+              if (_keepAt < 0) {
+                changeLog._opErrors = changeLog._opErrors || [];
+                changeLog._opErrors.push('🛑【删除被拒绝·疑似重复】「' + (op.key || '') + '」命中 ' + _dm.length + ' 条同名条目（' + _desc + '）。为防止一次删光，本次未删除任何条目——请先在预览里人工确认，若确实要删，请点名唯一保留者：\`::: delete ' + String(op.key || '') + '\` 加上 \`uid: <保留的 uid>\`（或 \`keep_index: <保留的下标>\`）。');
+                return _didModify;
+              }
+              // 点名了唯一保留者：只删其余，保留者原样留下
+              const _keepEntry = cd.character_book.entries[_keepAt];
+              cd.character_book.entries = cd.character_book.entries.filter(function(e, _ix2) {
+                if (_ix2 === _keepAt) return true;
+                const ek2 = E._opNormKey((e && e.comment) || '');
+                const _st2 = ek2.replace(/^[<\\[【⟦『「〈《\\(\\[{]+|[>\\]】⟧』」〉》\\)\\]}]+$/g, '').trim();
+                const hit = (ek2 === dk) || (strippedDk && _st2 && _st2 === strippedDk);
+                if (hit && e && e.comment) _deletedComments.push(String(e.comment));
+                return !hit;
+              });
+              removeCount = _deletedComments.length;
+              changeLog._opErrors = changeLog._opErrors || [];
+              changeLog._opErrors.push('🗑️【点名删除·保留一条】「' + (op.key || '') + '」按 uid/keep_index 保留「' + String(_keepEntry && _keepEntry.comment || '') + '」，已删除其余 ' + removeCount + ' 条重复同名条目。');
+              if (removeCount > 0) {
+                _didModify = true;
+                changeLog.deleted += removeCount;
+                _deletedComments.forEach(function(_dc2) { _hObserveAbsent('entry:' + _dc2.toLowerCase()); });
+                if (!changeLog._editedAssets) changeLog._editedAssets = [];
+                const _ak2 = 'entry:' + String(_keepEntry && _keepEntry.comment || op.key || '').toLowerCase();
+                if (changeLog._editedAssets.indexOf(_ak2) < 0) changeLog._editedAssets.push(_ak2);
+              }
+              return _didModify;
+            }
+          }
+          cd.character_book.entries = cd.character_book.entries.filter(function(e) {`,
+    why: '3.2.8：常驻/触发切换原地改（uid→内部id→归一名称）、同名不自动新建、同名多条不双删（文本块与 JSON 入口）、写后回读对账回滚。',
+    ref: 'audit3/yaml328/repro-before.md 与 repro-after.md；README v3.2.8',
+  },
+  {
+    file: 'src/ui/editor/session-part-09.js',
+    baselineOnly: true,
+    find: `        let removeCount = 0;
+        const _deletedComments = []; // ★v200 实际被删条目的卡内 comment（登记 absent 观察用）
+        const strippedDk = dk.replace(/^[<\\[【⟦『「〈《\\(\\[{]+|[>\\]】⟧』」〉》\\)\\]}]+$/g, '').trim();
+        cd.character_book.entries = cd.character_book.entries.filter(function(e) {`,
+    replace: `        let removeCount = 0;
+        const _deletedComments = []; // ★v200 实际被删条目的卡内 comment（登记 absent 观察用）
+        const strippedDk = dk.replace(/^[<\\[【⟦『「〈《\\(\\[{]+|[>\\]】⟧』」〉》\\)\\]}]+$/g, '').trim();
+        // ★3.2.8：命中多条（同名重复）不再「一起删」——那是数据丢失级的双删。
+        //   规则：命中 1 条 → 直接删；命中 >1 条 → 必须先点名唯一保留者（op.uid / op.keep_index）
+        //   才删其余；没点名就只出报告、绝不改结构（自检默认只报告）。
+        {
+          const _dm = [];
+          for (let _dmi = 0; _dmi < cd.character_book.entries.length; _dmi++) {
+            const _dme = cd.character_book.entries[_dmi];
+            if (!_dme || typeof _dme !== 'object') continue;
+            const _dek = E._opNormKey(_dme.comment || '');
+            const _dst = _dek.replace(/^[<\\[【⟦『「〈《\\(\\[{]+|[>\\]】⟧』」〉》\\)\\]}]+$/g, '').trim();
+            if ((_dek === dk) || (strippedDk && _dst && _dst === strippedDk)) _dm.push(_dmi);
+          }
+          if (_dm.length > 1) {
+            const _desc = _dm.map(function(_i3) {
+              const _e3 = cd.character_book.entries[_i3];
+              return '#' + _i3 + '「' + String(_e3.comment || '') + '」' + (typeof _e3.uid === 'number' ? ' uid=' + _e3.uid : ' uid=-');
+            }).join('、');
+            const _keepUid = (op.uid !== undefined && op.uid !== null && op.uid !== '') ? String(op.uid) : '';
+            const _keepIdx = (op.keep_index !== undefined && op.keep_index !== null && op.keep_index !== '') ? parseInt(op.keep_index) : -1;
+            let _keepAt = -1;
+            if (_keepUid) {
+              for (let _k = 0; _k < _dm.length; _k++) {
+                if (String(cd.character_book.entries[_dm[_k]].uid) === _keepUid) { _keepAt = _dm[_k]; break; }
+              }
+            } else if (_keepIdx >= 0 && _dm.indexOf(_keepIdx) >= 0) {
+              _keepAt = _keepIdx;
+            }
+            if (_keepAt < 0) {
+              changeLog._opErrors = changeLog._opErrors || [];
+              changeLog._opErrors.push('🛑【删除被拒绝·疑似重复】「' + (op.key || '') + '」命中 ' + _dm.length + ' 条同名条目（' + _desc + '）。为防止一次删光，本次未删除任何条目——请先在预览里人工确认，若确实要删，请点名唯一保留者：\`::: delete ' + String(op.key || '') + '\` 加上 \`uid: <保留的 uid>\`（或 \`keep_index: <保留的下标>\`）。');
+              return _didModify;
+            }
+            // 点名了唯一保留者：只删其余，保留者原样留下
+            const _keepEntry = cd.character_book.entries[_keepAt];
+            cd.character_book.entries = cd.character_book.entries.filter(function(e, _ix2) {
+              if (_ix2 === _keepAt) return true;
+              const ek2 = E._opNormKey((e && e.comment) || '');
+              const _st2 = ek2.replace(/^[<\\[【⟦『「〈《\\(\\[{]+|[>\\]】⟧』」〉》\\)\\]}]+$/g, '').trim();
+              const hit = (ek2 === dk) || (strippedDk && _st2 && _st2 === strippedDk);
+              if (hit && e && e.comment) _deletedComments.push(String(e.comment));
+              return !hit;
+            });
+            removeCount = _deletedComments.length;
+            changeLog._opErrors = changeLog._opErrors || [];
+            changeLog._opErrors.push('🗑️【点名删除·保留一条】「' + (op.key || '') + '」按 uid/keep_index 保留「' + String(_keepEntry && _keepEntry.comment || '') + '」，已删除其余 ' + removeCount + ' 条重复同名条目。');
+            if (removeCount > 0) {
+              _didModify = true;
+              changeLog.deleted += removeCount;
+              _deletedComments.forEach(function(_dc2) { _hObserveAbsent('entry:' + _dc2.toLowerCase()); });
+              if (!changeLog._editedAssets) changeLog._editedAssets = [];
+              const _ak2 = 'entry:' + String(_keepEntry && _keepEntry.comment || op.key || '').toLowerCase();
+              if (changeLog._editedAssets.indexOf(_ak2) < 0) changeLog._editedAssets.push(_ak2);
+            }
+            return _didModify;
+          }
+        }
+        cd.character_book.entries = cd.character_book.entries.filter(function(e) {`,
+    why: '3.2.8：常驻/触发切换原地改（uid→内部id→归一名称）、同名不自动新建、同名多条不双删（文本块与 JSON 入口）、写后回读对账回滚。',
+    ref: 'audit3/yaml328/repro-before.md 与 repro-after.md；README v3.2.8',
+  },
+  {
+    file: 'src/worldbook/normalize.js',
+    find: `              if (exactMatches.length > 0) {`,
+    replace: `              if (exactMatches.length > 1) {
+                // ★3.2.8：同名多条（疑似重复）不再「一起删」——JSON deleted_entries 入口以前 toDelete=exactMatches
+                //   会把两条同名条目一起删光（用户实况：自检后一条不留）。这里改为拒绝并点名，交给人确认。
+                console.warn('[mergePartial] 删除"' + entryKey + '"精确命中' + exactMatches.length + '条同名条目，已拒绝（防止一次删光）');
+                changeLog._deleteFailures = changeLog._deleteFailures || [];
+                changeLog._deleteFailures.push(String(entryKey || '').slice(0, 120) + '（同名 ' + exactMatches.length +
+                  ' 条：' + exactMatches.map(function(_ei) {
+                    const _ee = cd.character_book.entries[_ei] || {};
+                    return '#' + _ei + (typeof _ee.uid === 'number' ? ' uid=' + _ee.uid : '');
+                  }).join('、') + '；已拒绝，请先人工确认唯一保留者）');
+              } else if (exactMatches.length > 0) {`,
+    why: '3.2.8：常驻/触发切换原地改（uid→内部id→归一名称）、同名不自动新建、同名多条不双删（文本块与 JSON 入口）、写后回读对账回滚。',
+    ref: 'audit3/yaml328/repro-before.md 与 repro-after.md；README v3.2.8',
+  },
+  {
+    file: 'src/worldbook/normalize.js',
+    baselineOnly: true,
+    find: `              if (exactMatches.length > 0) {`,
+    replace: `              if (exactMatches.length > 1) {
+                // ★3.2.8：同名多条（疑似重复）不再「一起删」——JSON deleted_entries 入口以前 toDelete=exactMatches
+                //   会把两条同名条目一起删光（用户实况：自检后一条不留）。这里改为拒绝并点名，交给人确认。
+                console.warn('[mergePartial] 删除"' + entryKey + '"精确命中' + exactMatches.length + '条同名条目，已拒绝（防止一次删光）');
+                changeLog._deleteFailures = changeLog._deleteFailures || [];
+                changeLog._deleteFailures.push(String(entryKey || '').slice(0, 120) + '（同名 ' + exactMatches.length +
+                  ' 条：' + exactMatches.map(function(_ei) {
+                    const _ee = cd.character_book.entries[_ei] || {};
+                    return '#' + _ei + (typeof _ee.uid === 'number' ? ' uid=' + _ee.uid : '');
+                  }).join('、') + '；已拒绝，请先人工确认唯一保留者）');
+              } else if (exactMatches.length > 0) {`,
+    why: '3.2.8：常驻/触发切换原地改（uid→内部id→归一名称）、同名不自动新建、同名多条不双删（文本块与 JSON 入口）、写后回读对账回滚。',
+    ref: 'audit3/yaml328/repro-before.md 与 repro-after.md；README v3.2.8',
+  },
+  {
+    file: 'src/core/errors.js',
+    find: `          issues.push({ level: 'warn', code: 'ENTRY_DUPLICATE', msg: '条目「' + cmt + '」与之前的条目重复', comment: cmt });`,
+    replace: `          // ★3.2.8：同名重复只报告、不改结构——并点名「疑似重复」的全部具体条目，
+          //   由人指定唯一保留者后再删（旧行为下 AI 会把同名两条一起删掉，一条不留）。
+          const _prevRec = seenComments[norm];
+          const _sameBody = _prevRec && String(_prevRec.content || '').trim() === String(e.content || '').trim();
+          issues.push({
+            level: 'warn',
+            code: _sameBody ? 'ENTRY_DUPLICATE_SUSPECT' : 'ENTRY_DUPLICATE',
+            msg: '条目「' + cmt + '」（#' + i + (typeof e.uid === 'number' ? ' uid=' + e.uid : '') + '）与 #' + (_prevRec ? _prevRec.idx : '?') +
+              (typeof _prevRec.content === 'string' && _prevRec.content.trim() === String(e.content || '').trim() ? ' 内容完全相同' : ' 同名但内容不同') +
+              '——疑似重复，未自动删除；请在预览里确认唯一保留者',
+            comment: cmt
+          });`,
+    why: '3.2.8：常驻/触发切换原地改（uid→内部id→归一名称）、同名不自动新建、同名多条不双删（文本块与 JSON 入口）、写后回读对账回滚。',
+    ref: 'audit3/yaml328/repro-before.md 与 repro-after.md；README v3.2.8',
+  },
+  {
+    file: 'src/core/errors.js',
+    baselineOnly: true,
+    find: `          issues.push({ level: 'warn', code: 'ENTRY_DUPLICATE', msg: '条目「' + cmt + '」与之前的条目重复', comment: cmt });`,
+    replace: `          // ★3.2.8：同名重复只报告、不改结构——并点名「疑似重复」的全部具体条目，
+          //   由人指定唯一保留者后再删（旧行为下 AI 会把同名两条一起删掉，一条不留）。
+          const _prevRec = seenComments[norm];
+          const _sameBody = _prevRec && String(_prevRec.content || '').trim() === String(e.content || '').trim();
+          issues.push({
+            level: 'warn',
+            code: _sameBody ? 'ENTRY_DUPLICATE_SUSPECT' : 'ENTRY_DUPLICATE',
+            msg: '条目「' + cmt + '」（#' + i + (typeof e.uid === 'number' ? ' uid=' + e.uid : '') + '）与 #' + (_prevRec ? _prevRec.idx : '?') +
+              (typeof _prevRec.content === 'string' && _prevRec.content.trim() === String(e.content || '').trim() ? ' 内容完全相同' : ' 同名但内容不同') +
+              '——疑似重复，未自动删除；请在预览里确认唯一保留者',
+            comment: cmt
+          });`,
+    why: '3.2.8：常驻/触发切换原地改（uid→内部id→归一名称）、同名不自动新建、同名多条不双删（文本块与 JSON 入口）、写后回读对账回滚。',
+    ref: 'audit3/yaml328/repro-before.md 与 repro-after.md；README v3.2.8',
+  },
+  {
+    file: 'src/core/errors.js',
+    find: `        seenComments[norm] = true;`,
+    replace: `        seenComments[norm] = { idx: i, content: String(e.content || '') };`,
+    why: '3.2.8：常驻/触发切换原地改（uid→内部id→归一名称）、同名不自动新建、同名多条不双删（文本块与 JSON 入口）、写后回读对账回滚。',
+    ref: 'audit3/yaml328/repro-before.md 与 repro-after.md；README v3.2.8',
+  },
+  {
+    file: 'src/core/errors.js',
+    baselineOnly: true,
+    find: `        seenComments[norm] = true;`,
+    replace: `        seenComments[norm] = { idx: i, content: String(e.content || '') };`,
+    why: '3.2.8：常驻/触发切换原地改（uid→内部id→归一名称）、同名不自动新建、同名多条不双删（文本块与 JSON 入口）、写后回读对账回滚。',
+    ref: 'audit3/yaml328/repro-before.md 与 repro-after.md；README v3.2.8',
+  },
+  {
+    file: 'src/st/tavern-worldbook.js',
+    find: `export function _wiEntryMatch(worldbookName, targetName, oldEntry) {
+    const target = _normWiPath('/Worldbooks/' + worldbookName + '/' + (targetName || ''));
+    if (!target) return false;
+    const byComment = _normWiPath('/Worldbooks/' + worldbookName + '/' + ((oldEntry && oldEntry.comment) || ''));
+    const byName = _normWiPath('/Worldbooks/' + worldbookName + '/' + ((oldEntry && oldEntry.name) || ''));
+    return byComment === target || byName === target;
+  }`,
+    replace: `  export function _wiEntryMatch(worldbookName, targetName, oldEntry) {
+    // ★3.2.8：条目名归一——NFKC（全角→半角）+ 去空白 + 小写；再剥装饰与尾部（…）说明。
+    //   用户实况：把条目从「触发」改成「常驻」后写盘多出一条「除常驻/触发外完全一样」的条目，
+    //   根因是写盘只按原样路径名匹配，名字多一个空格/全角括号就判新条目 → 未命中就追加。
+    //   这里定义成函数内局部函数（不新增模块级/顶层声明），供本函数与 _tavernWriteWorldbook 各用一份。
+    const _wiNormName = function(n) {
+      let t = String(n == null ? '' : n);
+      try { t = t.normalize('NFKC'); } catch (_eNF) { /* 老引擎没有 normalize */ }
+      return t.replace(/[\\s\\u3000]+/g, '').toLowerCase();
+    };
+    const _wiCoreName = function(n) {
+      let t = _wiNormName(n);
+      t = t.replace(/^[<\\[【⟦『「〈《\\(\\[{]+|[>\\]】⟧』」〉》\\)\\]}]+$/g, '');
+      t = t.replace(/[（(][^（()）]{0,12}[)）]$/g, '');
+      return t;
+    };
+    const target = _normWiPath('/Worldbooks/' + worldbookName + '/' + (targetName || ''));
+    if (!target) return false;
+    const byComment = _normWiPath('/Worldbooks/' + worldbookName + '/' + ((oldEntry && oldEntry.comment) || ''));
+    const byName = _normWiPath('/Worldbooks/' + worldbookName + '/' + ((oldEntry && oldEntry.name) || ''));
+    if (byComment === target || byName === target) return true;
+    // ★3.2.8：原样路径没对上时，再用归一名称精确比对（空格/全半角/大小写差异不再算「新条目」）
+    const nt = _wiNormName(targetName);
+    if (!nt) return false;
+    return _wiNormName(oldEntry && (oldEntry.name || oldEntry.comment)) === nt;
+  }`,
+    why: '3.2.8：常驻/触发切换原地改（uid→内部id→归一名称）、同名不自动新建、同名多条不双删（文本块与 JSON 入口）、写后回读对账回滚。',
+    ref: 'audit3/yaml328/repro-before.md 与 repro-after.md；README v3.2.8',
+  },
+  {
+    file: 'src/st/tavern-worldbook.js',
+    baselineOnly: true,
+    find: `  function _wiEntryMatch(worldbookName, targetName, oldEntry) {
+    const target = _normWiPath('/Worldbooks/' + worldbookName + '/' + (targetName || ''));
+    if (!target) return false;
+    const byComment = _normWiPath('/Worldbooks/' + worldbookName + '/' + ((oldEntry && oldEntry.comment) || ''));
+    const byName = _normWiPath('/Worldbooks/' + worldbookName + '/' + ((oldEntry && oldEntry.name) || ''));
+    return byComment === target || byName === target;
+  }`,
+    replace: `    function _wiEntryMatch(worldbookName, targetName, oldEntry) {
+    // ★3.2.8：条目名归一——NFKC（全角→半角）+ 去空白 + 小写；再剥装饰与尾部（…）说明。
+    //   用户实况：把条目从「触发」改成「常驻」后写盘多出一条「除常驻/触发外完全一样」的条目，
+    //   根因是写盘只按原样路径名匹配，名字多一个空格/全角括号就判新条目 → 未命中就追加。
+    //   这里定义成函数内局部函数（不新增模块级/顶层声明），供本函数与 _tavernWriteWorldbook 各用一份。
+    const _wiNormName = function(n) {
+      let t = String(n == null ? '' : n);
+      try { t = t.normalize('NFKC'); } catch (_eNF) { /* 老引擎没有 normalize */ }
+      return t.replace(/[\\s\\u3000]+/g, '').toLowerCase();
+    };
+    const _wiCoreName = function(n) {
+      let t = _wiNormName(n);
+      t = t.replace(/^[<\\[【⟦『「〈《\\(\\[{]+|[>\\]】⟧』」〉》\\)\\]}]+$/g, '');
+      t = t.replace(/[（(][^（()）]{0,12}[)）]$/g, '');
+      return t;
+    };
+    const target = _normWiPath('/Worldbooks/' + worldbookName + '/' + (targetName || ''));
+    if (!target) return false;
+    const byComment = _normWiPath('/Worldbooks/' + worldbookName + '/' + ((oldEntry && oldEntry.comment) || ''));
+    const byName = _normWiPath('/Worldbooks/' + worldbookName + '/' + ((oldEntry && oldEntry.name) || ''));
+    if (byComment === target || byName === target) return true;
+    // ★3.2.8：原样路径没对上时，再用归一名称精确比对（空格/全半角/大小写差异不再算「新条目」）
+    const nt = _wiNormName(targetName);
+    if (!nt) return false;
+    return _wiNormName(oldEntry && (oldEntry.name || oldEntry.comment)) === nt;
+  }`,
+    why: '3.2.8：常驻/触发切换原地改（uid→内部id→归一名称）、同名不自动新建、同名多条不双删（文本块与 JSON 入口）、写后回读对账回滚。',
+    ref: 'audit3/yaml328/repro-before.md 与 repro-after.md；README v3.2.8',
+  },
+  {
+    file: 'src/st/tavern-worldbook.js',
+    find: `export async function _tavernWriteWorldbook(worldbookName, entries) {
+    const SOURCE_TAG = 'modelo-char-generator';
+    const getWorldbookNames = _tavernFn('getWorldbookNames');
+    const getWorldbook = _tavernFn('getWorldbook');
+    const createWorldbook = _tavernFn('createWorldbook');
+    const updateWorldbookWith = _tavernFn('updateWorldbookWith');
+    const createWorldbookEntries = _tavernFn('createWorldbookEntries');
+
+    // ===== 步骤0：写入前条目列表（不再自动包裹 <名称_idN> 标签）=====
+    // ★3.1.65：用户反馈——导入酒馆后条目正文里出现的 <自定义条目_id1> 是插件写入时自己加的，
+    //   不需要。此处只做浅拷贝，正文保持原样（AI/作者自己写进内容的标签原样保留）。
+    //   MVU 系统条目本来就不包裹，行为不变。assignAndWrapTagIds 保留给其它路径复用。
+    const wrappedEntries = (entries || []).slice();
+
+    // ===== 修复Bug2：转换为酒馆助手 WorldbookEntry 新格式（name 替代 comment） =====
+    let converted = wrappedEntries.map(function(e, i) {
+      return _convertToWorldbookEntry(e, i, SOURCE_TAG);
+    });
+    // ===== 写入前强制 sanitize：确保所有条目/position/strategy 是对象，过滤字符串/null =====
+    converted = _sanitizeWorldbookEntriesForWrite(converted);
+    if (WRITER_DEBUG) console.log('[写卡诊断] 世界书转换后条目：', converted.map(function(e) {
+      const _isConst = !!(e.strategy && e.strategy.type === 'constant');
+      return (e.name || '?') + '(content:' + (e.content || '').length + '字,enabled:' + e.enabled + ',constant:' + _isConst + ')';
+    }));
+
+    // ===== 修复Bug1：确保世界书存在（createWorldbookEntries / updateWorldbookWith 要求世界书已存在，
+    //                  否则抛错——这正是"只写入开场白和角色描述、不生成世界书、不关联到角色卡"的根因） =====
+    let exists = false;
+    if (getWorldbookNames) {
+      try {
+        const names = await getWorldbookNames();
+        exists = !!(names && names.indexOf(worldbookName) >= 0);
+      } catch (_e) {}
+    }
+    if (!exists && getWorldbook) {
+      try {
+        // ⚠️部分 ST 版本对不存在的世界书 resolve 出 {}（不抛错），需用返回内容判空，
+        // 否则会误判已存在、跳过 createWorldbook，随后 updateWorldbookWith 失败。
+        const _wb = await getWorldbook(worldbookName);
+        exists = !!( _wb && (Array.isArray(_wb) ? _wb.length > 0 : Object.keys(_wb).length > 0));
+      } catch (_e) {
+        exists = false;
+      }
+    }
+    if (!exists) {
+      if (!createWorldbook) throw new Error('酒馆不支持 createWorldbook API，无法创建世界书');
+      // createWorldbook 在世界书已存在时会替换(清空)内容，故仅在不存在时调用
+      await createWorldbook(worldbookName);
+    }
+
+    // ===== 去重写入：按 name/comment 路径匹配，命中则覆盖，未命中才追加 =====
+    // （参考 javascript-format 的 ba + updateWorldbookWith 实现，避免条目叠加）
+    if (updateWorldbookWith) {
+      await updateWorldbookWith(worldbookName, function(oldEntries) {
+        const list = (oldEntries || []).slice();
+        for (let i = 0; i < converted.length; i++) {
+          const newEntry = converted[i];
+          let idx = -1;
+          for (let j = 0; j < list.length; j++) {
+            if (_wiEntryMatch(worldbookName, newEntry.name, list[j])) {
+              idx = j;
+              break;
+            }
+          }
+          if (idx >= 0) {
+            // 命中同名条目：保留原 uid/displayIndex 等元数据，覆盖内容与配置
+            const _oldEntry = list[idx] || {};
+            const _merged = Object.assign({}, _oldEntry, newEntry);
+            // ★3.1.65 深度保护：卡内 depth 不是「AI 显式改的」时（infer 推断 / 模板 / 历史值），
+            //   沿用酒馆侧现值。修掉用户实况「在酒馆里手改 @D，写卡器一改内容就被压回去」。
+            const _depthExplicit = (newEntry && newEntry._depthExplicit === true) ||
+              !!(newEntry && newEntry.extensions && newEntry.extensions._depthExplicit === true);
+            if (!_depthExplicit) {
+              const _oldDepth = (typeof _oldEntry.depth === 'number' && isFinite(_oldEntry.depth)) ? _oldEntry.depth
+                : ((_oldEntry.position && typeof _oldEntry.position === 'object' &&
+                    typeof _oldEntry.position.depth === 'number') ? _oldEntry.position.depth : null);
+              if (_oldDepth !== null && _oldDepth !== undefined && isFinite(_oldDepth)) {
+                _merged.depth = _oldDepth;
+                if (_merged.position && typeof _merged.position === 'object' && !Array.isArray(_merged.position)) {
+                  _merged.position.depth = _oldDepth;
+                }
+              }
+            }
+            delete _merged._depthExplicit;
+            list[idx] = _merged;
+          } else {
+            // 未命中：追加新条目
+            list.push(newEntry);
+          }
+        }
+        // ===== 回调返回前再统一 sanitize：oldEntries 可能含 position=字符串/空字符串 的旧条目，避免酒馆写 .depth 时炸 =====
+        return _sanitizeWorldbookEntriesForWrite(list);
+      }, {
+        render: 'immediate'
+      });
+    } else if (createWorldbookEntries) {
+      // 回退兜底：无 updateWorldbookWith 时走追加（旧版本可能叠加）
+      await createWorldbookEntries(worldbookName, converted, {
+        render: 'immediate'
+      });
+    } else {
+      throw new Error('酒馆不支持 updateWorldbookWith / createWorldbookEntries API');
+    }
+  }`,
+    replace: `export async function _tavernWriteWorldbook(worldbookName, entries) {
+    const SOURCE_TAG = 'modelo-char-generator';
+    const getWorldbookNames = _tavernFn('getWorldbookNames');
+    const getWorldbook = _tavernFn('getWorldbook');
+    const createWorldbook = _tavernFn('createWorldbook');
+    const updateWorldbookWith = _tavernFn('updateWorldbookWith');
+    const createWorldbookEntries = _tavernFn('createWorldbookEntries');
+
+    // ===== 步骤0：写入前条目列表（不再自动包裹 <名称_idN> 标签）=====
+    // ★3.1.65：用户反馈——导入酒馆后条目正文里出现的 <自定义条目_id1> 是插件写入时自己加的，
+    //   不需要。此处只做浅拷贝，正文保持原样（AI/作者自己写进内容的标签原样保留）。
+    //   MVU 系统条目本来就不包裹，行为不变。assignAndWrapTagIds 保留给其它路径复用。
+    const wrappedEntries = (entries || []).slice();
+    // ★3.2.8：写盘侧同名判定用的归一/去装饰函数（与 _wiEntryMatch 内同名同实现，但作用域独立，
+    //   不新增模块级声明，基线侧等价补丁保持 0 差异）。
+    const _wiNormName = function(n) {
+      let t = String(n == null ? '' : n);
+      try { t = t.normalize('NFKC'); } catch (_eNF2) { /* 老引擎没有 normalize */ }
+      return t.replace(/[\\s\\u3000]+/g, '').toLowerCase();
+    };
+    const _wiCoreName = function(n) {
+      let t = _wiNormName(n);
+      t = t.replace(/^[<\\[【⟦『「〈《\\(\\[{]+|[>\\]】⟧』」〉》\\)\\]}]+$/g, '');
+      t = t.replace(/[（(][^（()）]{0,12}[)）]$/g, '');
+      return t;
+    };
+
+    // ===== 修复Bug2：转换为酒馆助手 WorldbookEntry 新格式（name 替代 comment） =====
+    let converted = wrappedEntries.map(function(e, i) {
+      return _convertToWorldbookEntry(e, i, SOURCE_TAG);
+    });
+    // ===== 写入前强制 sanitize：确保所有条目/position/strategy 是对象，过滤字符串/null =====
+    converted = _sanitizeWorldbookEntriesForWrite(converted);
+    if (WRITER_DEBUG) console.log('[写卡诊断] 世界书转换后条目：', converted.map(function(e) {
+      const _isConst = !!(e.strategy && e.strategy.type === 'constant');
+      return (e.name || '?') + '(content:' + (e.content || '').length + '字,enabled:' + e.enabled + ',constant:' + _isConst + ')';
+    }));
+
+    // ===== 修复Bug1：确保世界书存在（createWorldbookEntries / updateWorldbookWith 要求世界书已存在，
+    //                  否则抛错——这正是"只写入开场白和角色描述、不生成世界书、不关联到角色卡"的根因） =====
+    let exists = false;
+    if (getWorldbookNames) {
+      try {
+        const names = await getWorldbookNames();
+        exists = !!(names && names.indexOf(worldbookName) >= 0);
+      } catch (_e) {}
+    }
+    if (!exists && getWorldbook) {
+      try {
+        // ⚠️部分 ST 版本对不存在的世界书 resolve 出 {}（不抛错），需用返回内容判空，
+        // 否则会误判已存在、跳过 createWorldbook，随后 updateWorldbookWith 失败。
+        const _wb = await getWorldbook(worldbookName);
+        exists = !!( _wb && (Array.isArray(_wb) ? _wb.length > 0 : Object.keys(_wb).length > 0));
+      } catch (_e) {
+        exists = false;
+      }
+    }
+    if (!exists) {
+      if (!createWorldbook) throw new Error('酒馆不支持 createWorldbook API，无法创建世界书');
+      // createWorldbook 在世界书已存在时会替换(清空)内容，故仅在不存在时调用
+      await createWorldbook(worldbookName);
+    }
+
+    // ===== 去重写入：按 name/comment 路径匹配，命中则覆盖，未命中才追加 =====
+    // （参考 javascript-format 的 ba + updateWorldbookWith 实现，避免条目叠加）
+    // ★3.2.8：写盘前快照（写后回读对账、不一致回滚的唯一依据）
+    let _wbBeforeList = null;
+    try { if (getWorldbook) { const _wb0 = await getWorldbook(worldbookName); if (Array.isArray(_wb0)) _wbBeforeList = _wb0.slice(); } } catch (_eWbSnap) {}
+    let _appended = 0;
+    const _dupSuspects = [];
+    if (updateWorldbookWith) {
+      await updateWorldbookWith(worldbookName, function(oldEntries) {
+        const list = (oldEntries || []).slice();
+        // ★3.2.8：本批已追加的「核心名 → 正文」。必须放在循环外——放在循环里每轮被重置，
+        //   「同批同名不同内容」的守卫就成了死代码（真机实测：后一条仍覆盖前一条、常驻标志被吞）。
+        const _batchAdded = {};
+        for (let i = 0; i < converted.length; i++) {
+          const newEntry = converted[i];
+          let idx = -1;
+          let _byId = false;               // ★3.2.8：本次命中是 uid/内部 id 定位（同一身份）还是仅同名回退
+          // ★3.2.8 定位顺序：uid → 内部 id → 名称（原样路径 → NFKC/去空白归一）精确匹配。
+          //   命中即原地改属性（constant/position/depth…），条目数不变；都不命中才走新建。
+          const _nu = (newEntry && newEntry.uid !== undefined && newEntry.uid !== null && newEntry.uid !== '') ? String(newEntry.uid) : '';
+          if (_nu) {
+            for (let j = 0; j < list.length; j++) {
+              if (list[j] && list[j].uid !== undefined && list[j].uid !== null && String(list[j].uid) === _nu) { idx = j; _byId = true; break; }
+            }
+          }
+          if (idx < 0) {
+            const _ni = (newEntry && newEntry.id !== undefined && newEntry.id !== null && newEntry.id !== '') ? String(newEntry.id) : '';
+            if (_ni) {
+              for (let j = 0; j < list.length; j++) {
+                if (list[j] && list[j].id !== undefined && list[j].id !== null && String(list[j].id) === _ni) { idx = j; _byId = true; break; }
+              }
+            }
+          }
+          if (idx < 0) {
+            for (let j = 0; j < list.length; j++) {
+              if (_wiEntryMatch(worldbookName, newEntry.name, list[j])) {
+                idx = j;
+                break;
+              }
+            }
+          }
+          if (idx >= 0 && !_byId) {
+            // ★3.2.8：只靠同名回退命中，而这条目标正是「本批刚追加上去的另一条」且正文不同 →
+            //   是「同名不同源」的两条新条目。原实现会用 Object.assign 让后一条覆盖前一条（用户实况：
+            //   卡内两条同名、常驻标志被吞、写盘对账 planned2→after1）。这里改为不覆盖、只记疑似重复。
+            const _ncHit = _wiCoreName(newEntry.name);
+            const _hitContent = String((list[idx] && list[idx].content) || '');
+            if (_ncHit && Object.prototype.hasOwnProperty.call(_batchAdded, _ncHit) &&
+                _batchAdded[_ncHit] !== String(newEntry.content || '')) {
+              _dupSuspects.push({
+                incoming: String(newEntry.name || ''),
+                existing: String((list[idx] && (list[idx].name || list[idx].comment)) || ''),
+                existingUid: (list[idx] && list[idx].uid !== undefined) ? list[idx].uid : null,
+                reason: '同批同名不同内容（疑似同名不同源，未覆盖、未追加）'
+              });
+              continue;
+            }
+          }
+          if (idx >= 0) {
+            // 命中同名条目：保留原 uid/displayIndex 等元数据，覆盖内容与配置
+            const _oldEntry = list[idx] || {};
+            const _merged = Object.assign({}, _oldEntry, newEntry);
+            // ★3.1.65 深度保护：卡内 depth 不是「AI 显式改的」时（infer 推断 / 模板 / 历史值），
+            //   沿用酒馆侧现值。修掉用户实况「在酒馆里手改 @D，写卡器一改内容就被压回去」。
+            const _depthExplicit = (newEntry && newEntry._depthExplicit === true) ||
+              !!(newEntry && newEntry.extensions && newEntry.extensions._depthExplicit === true);
+            if (!_depthExplicit) {
+              const _oldDepth = (typeof _oldEntry.depth === 'number' && isFinite(_oldEntry.depth)) ? _oldEntry.depth
+                : ((_oldEntry.position && typeof _oldEntry.position === 'object' &&
+                    typeof _oldEntry.position.depth === 'number') ? _oldEntry.position.depth : null);
+              if (_oldDepth !== null && _oldDepth !== undefined && isFinite(_oldDepth)) {
+                _merged.depth = _oldDepth;
+                if (_merged.position && typeof _merged.position === 'object' && !Array.isArray(_merged.position)) {
+                  _merged.position.depth = _oldDepth;
+                }
+              }
+            }
+            delete _merged._depthExplicit;
+            list[idx] = _merged;
+          } else {
+            // ★3.2.8：新建前先查「同名（去装饰）」。存在同名却定位不到 uid/id/精确名 → 疑似同名不同源，
+            //   不自动追加，交给人处理（否则就是用户看到的「多出一条一模一样的条目」）。
+            let _sameCore = -1;
+            const _ncNew = _wiCoreName(newEntry.name);
+            if (_ncNew) {
+              for (let j = 0; j < list.length; j++) {
+                if (_wiCoreName(list[j] && (list[j].name || list[j].comment)) === _ncNew) { _sameCore = j; break; }
+              }
+            }
+            if (_sameCore >= 0) {
+              _dupSuspects.push({
+                incoming: String(newEntry.name || ''),
+                existing: String((list[_sameCore] && (list[_sameCore].name || list[_sameCore].comment)) || ''),
+                existingUid: (list[_sameCore] && list[_sameCore].uid !== undefined) ? list[_sameCore].uid : null
+              });
+              continue;
+            }
+            // 未命中且无同名：追加新条目
+            list.push(newEntry);
+            _appended++;
+            {
+              const _ncAdd = _wiCoreName(newEntry.name);
+              if (_ncAdd) _batchAdded[_ncAdd] = String(newEntry.content || '');
+            }
+          }
+        }
+        // ===== 回调返回前再统一 sanitize：oldEntries 可能含 position=字符串/空字符串 的旧条目，避免酒馆写 .depth 时炸 =====
+        return _sanitizeWorldbookEntriesForWrite(list);
+      }, {
+        render: 'immediate'
+      });
+
+      // ★3.2.8：写后回读对账——状态切换必须 n→n，追加必须 n→n+新增；不一致就回滚并点名异常条目。
+      let _wbAfterList = null;
+      try { if (getWorldbook) { const _wb1 = await getWorldbook(worldbookName); if (Array.isArray(_wb1)) _wbAfterList = _wb1; } } catch (_eWbAfter) {}
+      const _writeReport = {
+        worldbook: worldbookName,
+        planned: (entries || []).length,
+        appended: _appended,
+        skippedSameName: _dupSuspects,
+        before: _wbBeforeList ? _wbBeforeList.length : null,
+        after: _wbAfterList ? _wbAfterList.length : null,
+        ok: true
+      };
+      if (_wbAfterList && _wbBeforeList) {
+        const _expN = _wbBeforeList.length + _appended;
+        if (_wbAfterList.length !== _expN) {
+          _writeReport.ok = false;
+          _writeReport.expected = _expN;
+          try {
+            await updateWorldbookWith(worldbookName, function() { return _sanitizeWorldbookEntriesForWrite(_wbBeforeList.slice()); }, { render: 'immediate' });
+            _writeReport.rolledBack = true;
+          } catch (_eRb) { _writeReport.rolledBack = false; }
+        }
+        // 同名多重（疑似重复）点名：即使总数对得上，也把「同名 2 份」暴露出来
+        const _nameCount = {};
+        for (let _k2 = 0; _k2 < _wbAfterList.length; _k2++) {
+          const _nk2 = _wiCoreName(_wbAfterList[_k2] && (_wbAfterList[_k2].name || _wbAfterList[_k2].comment));
+          if (!_nk2) continue;
+          _nameCount[_nk2] = (_nameCount[_nk2] || 0) + 1;
+        }
+        if (_dupSuspects.length) _writeReport.ok = false;   // ★3.2.8：疑似同名不同源一律标不 ok
+        const _dups = Object.keys(_nameCount).filter(function(k3) { return _nameCount[k3] > 1; });
+        if (_dups.length) {
+          _writeReport.ok = false;
+          _writeReport.duplicateNames = _dups.map(function(k4) { return k4 + ' ×' + _nameCount[k4]; });
+        }
+      }
+      try { if (typeof window !== 'undefined') window.__cwLastWorldbookWrite = _writeReport; } catch (_eRep) {}
+      if (!_writeReport.ok || _dupSuspects.length) {
+        console.warn('[写卡器·世界书写盘对账]', _writeReport);
+      }
+    } else if (createWorldbookEntries) {
+      // 回退兜底：无 updateWorldbookWith 时走追加（旧版本可能叠加）
+      await createWorldbookEntries(worldbookName, converted, {
+        render: 'immediate'
+      });
+    } else {
+      throw new Error('酒馆不支持 updateWorldbookWith / createWorldbookEntries API');
+    }
+  }`,
+    why: '3.2.8：常驻/触发切换原地改（uid→内部id→归一名称）、同名不自动新建、同名多条不双删（文本块与 JSON 入口）、写后回读对账回滚。',
+    ref: 'audit3/yaml328/repro-before.md 与 repro-after.md；README v3.2.8',
+  },
+  {
+    file: 'src/st/tavern-worldbook.js',
+    baselineOnly: true,
+    find: `  async function _tavernWriteWorldbook(worldbookName, entries) {
+    const SOURCE_TAG = 'modelo-char-generator';
+    const getWorldbookNames = _tavernFn('getWorldbookNames');
+    const getWorldbook = _tavernFn('getWorldbook');
+    const createWorldbook = _tavernFn('createWorldbook');
+    const updateWorldbookWith = _tavernFn('updateWorldbookWith');
+    const createWorldbookEntries = _tavernFn('createWorldbookEntries');
+
+    // ===== 步骤0：写入前条目列表（不再自动包裹 <名称_idN> 标签）=====
+    // ★3.1.65：用户反馈——导入酒馆后条目正文里出现的 <自定义条目_id1> 是插件写入时自己加的，
+    //   不需要。此处只做浅拷贝，正文保持原样（AI/作者自己写进内容的标签原样保留）。
+    //   MVU 系统条目本来就不包裹，行为不变。assignAndWrapTagIds 保留给其它路径复用。
+    const wrappedEntries = (entries || []).slice();
+
+    // ===== 修复Bug2：转换为酒馆助手 WorldbookEntry 新格式（name 替代 comment） =====
+    let converted = wrappedEntries.map(function(e, i) {
+      return _convertToWorldbookEntry(e, i, SOURCE_TAG);
+    });
+    // ===== 写入前强制 sanitize：确保所有条目/position/strategy 是对象，过滤字符串/null =====
+    converted = _sanitizeWorldbookEntriesForWrite(converted);
+    if (WRITER_DEBUG) console.log('[写卡诊断] 世界书转换后条目：', converted.map(function(e) {
+      const _isConst = !!(e.strategy && e.strategy.type === 'constant');
+      return (e.name || '?') + '(content:' + (e.content || '').length + '字,enabled:' + e.enabled + ',constant:' + _isConst + ')';
+    }));
+
+    // ===== 修复Bug1：确保世界书存在（createWorldbookEntries / updateWorldbookWith 要求世界书已存在，
+    //                  否则抛错——这正是"只写入开场白和角色描述、不生成世界书、不关联到角色卡"的根因） =====
+    let exists = false;
+    if (getWorldbookNames) {
+      try {
+        const names = await getWorldbookNames();
+        exists = !!(names && names.indexOf(worldbookName) >= 0);
+      } catch (_e) {}
+    }
+    if (!exists && getWorldbook) {
+      try {
+        // ⚠️部分 ST 版本对不存在的世界书 resolve 出 {}（不抛错），需用返回内容判空，
+        // 否则会误判已存在、跳过 createWorldbook，随后 updateWorldbookWith 失败。
+        const _wb = await getWorldbook(worldbookName);
+        exists = !!( _wb && (Array.isArray(_wb) ? _wb.length > 0 : Object.keys(_wb).length > 0));
+      } catch (_e) {
+        exists = false;
+      }
+    }
+    if (!exists) {
+      if (!createWorldbook) throw new Error('酒馆不支持 createWorldbook API，无法创建世界书');
+      // createWorldbook 在世界书已存在时会替换(清空)内容，故仅在不存在时调用
+      await createWorldbook(worldbookName);
+    }
+
+    // ===== 去重写入：按 name/comment 路径匹配，命中则覆盖，未命中才追加 =====
+    // （参考 javascript-format 的 ba + updateWorldbookWith 实现，避免条目叠加）
+    if (updateWorldbookWith) {
+      await updateWorldbookWith(worldbookName, function(oldEntries) {
+        const list = (oldEntries || []).slice();
+        for (let i = 0; i < converted.length; i++) {
+          const newEntry = converted[i];
+          let idx = -1;
+          for (let j = 0; j < list.length; j++) {
+            if (_wiEntryMatch(worldbookName, newEntry.name, list[j])) {
+              idx = j;
+              break;
+            }
+          }
+          if (idx >= 0) {
+            // 命中同名条目：保留原 uid/displayIndex 等元数据，覆盖内容与配置
+            const _oldEntry = list[idx] || {};
+            const _merged = Object.assign({}, _oldEntry, newEntry);
+            // ★3.1.65 深度保护：卡内 depth 不是「AI 显式改的」时（infer 推断 / 模板 / 历史值），
+            //   沿用酒馆侧现值。修掉用户实况「在酒馆里手改 @D，写卡器一改内容就被压回去」。
+            const _depthExplicit = (newEntry && newEntry._depthExplicit === true) ||
+              !!(newEntry && newEntry.extensions && newEntry.extensions._depthExplicit === true);
+            if (!_depthExplicit) {
+              const _oldDepth = (typeof _oldEntry.depth === 'number' && isFinite(_oldEntry.depth)) ? _oldEntry.depth
+                : ((_oldEntry.position && typeof _oldEntry.position === 'object' &&
+                    typeof _oldEntry.position.depth === 'number') ? _oldEntry.position.depth : null);
+              if (_oldDepth !== null && _oldDepth !== undefined && isFinite(_oldDepth)) {
+                _merged.depth = _oldDepth;
+                if (_merged.position && typeof _merged.position === 'object' && !Array.isArray(_merged.position)) {
+                  _merged.position.depth = _oldDepth;
+                }
+              }
+            }
+            delete _merged._depthExplicit;
+            list[idx] = _merged;
+          } else {
+            // 未命中：追加新条目
+            list.push(newEntry);
+          }
+        }
+        // ===== 回调返回前再统一 sanitize：oldEntries 可能含 position=字符串/空字符串 的旧条目，避免酒馆写 .depth 时炸 =====
+        return _sanitizeWorldbookEntriesForWrite(list);
+      }, {
+        render: 'immediate'
+      });
+    } else if (createWorldbookEntries) {
+      // 回退兜底：无 updateWorldbookWith 时走追加（旧版本可能叠加）
+      await createWorldbookEntries(worldbookName, converted, {
+        render: 'immediate'
+      });
+    } else {
+      throw new Error('酒馆不支持 updateWorldbookWith / createWorldbookEntries API');
+    }
+  }`,
+    replace: `  async function _tavernWriteWorldbook(worldbookName, entries) {
+    const SOURCE_TAG = 'modelo-char-generator';
+    const getWorldbookNames = _tavernFn('getWorldbookNames');
+    const getWorldbook = _tavernFn('getWorldbook');
+    const createWorldbook = _tavernFn('createWorldbook');
+    const updateWorldbookWith = _tavernFn('updateWorldbookWith');
+    const createWorldbookEntries = _tavernFn('createWorldbookEntries');
+
+    // ===== 步骤0：写入前条目列表（不再自动包裹 <名称_idN> 标签）=====
+    // ★3.1.65：用户反馈——导入酒馆后条目正文里出现的 <自定义条目_id1> 是插件写入时自己加的，
+    //   不需要。此处只做浅拷贝，正文保持原样（AI/作者自己写进内容的标签原样保留）。
+    //   MVU 系统条目本来就不包裹，行为不变。assignAndWrapTagIds 保留给其它路径复用。
+    const wrappedEntries = (entries || []).slice();
+    // ★3.2.8：写盘侧同名判定用的归一/去装饰函数（与 _wiEntryMatch 内同名同实现，但作用域独立，
+    //   不新增模块级声明，基线侧等价补丁保持 0 差异）。
+    const _wiNormName = function(n) {
+      let t = String(n == null ? '' : n);
+      try { t = t.normalize('NFKC'); } catch (_eNF2) { /* 老引擎没有 normalize */ }
+      return t.replace(/[\\s\\u3000]+/g, '').toLowerCase();
+    };
+    const _wiCoreName = function(n) {
+      let t = _wiNormName(n);
+      t = t.replace(/^[<\\[【⟦『「〈《\\(\\[{]+|[>\\]】⟧』」〉》\\)\\]}]+$/g, '');
+      t = t.replace(/[（(][^（()）]{0,12}[)）]$/g, '');
+      return t;
+    };
+
+    // ===== 修复Bug2：转换为酒馆助手 WorldbookEntry 新格式（name 替代 comment） =====
+    let converted = wrappedEntries.map(function(e, i) {
+      return _convertToWorldbookEntry(e, i, SOURCE_TAG);
+    });
+    // ===== 写入前强制 sanitize：确保所有条目/position/strategy 是对象，过滤字符串/null =====
+    converted = _sanitizeWorldbookEntriesForWrite(converted);
+    if (WRITER_DEBUG) console.log('[写卡诊断] 世界书转换后条目：', converted.map(function(e) {
+      const _isConst = !!(e.strategy && e.strategy.type === 'constant');
+      return (e.name || '?') + '(content:' + (e.content || '').length + '字,enabled:' + e.enabled + ',constant:' + _isConst + ')';
+    }));
+
+    // ===== 修复Bug1：确保世界书存在（createWorldbookEntries / updateWorldbookWith 要求世界书已存在，
+    //                  否则抛错——这正是"只写入开场白和角色描述、不生成世界书、不关联到角色卡"的根因） =====
+    let exists = false;
+    if (getWorldbookNames) {
+      try {
+        const names = await getWorldbookNames();
+        exists = !!(names && names.indexOf(worldbookName) >= 0);
+      } catch (_e) {}
+    }
+    if (!exists && getWorldbook) {
+      try {
+        // ⚠️部分 ST 版本对不存在的世界书 resolve 出 {}（不抛错），需用返回内容判空，
+        // 否则会误判已存在、跳过 createWorldbook，随后 updateWorldbookWith 失败。
+        const _wb = await getWorldbook(worldbookName);
+        exists = !!( _wb && (Array.isArray(_wb) ? _wb.length > 0 : Object.keys(_wb).length > 0));
+      } catch (_e) {
+        exists = false;
+      }
+    }
+    if (!exists) {
+      if (!createWorldbook) throw new Error('酒馆不支持 createWorldbook API，无法创建世界书');
+      // createWorldbook 在世界书已存在时会替换(清空)内容，故仅在不存在时调用
+      await createWorldbook(worldbookName);
+    }
+
+    // ===== 去重写入：按 name/comment 路径匹配，命中则覆盖，未命中才追加 =====
+    // （参考 javascript-format 的 ba + updateWorldbookWith 实现，避免条目叠加）
+    // ★3.2.8：写盘前快照（写后回读对账、不一致回滚的唯一依据）
+    let _wbBeforeList = null;
+    try { if (getWorldbook) { const _wb0 = await getWorldbook(worldbookName); if (Array.isArray(_wb0)) _wbBeforeList = _wb0.slice(); } } catch (_eWbSnap) {}
+    let _appended = 0;
+    const _dupSuspects = [];
+    if (updateWorldbookWith) {
+      await updateWorldbookWith(worldbookName, function(oldEntries) {
+        const list = (oldEntries || []).slice();
+        // ★3.2.8：本批已追加的「核心名 → 正文」。必须放在循环外——放在循环里每轮被重置，
+        //   「同批同名不同内容」的守卫就成了死代码（真机实测：后一条仍覆盖前一条、常驻标志被吞）。
+        const _batchAdded = {};
+        for (let i = 0; i < converted.length; i++) {
+          const newEntry = converted[i];
+          let idx = -1;
+          let _byId = false;               // ★3.2.8：本次命中是 uid/内部 id 定位（同一身份）还是仅同名回退
+          // ★3.2.8 定位顺序：uid → 内部 id → 名称（原样路径 → NFKC/去空白归一）精确匹配。
+          //   命中即原地改属性（constant/position/depth…），条目数不变；都不命中才走新建。
+          const _nu = (newEntry && newEntry.uid !== undefined && newEntry.uid !== null && newEntry.uid !== '') ? String(newEntry.uid) : '';
+          if (_nu) {
+            for (let j = 0; j < list.length; j++) {
+              if (list[j] && list[j].uid !== undefined && list[j].uid !== null && String(list[j].uid) === _nu) { idx = j; _byId = true; break; }
+            }
+          }
+          if (idx < 0) {
+            const _ni = (newEntry && newEntry.id !== undefined && newEntry.id !== null && newEntry.id !== '') ? String(newEntry.id) : '';
+            if (_ni) {
+              for (let j = 0; j < list.length; j++) {
+                if (list[j] && list[j].id !== undefined && list[j].id !== null && String(list[j].id) === _ni) { idx = j; _byId = true; break; }
+              }
+            }
+          }
+          if (idx < 0) {
+            for (let j = 0; j < list.length; j++) {
+              if (_wiEntryMatch(worldbookName, newEntry.name, list[j])) {
+                idx = j;
+                break;
+              }
+            }
+          }
+          if (idx >= 0 && !_byId) {
+            // ★3.2.8：只靠同名回退命中，而这条目标正是「本批刚追加上去的另一条」且正文不同 →
+            //   是「同名不同源」的两条新条目。原实现会用 Object.assign 让后一条覆盖前一条（用户实况：
+            //   卡内两条同名、常驻标志被吞、写盘对账 planned2→after1）。这里改为不覆盖、只记疑似重复。
+            const _ncHit = _wiCoreName(newEntry.name);
+            const _hitContent = String((list[idx] && list[idx].content) || '');
+            if (_ncHit && Object.prototype.hasOwnProperty.call(_batchAdded, _ncHit) &&
+                _batchAdded[_ncHit] !== String(newEntry.content || '')) {
+              _dupSuspects.push({
+                incoming: String(newEntry.name || ''),
+                existing: String((list[idx] && (list[idx].name || list[idx].comment)) || ''),
+                existingUid: (list[idx] && list[idx].uid !== undefined) ? list[idx].uid : null,
+                reason: '同批同名不同内容（疑似同名不同源，未覆盖、未追加）'
+              });
+              continue;
+            }
+          }
+          if (idx >= 0) {
+            // 命中同名条目：保留原 uid/displayIndex 等元数据，覆盖内容与配置
+            const _oldEntry = list[idx] || {};
+            const _merged = Object.assign({}, _oldEntry, newEntry);
+            // ★3.1.65 深度保护：卡内 depth 不是「AI 显式改的」时（infer 推断 / 模板 / 历史值），
+            //   沿用酒馆侧现值。修掉用户实况「在酒馆里手改 @D，写卡器一改内容就被压回去」。
+            const _depthExplicit = (newEntry && newEntry._depthExplicit === true) ||
+              !!(newEntry && newEntry.extensions && newEntry.extensions._depthExplicit === true);
+            if (!_depthExplicit) {
+              const _oldDepth = (typeof _oldEntry.depth === 'number' && isFinite(_oldEntry.depth)) ? _oldEntry.depth
+                : ((_oldEntry.position && typeof _oldEntry.position === 'object' &&
+                    typeof _oldEntry.position.depth === 'number') ? _oldEntry.position.depth : null);
+              if (_oldDepth !== null && _oldDepth !== undefined && isFinite(_oldDepth)) {
+                _merged.depth = _oldDepth;
+                if (_merged.position && typeof _merged.position === 'object' && !Array.isArray(_merged.position)) {
+                  _merged.position.depth = _oldDepth;
+                }
+              }
+            }
+            delete _merged._depthExplicit;
+            list[idx] = _merged;
+          } else {
+            // ★3.2.8：新建前先查「同名（去装饰）」。存在同名却定位不到 uid/id/精确名 → 疑似同名不同源，
+            //   不自动追加，交给人处理（否则就是用户看到的「多出一条一模一样的条目」）。
+            let _sameCore = -1;
+            const _ncNew = _wiCoreName(newEntry.name);
+            if (_ncNew) {
+              for (let j = 0; j < list.length; j++) {
+                if (_wiCoreName(list[j] && (list[j].name || list[j].comment)) === _ncNew) { _sameCore = j; break; }
+              }
+            }
+            if (_sameCore >= 0) {
+              _dupSuspects.push({
+                incoming: String(newEntry.name || ''),
+                existing: String((list[_sameCore] && (list[_sameCore].name || list[_sameCore].comment)) || ''),
+                existingUid: (list[_sameCore] && list[_sameCore].uid !== undefined) ? list[_sameCore].uid : null
+              });
+              continue;
+            }
+            // 未命中且无同名：追加新条目
+            list.push(newEntry);
+            _appended++;
+            {
+              const _ncAdd = _wiCoreName(newEntry.name);
+              if (_ncAdd) _batchAdded[_ncAdd] = String(newEntry.content || '');
+            }
+          }
+        }
+        // ===== 回调返回前再统一 sanitize：oldEntries 可能含 position=字符串/空字符串 的旧条目，避免酒馆写 .depth 时炸 =====
+        return _sanitizeWorldbookEntriesForWrite(list);
+      }, {
+        render: 'immediate'
+      });
+
+      // ★3.2.8：写后回读对账——状态切换必须 n→n，追加必须 n→n+新增；不一致就回滚并点名异常条目。
+      let _wbAfterList = null;
+      try { if (getWorldbook) { const _wb1 = await getWorldbook(worldbookName); if (Array.isArray(_wb1)) _wbAfterList = _wb1; } } catch (_eWbAfter) {}
+      const _writeReport = {
+        worldbook: worldbookName,
+        planned: (entries || []).length,
+        appended: _appended,
+        skippedSameName: _dupSuspects,
+        before: _wbBeforeList ? _wbBeforeList.length : null,
+        after: _wbAfterList ? _wbAfterList.length : null,
+        ok: true
+      };
+      if (_wbAfterList && _wbBeforeList) {
+        const _expN = _wbBeforeList.length + _appended;
+        if (_wbAfterList.length !== _expN) {
+          _writeReport.ok = false;
+          _writeReport.expected = _expN;
+          try {
+            await updateWorldbookWith(worldbookName, function() { return _sanitizeWorldbookEntriesForWrite(_wbBeforeList.slice()); }, { render: 'immediate' });
+            _writeReport.rolledBack = true;
+          } catch (_eRb) { _writeReport.rolledBack = false; }
+        }
+        // 同名多重（疑似重复）点名：即使总数对得上，也把「同名 2 份」暴露出来
+        const _nameCount = {};
+        for (let _k2 = 0; _k2 < _wbAfterList.length; _k2++) {
+          const _nk2 = _wiCoreName(_wbAfterList[_k2] && (_wbAfterList[_k2].name || _wbAfterList[_k2].comment));
+          if (!_nk2) continue;
+          _nameCount[_nk2] = (_nameCount[_nk2] || 0) + 1;
+        }
+        if (_dupSuspects.length) _writeReport.ok = false;   // ★3.2.8：疑似同名不同源一律标不 ok
+        const _dups = Object.keys(_nameCount).filter(function(k3) { return _nameCount[k3] > 1; });
+        if (_dups.length) {
+          _writeReport.ok = false;
+          _writeReport.duplicateNames = _dups.map(function(k4) { return k4 + ' ×' + _nameCount[k4]; });
+        }
+      }
+      try { if (typeof window !== 'undefined') window.__cwLastWorldbookWrite = _writeReport; } catch (_eRep) {}
+      if (!_writeReport.ok || _dupSuspects.length) {
+        console.warn('[写卡器·世界书写盘对账]', _writeReport);
+      }
+    } else if (createWorldbookEntries) {
+      // 回退兜底：无 updateWorldbookWith 时走追加（旧版本可能叠加）
+      await createWorldbookEntries(worldbookName, converted, {
+        render: 'immediate'
+      });
+    } else {
+      throw new Error('酒馆不支持 updateWorldbookWith / createWorldbookEntries API');
+    }
+  }`,
+    why: '3.2.8：常驻/触发切换原地改（uid→内部id→归一名称）、同名不自动新建、同名多条不双删（文本块与 JSON 入口）、写后回读对账回滚。',
+    ref: 'audit3/yaml328/repro-before.md 与 repro-after.md；README v3.2.8',
   },
 ];
 

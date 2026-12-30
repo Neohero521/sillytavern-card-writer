@@ -11,6 +11,8 @@
 > - **License:** MIT. **Issues:** <https://github.com/Neohero521/sillytavern-card-writer/issues>
 > - The full README is available in **[English](README.en.md)**; this Chinese README remains the primary documentation. This extension must be installed in a SillyTavern instance protected by access control — see [部署前提与安全边界](#部署前提与安全边界).
 
+> 版本 **3.2.8**：**修掉一条数据丢失级缺陷**——把世界书条目从「触发」改成「常驻」，以前写盘时会多出一条「除常驻/触发外完全一样」的重复条目，接着让 AI 自检时两条被一起删光、一条不留。现在状态切换一律原地改（uid → 内部 id → 归一名称逐级定位，命中只改 constant/position/depth，条目数不变）；定位不到时若已有同名条目就报「疑似同名不同源」交给人确认、不自动新建；同名多条时删除操作拒绝执行，必须点名 uid / 唯一保留者；每次写盘后回读世界书核对条目总数（状态切换必须 n→n），不一致立刻回滚并点名异常条目；自检只出报告、不改结构。详见 [`docs/FIXES-3.2.8.md`](docs/FIXES-3.2.8.md)。
+>
 > 版本 **3.2.7**：**全仓不截断**。凡是会进入模型请求体的内容——附件正文、整本粘贴的文本、聊天历史与前文、世界书条目、人物设定与示例对话、参考卡、记忆与摘要，以及任何拼进提示词的字段——一律原样全文送入；本地不再有「超过 N 字就砍掉」的代码。界面上的省略只留在显示层（折叠条、文件名 chip），可以点开、不写回存档、不影响提示词；原来的「内容过长已截断 / 仅预览前 20000 字」改成如实回报载入字数（「已载入全文 N 字（约 N 章/节）」）；上下文真的不够时由后端按真实原因报错，不再先悄悄裁剪。逐条清单与各通道字数对账表见 [`docs/FIXES-3.2.7.md`](docs/FIXES-3.2.7.md)。3.2.6 的「只有 ```yaml 不折叠」行为不变。
 >
 > 版本 **3.2.6**：只有 AI 回复里的 ```yaml 变量块不再折叠——它直接平铺渲染，连折叠条都不出现、页面上不存在任何能折叠它的节点。```json / ```javascript / ```html / 无语言标记的代码块恢复 3.1.66 的原行为：默认折叠成一条带标签的标题栏（点一下展开、再点收起），折叠态只存内存 `cpSectionStates`、不落 localStorage，所以刷新或重渲染一定回到默认折叠、不会被记忆成「展开」。3.1.44 的「默认展开正文时正文不渲染折叠条」与「默认展开正文」开关行为不变。（3.2.5 曾把非 yaml 代码块也改成默认展开，属过度改动，3.2.6 已撤回。）
@@ -92,6 +94,22 @@
 > 版本 **3.1.32**：写卡器 329.59 原脚本在酒馆扩展里恢复成原版完整 Agent。UI、存档、悬浮图标、生成循环、行级编辑语义全部照原版；只修了“真实写入酒馆”这一层。
 >
 > 3.0.11 修复世界书开关落盘：兼容层在原生 `TavernHelper` 可用时改为优先走原生世界书 API，`[InitVar]初始变量` 等条目按 `disabled` 正确落盘；并恢复“世界书名”显式输入（留空跟随角色卡名），不再被旧卡名粘住。仓库内旧 v2 模块与失效测试已删除。
+
+## v3.2.8：条目「触发↔常驻」切换不再造重复条目，自检不再双删
+
+问题（数据丢失级）：在预览面板把一条世界书条目从「触发」改成「常驻」，写进酒馆后会多出一条除 `constant` 之外完全一样的重复条目；接着让 AI 自检，AI 看到两条同名条目，就会把两条一起删掉（一条不留）。
+
+根因一句话：状态切换只按「原样注释名」找条目，名字多一个空格或全角括号就匹配不上，于是 upsert 走「未命中→新建」；而删除侧按名称归一后**全量过滤**，同名 N 条一起消失，没有「保留一条」的兜底。
+
+三处改动（file:line 见 `docs/FIXES-3.2.8.md`）：
+
+| 位置 | 原行为 | 3.2.8 |
+|---|---|---|
+| 写盘定位 `src/st/tavern-worldbook.js:579` `_tavernWriteWorldbook` | 只按路径名匹配，未命中直接 `list.push(newEntry)` | uid → 内部 id → 名称（原样路径 → NFKC/去空白归一）三级定位，命中只 `Object.assign` 属性；一条都没命中且存在同核心名 → 报「疑似同名不同源」不新建 |
+| 写入前条目操作 `src/ui/editor/session-part-09.js:734` `E.applyEntryOp` | 精确名未命中即新建 | 归一名称唯一命中 → 原地改；命中多条 → 拒绝并点名；同核心名存在 → 拒绝新建并点名 |
+| 自检去重判定 `src/core/errors.js:115` / 删除 `session-part-09.js:1303` `E.applyDeleteOp` | `seenComments` 报重复（只读），但 AI 随后发 delete 时按名称全量删 | 报告里点名每条（`#idx uid=`）与「内容完全相同 / 同名不同内容」，删除侧命中多条时拒绝执行，必须点名 `uid:` 或 `keep_index:` 唯一保留者 |
+
+写盘后回读对账：`_tavernWriteWorldbook` 写前快照、写后 `getWorldbook` 回读，期望 `before + appended`；不一致立刻用快照回滚并把报告挂到 `window.__cwLastWorldbookWrite`（含 `planned/appended/skippedSameName/before/after/ok/duplicateNames`）。
 
 ## v3.2.7：全仓删除截断，素材一律原文全文
 

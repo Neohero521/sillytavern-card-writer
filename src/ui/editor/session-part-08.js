@@ -922,7 +922,7 @@ export function defs(E) {
               'group_override', 'ignore_budget', 'addMemo', 'outlet_name', 'automation_id', 'triggers',
               'match_persona_description', 'match_character_description', 'match_character_personality',
               'match_character_depth_prompt', 'match_scenario', 'match_creator_notes',
-              'comment', 'name'
+              'comment', 'name', 'uid', 'keep_index'
             ];
             const _stripMeta = function(bodyStr) {
               const lines = bodyStr.split(/\r?\n/);
@@ -994,6 +994,19 @@ export function defs(E) {
                 content: bodyLines.join('\n').trim()
               };
             };
+            if (action === 'delete') {
+              // ★3.2.8：delete 块也解析元信息，让「同名多条 → 点名唯一保留者」的逃生口可达：
+              //   `::: delete 名称` 之后写 `uid=3` 或 `keep_index=1`，空行再写（可选）说明。
+              //   以前 delete 只构造 {action,key,content}，part-09 的 uid/keep_index 保留分支永远走不到。
+              const rd = _stripMeta(rawBody);
+              const _delOp = { action: 'delete', key: key, content: content };
+              if (rd && rd.meta) {
+                if (rd.meta.uid !== undefined) _delOp.uid = rd.meta.uid;
+                if (rd.meta.keep_index !== undefined) _delOp.keep_index = rd.meta.keep_index;
+              }
+              ops.push(_delOp);
+              continue;
+            }
             if (action === 'upsert' || action === 'update') {
               const r = _stripMeta(rawBody);
               // 把解析出的元信息直接挂到 op 上（applyOps 里会用），content 用剥离元信息后的正文

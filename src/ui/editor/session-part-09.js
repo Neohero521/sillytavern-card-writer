@@ -898,6 +898,31 @@ export function defs(E) {
             }
           }
 
+          // ★3.2.8：精确名未命中时的「同一身份」回退——NFKC（全角→半角）+ 去空白 + 去装饰 后相同，即视为同一条。
+          //   用户实况：把条目从「触发」改成「常驻」后，卡里多出一条除常驻/触发外完全一样的条目——
+          //   写盘/落库只认「原样注释名」，AI 回写的名字多一点空格或全角括号就对不上，upsert 于是走「新建」。
+          //   规则：①归一名称精确命中且唯一 → 原地改；②命中多条 → 拒绝并点名；③一条都没有但存在同核心名 →
+          //   报「疑似同名不同源」，不自动新建（交给人）。
+          let _nameDupCands = [];
+          if (foundIdx < 0) {
+            const _nrm = function(c) {
+              let t = String(c == null ? '' : c);
+              try { t = t.normalize('NFKC'); } catch (_eNrm) {}
+              t = t.replace(/[\s\u3000]+/g, '').toLowerCase();
+              return t.replace(/^[<\[【⟦『「〈《\(\[{]+|[>\]】⟧』」〉》\)\]}]+$/g, '');
+            };
+            const _nk2 = _nrm(cleanComment);
+            if (_nk2) {
+              for (let fi3 = 0; fi3 < cd.character_book.entries.length; fi3++) {
+                if (_nrm(cd.character_book.entries[fi3] && cd.character_book.entries[fi3].comment) === _nk2) _nameDupCands.push(fi3);
+              }
+            }
+            if (_nameDupCands.length === 1) {
+              foundIdx = _nameDupCands[0];
+              changeLog._fuzzyHits = changeLog._fuzzyHits || [];
+              changeLog._fuzzyHits.push('⟦' + op.key + '⟧ 精确名未命中，按归一名称（全半角/空格/装饰）原地更新『' + cd.character_book.entries[foundIdx].comment + '』，未新建条目');
+            }
+          }
           if (foundIdx >= 0) {
             // 更新
             // ★v211：模糊回退命中的可追溯记录（AI 可看到"精确未命中→已按近似名更新"）
@@ -983,6 +1008,40 @@ export function defs(E) {
                 changeLog._opErrors.push('🔒【update 未命中】「' + op.key + '」——不存在该条目（可用 `_action: read` 查看现有条目名后重发）');
               }
             } else {
+              // ★3.2.8：新建前先查「同名（归一/去装饰）」——命中多条的已在上面拒绝；这里再兜一层：
+              //   任何同名条目存在（哪怕名字被改了装饰），都不自动新建，报「疑似同名不同源」交给人。
+              if (_nameDupCands.length > 1) {
+                changeLog._opErrors = changeLog._opErrors || [];
+                changeLog._opErrors.push('🛑【拒绝新建·疑似重复】「' + (op.key || '') + '」归一后命中 ' + _nameDupCands.length + ' 条条目（' +
+                  _nameDupCands.map(function(x2) { return '#' + x2 + '「' + String(cd.character_book.entries[x2].comment || '') + '」'; }).join('、') +
+                  '）——未新建、未删除任何条目；请先在预览里人工确认哪一条是唯一保留者。');
+                return false;
+              }
+              // ② 同核心名（再剥尾部「（…/…）」说明）存在 → 疑似同名不同源，仍不自动加
+              let _coreCands = [];
+              {
+                const _coreOf = function(c) {
+                  let t = String(c == null ? '' : c);
+                  try { t = t.normalize('NFKC'); } catch (_eC2) {}
+                  t = t.replace(/[\s\u3000]+/g, '').toLowerCase();
+                  t = t.replace(/^[<\[【⟦『「〈《\(\[{]+|[>\]】⟧』」〉》\)\]}]+$/g, '');
+                  t = t.replace(/[（(][^（()）]{0,16}[)）]$/g, '');
+                  return t;
+                };
+                const _cc = _coreOf(cleanComment);
+                if (_cc && _cc.length >= 2) {
+                  for (let fi4 = 0; fi4 < cd.character_book.entries.length; fi4++) {
+                    if (_coreOf(cd.character_book.entries[fi4] && cd.character_book.entries[fi4].comment) === _cc) _coreCands.push(fi4);
+                  }
+                }
+              }
+              if (_coreCands.length > 0) {
+                changeLog._opErrors = changeLog._opErrors || [];
+                changeLog._opErrors.push('🛑【拒绝新建·疑似同名不同源】「' + (op.key || '') + '」与已有条目 ' +
+                  _coreCands.map(function(x3) { return '#' + x3 + '「' + String(cd.character_book.entries[x3].comment || '') + '」'; }).join('、') +
+                  ' 同名（只差装饰/说明后缀）——未新建。若确实要新增同名的另一条，请先改名区分；若要改这条，请用 `_action: update` 并写出与现有条目完全一致的名称。');
+                return false;
+              }
               const newEntry = Object.assign({
                 comment: cleanComment,
                 content: op.content || '',
@@ -1305,6 +1364,62 @@ export function defs(E) {
           let removeCount = 0;
           const _deletedComments = []; // ★v200 实际被删条目的卡内 comment（登记 absent 观察用）
           const strippedDk = dk.replace(/^[<\[【⟦『「〈《\(\[{]+|[>\]】⟧』」〉》\)\]}]+$/g, '').trim();
+          // ★3.2.8：命中多条（同名重复）不再「一起删」——那是数据丢失级的双删。
+          //   规则：命中 1 条 → 直接删；命中 >1 条 → 必须先点名唯一保留者（op.uid / op.keep_index）
+          //   才删其余；没点名就只出报告、绝不改结构（自检默认只报告）。
+          {
+            const _dm = [];
+            for (let _dmi = 0; _dmi < cd.character_book.entries.length; _dmi++) {
+              const _dme = cd.character_book.entries[_dmi];
+              if (!_dme || typeof _dme !== 'object') continue;
+              const _dek = E._opNormKey(_dme.comment || '');
+              const _dst = _dek.replace(/^[<\[【⟦『「〈《\(\[{]+|[>\]】⟧』」〉》\)\]}]+$/g, '').trim();
+              if ((_dek === dk) || (strippedDk && _dst && _dst === strippedDk)) _dm.push(_dmi);
+            }
+            if (_dm.length > 1) {
+              const _desc = _dm.map(function(_i3) {
+                const _e3 = cd.character_book.entries[_i3];
+                return '#' + _i3 + '「' + String(_e3.comment || '') + '」' + (typeof _e3.uid === 'number' ? ' uid=' + _e3.uid : ' uid=-');
+              }).join('、');
+              const _keepUid = (op.uid !== undefined && op.uid !== null && op.uid !== '') ? String(op.uid) : '';
+              const _keepIdx = (op.keep_index !== undefined && op.keep_index !== null && op.keep_index !== '') ? parseInt(op.keep_index) : -1;
+              let _keepAt = -1;
+              if (_keepUid) {
+                for (let _k = 0; _k < _dm.length; _k++) {
+                  if (String(cd.character_book.entries[_dm[_k]].uid) === _keepUid) { _keepAt = _dm[_k]; break; }
+                }
+              } else if (_keepIdx >= 0 && _dm.indexOf(_keepIdx) >= 0) {
+                _keepAt = _keepIdx;
+              }
+              if (_keepAt < 0) {
+                changeLog._opErrors = changeLog._opErrors || [];
+                changeLog._opErrors.push('🛑【删除被拒绝·疑似重复】「' + (op.key || '') + '」命中 ' + _dm.length + ' 条同名条目（' + _desc + '）。为防止一次删光，本次未删除任何条目——请先在预览里人工确认，若确实要删，请点名唯一保留者：`::: delete ' + String(op.key || '') + '` 加上 `uid: <保留的 uid>`（或 `keep_index: <保留的下标>`）。');
+                return _didModify;
+              }
+              // 点名了唯一保留者：只删其余，保留者原样留下
+              const _keepEntry = cd.character_book.entries[_keepAt];
+              cd.character_book.entries = cd.character_book.entries.filter(function(e, _ix2) {
+                if (_ix2 === _keepAt) return true;
+                const ek2 = E._opNormKey((e && e.comment) || '');
+                const _st2 = ek2.replace(/^[<\[【⟦『「〈《\(\[{]+|[>\]】⟧』」〉》\)\]}]+$/g, '').trim();
+                const hit = (ek2 === dk) || (strippedDk && _st2 && _st2 === strippedDk);
+                if (hit && e && e.comment) _deletedComments.push(String(e.comment));
+                return !hit;
+              });
+              removeCount = _deletedComments.length;
+              changeLog._opErrors = changeLog._opErrors || [];
+              changeLog._opErrors.push('🗑️【点名删除·保留一条】「' + (op.key || '') + '」按 uid/keep_index 保留「' + String(_keepEntry && _keepEntry.comment || '') + '」，已删除其余 ' + removeCount + ' 条重复同名条目。');
+              if (removeCount > 0) {
+                _didModify = true;
+                changeLog.deleted += removeCount;
+                _deletedComments.forEach(function(_dc2) { _hObserveAbsent('entry:' + _dc2.toLowerCase()); });
+                if (!changeLog._editedAssets) changeLog._editedAssets = [];
+                const _ak2 = 'entry:' + String(_keepEntry && _keepEntry.comment || op.key || '').toLowerCase();
+                if (changeLog._editedAssets.indexOf(_ak2) < 0) changeLog._editedAssets.push(_ak2);
+              }
+              return _didModify;
+            }
+          }
           cd.character_book.entries = cd.character_book.entries.filter(function(e) {
             if (!e || typeof e !== 'object') {
               removeCount++;

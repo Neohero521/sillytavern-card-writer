@@ -831,7 +831,17 @@ export function mergePartial(partial, cd, options) {
                 }
               });
               let toDelete = [];
-              if (exactMatches.length > 0) {
+              if (exactMatches.length > 1) {
+                // ★3.2.8：同名多条（疑似重复）不再「一起删」——JSON deleted_entries 入口以前 toDelete=exactMatches
+                //   会把两条同名条目一起删光（用户实况：自检后一条不留）。这里改为拒绝并点名，交给人确认。
+                console.warn('[mergePartial] 删除"' + entryKey + '"精确命中' + exactMatches.length + '条同名条目，已拒绝（防止一次删光）');
+                changeLog._deleteFailures = changeLog._deleteFailures || [];
+                changeLog._deleteFailures.push(String(entryKey || '').slice(0, 120) + '（同名 ' + exactMatches.length +
+                  ' 条：' + exactMatches.map(function(_ei) {
+                    const _ee = cd.character_book.entries[_ei] || {};
+                    return '#' + _ei + (typeof _ee.uid === 'number' ? ' uid=' + _ee.uid : '');
+                  }).join('、') + '；已拒绝，请先人工确认唯一保留者）');
+              } else if (exactMatches.length > 0) {
                 toDelete = exactMatches;
               } else if (fuzzyMatches.length === 1) {
                 toDelete = fuzzyMatches;
